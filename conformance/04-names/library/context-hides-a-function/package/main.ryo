@@ -1,0 +1,3 @@
+context today: str { "low tide" }
+
+test "the context" { expect_eq(today + "!", "low tide!") }

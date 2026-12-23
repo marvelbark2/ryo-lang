@@ -1,0 +1,7 @@
+# The mistake is at 3:64: the name weight.
+kind = "reject"
+title = "a test that binds stands to the left of an or"
+rules = ["R-7.9-5"]
+
+[expect]
+rejected_by = ["R-7.9-5"]

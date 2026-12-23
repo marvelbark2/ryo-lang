@@ -1,0 +1,11 @@
+fn moor(boats: int) -> int { boats * 2 }
+
+fn moored(boats: int) -> int {
+  let moor = (ships: int) => ships + 100
+  moor(boats)
+}
+
+test "the local, and outside it the function" {
+  expect_eq(moored(4), 104)
+  expect_eq(moor(4), 8)
+}

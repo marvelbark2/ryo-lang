@@ -1,0 +1,14 @@
+let extra = 100
+
+fn sound(piers: int) -> int { piers * 10 }
+
+fn both(piers: int) -> int {
+  let extra = 3
+  parallel {
+    let near = sound(piers) + extra
+    let far = sound(piers + extra)
+  }
+  far * 100 + near
+}
+
+test "a parameter and a let" { expect_eq(both(1), 4013) }

@@ -1,0 +1,8 @@
+# The mistake is at 8:21: the name near.
+kind = "reject"
+title = "a branch uses what another binds although a top-level let has the name too"
+rules = ["R-11.6-2"]
+issues = ["SFI-231"]
+
+[expect]
+rejected_by = ["R-11.6-2"]

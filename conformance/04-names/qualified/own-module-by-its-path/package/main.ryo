@@ -1,0 +1,1 @@
+test "both spellings" { expect_eq(harbour.twice(), 24) }

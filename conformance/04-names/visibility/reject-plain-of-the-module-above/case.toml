@@ -1,0 +1,8 @@
+# The mistake is at harbour/a.ryo:1:26: the name tide.
+kind = "reject"
+title = "a directory below the root names a let of the root without pub"
+rules = ["R-4.3-T1-2", "R-4.3-3", "R-4.4-T1-4"]
+issues = ["SFI-221"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

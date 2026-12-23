@@ -1,0 +1,11 @@
+enum Load { crates(weight: int), empty }
+
+fn light(load: Load) -> bool {
+  let bare = load is .empty
+  !(load is .crates) || bare
+}
+
+test "both cases" {
+  expect(light(.empty))
+  expect(!light(.crates(weight: 7)))
+}

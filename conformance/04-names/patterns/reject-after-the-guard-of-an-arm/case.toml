@@ -1,0 +1,7 @@
+# The mistake is at 5:51: the name weight.
+kind = "reject"
+title = "an arm uses what a chain in its guard binds"
+rules = ["R-7.9-5", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

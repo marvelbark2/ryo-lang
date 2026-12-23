@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the module in front of the braces may have a path of two parts"
+rules = ["R-4.5-2"]
+
+[expect]
+tests = "pass"

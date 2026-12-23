@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a parameter called date hides the type and the function"
+rules = ["R-4.4-3", "R-4.4-T1-1"]
+issues = ["SFI-84"]
+
+[expect]
+tests = "pass"

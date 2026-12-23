@@ -1,0 +1,6 @@
+type Family { children: int, adults: int }
+
+fn counted(family: Family) -> int {
+  let { children } = family
+  1
+}

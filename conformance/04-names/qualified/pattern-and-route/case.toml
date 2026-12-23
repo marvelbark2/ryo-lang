@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a path stands in the pattern of a catch and behind the arrow of a route"
+rules = ["R-4.5-1"]
+
+[expect]
+tests = "pass"

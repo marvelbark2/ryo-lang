@@ -1,0 +1,11 @@
+enum Load { crates(weight: int), empty }
+
+let weight = 100
+
+fn heavy(load: Load) -> bool { load is .crates(weight) && weight > 50 }
+
+test "the field and not the let" {
+  expect(!heavy(.crates(weight: 7)))
+  expect(heavy(.crates(weight: 70)))
+  expect(!heavy(.empty))
+}

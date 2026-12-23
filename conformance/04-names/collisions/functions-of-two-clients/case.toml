@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two clients and the module may each have a function of one name"
+rules = ["R-4.2-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at harbour/a.ryo:1:31: the name planks.
+kind = "reject"
+title = "a module two directories down keeps what is not pub from the one above it"
+rules = ["R-4.3-T1-2", "R-4.3-3"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

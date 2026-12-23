@@ -1,0 +1,9 @@
+client mail with { base: "https://post.example" } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+}
+
+test "the client and the module" {
+  stub(mail.ask) { code => "letter {code}" }
+  expect_eq(mail.ask("a"), "letter a")
+  expect_eq(std.mail.sent.len(), 0)
+}

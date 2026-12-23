@@ -1,0 +1,1 @@
+fn deepest() -> int { canal.depth + 2 }

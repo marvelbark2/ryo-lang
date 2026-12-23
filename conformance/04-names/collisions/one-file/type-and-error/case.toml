@@ -1,0 +1,7 @@
+# The mistake is at 3:7: the name Crate.
+kind = "reject"
+title = "a type and an error share a name in one file"
+rules = ["R-4.2-1", "R-4.2-3"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

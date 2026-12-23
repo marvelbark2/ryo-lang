@@ -1,0 +1,3 @@
+pub let tide = 6
+
+fn higher() -> int { harbour.tide + 1 }

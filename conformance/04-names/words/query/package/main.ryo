@@ -1,0 +1,5 @@
+fn shout(query: str) -> str { "{query}!" }
+
+get "/ask" with { public: true } { shout(req.query("q") ?? "nothing") }
+
+test "both meanings" { expect_eq(request.get("/ask?q=ebb").text(), "\"ebb!\"") }

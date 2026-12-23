@@ -1,0 +1,7 @@
+# The mistake is at 7:40: the name number.
+kind = "reject"
+title = "the alternatives inside a field pattern bind different names"
+rules = ["R-7.9-T1-11"]
+
+[expect]
+rejected_by = ["R-7.9-T1-11"]

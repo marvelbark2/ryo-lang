@@ -1,0 +1,3 @@
+let depth = 12
+
+fn deeper() -> int { std.depth + 1 }

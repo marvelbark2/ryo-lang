@@ -1,0 +1,3 @@
+fn deck(harbour: int) -> html { <harbour.Plank width={harbour} /> }
+
+test "both meanings" { expect_eq(render(deck(3)), "<b>3</b>") }

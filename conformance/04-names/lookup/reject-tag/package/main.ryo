@@ -1,0 +1,1 @@
+fn deck() -> html { <p><Gangway /></p> }

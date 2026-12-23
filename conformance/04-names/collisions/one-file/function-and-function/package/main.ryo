@@ -1,0 +1,3 @@
+fn quay(boats: int) -> int { boats + 1 }
+
+fn quay(ships: int) -> int { ships + 2 }

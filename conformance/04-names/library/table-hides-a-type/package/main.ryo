@@ -1,0 +1,6 @@
+table Match { round_number: int }
+
+test "the table" {
+  Match.insert({ round_number: 4 })
+  expect_eq(Match.count(), 1)
+}

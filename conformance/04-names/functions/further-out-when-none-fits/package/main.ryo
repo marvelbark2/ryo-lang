@@ -1,0 +1,8 @@
+pub fn tag_of(number: int) -> str { "number {number}" }
+
+pub fn tag_of(name: str) -> str { "root {name}" }
+
+test "the nearest one that fits" {
+  expect_eq(harbour.of_a_name(), "name x")
+  expect_eq(harbour.of_a_number(), "number 4")
+}

@@ -1,0 +1,1 @@
+enum Sea { calm, rough }

@@ -1,0 +1,7 @@
+# The mistake is at 1:48: the name children.
+kind = "reject"
+title = "the parameter of a trailing block called children"
+rules = ["R-4.7-P1", "R-4.7-T1-1"]
+
+[expect]
+rejected_by = ["R-4.7-T1-1"]

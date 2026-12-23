@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a job that is pub serves in another module"
+rules = ["R-4.3-T1-3", "R-4.5-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

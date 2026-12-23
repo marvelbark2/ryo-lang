@@ -1,0 +1,4 @@
+fn area(side: int) -> int {
+  let side = 3
+  1
+}

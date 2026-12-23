@@ -1,0 +1,6 @@
+context watchman: str { "Omar" }
+
+test "of the module, not of the root" {
+  expect_eq(harbour.watchman, "Ines")
+  expect_eq(watchman, "Omar")
+}

@@ -1,0 +1,1 @@
+test "named like any module" { expect_eq(harbour.depth, 12) }

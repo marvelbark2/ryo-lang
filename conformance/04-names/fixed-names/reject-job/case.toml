@@ -1,0 +1,8 @@
+# The mistake is at 1:5: the name req.
+kind = "reject"
+title = "a job called req"
+rules = ["R-4.7-P1", "R-4.7-T1-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.7-T1-2"]

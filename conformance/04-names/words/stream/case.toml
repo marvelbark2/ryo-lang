@@ -1,0 +1,7 @@
+kind = "accept"
+title = "stream is a function where a call names it, with a word as its type"
+rules = ["R-4.4-3", "R-5.13-5"]
+issues = ["SFI-84"]
+
+[expect]
+tests = "pass"

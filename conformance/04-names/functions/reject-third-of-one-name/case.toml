@@ -1,0 +1,7 @@
+# The mistake is at 5:4: the name tag_of.
+kind = "reject"
+title = "of three functions the third repeats the first parameter type of the first"
+rules = ["R-4.6-4"]
+
+[expect]
+rejected_by = ["R-4.6-4"]

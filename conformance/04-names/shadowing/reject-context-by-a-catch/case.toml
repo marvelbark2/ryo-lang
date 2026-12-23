@@ -1,0 +1,7 @@
+# The mistake is at 7:36: the name watchman.
+kind = "reject"
+title = "the name of a catch is that of a context"
+rules = ["R-4.4-4", "R-12.7-3"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

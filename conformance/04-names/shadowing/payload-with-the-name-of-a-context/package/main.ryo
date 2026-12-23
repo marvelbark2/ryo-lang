@@ -1,0 +1,15 @@
+context watchman: str { "Ines" }
+
+enum Shift { manned(watchman: str), empty }
+
+fn on_shift(shift: Shift) -> str {
+  match shift {
+    .manned(watchman: name) => name
+    .empty => watchman
+  }
+}
+
+test "the field and the context" {
+  expect_eq(on_shift(.manned(watchman: "Omar")), "Omar")
+  expect_eq(on_shift(.empty), "Ines")
+}

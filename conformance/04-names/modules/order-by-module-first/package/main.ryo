@@ -1,0 +1,5 @@
+get "/pier" { "{harbour.alpha_gate} {zulu_gate}" }
+
+test "the first gate answers" {
+  expect_eq(request.get("/pier").status, 401)
+}

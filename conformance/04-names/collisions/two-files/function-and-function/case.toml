@@ -1,0 +1,7 @@
+# The mistake is at b.ryo:1:4: the name quay.
+kind = "reject"
+title = "two functions of one name take the same first type across two files"
+rules = ["R-4.2-3", "R-4.6-4"]
+
+[expect]
+rejected_by = ["R-4.6-4"]

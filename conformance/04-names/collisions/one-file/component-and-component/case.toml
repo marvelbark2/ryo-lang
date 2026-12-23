@@ -1,0 +1,7 @@
+# The mistake is at 3:4: the name Crate.
+kind = "reject"
+title = "two components of one name take the same first type in one file"
+rules = ["R-4.2-3", "R-4.6-4"]
+
+[expect]
+rejected_by = ["R-4.6-4"]

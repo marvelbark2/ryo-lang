@@ -1,0 +1,8 @@
+# The mistake is at 4:7: the name ship.
+kind = "reject"
+title = "a let in a handler has the name of the event"
+rules = ["R-4.4-4"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

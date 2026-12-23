@@ -1,0 +1,1 @@
+fn area(std: int) -> int { 1 }

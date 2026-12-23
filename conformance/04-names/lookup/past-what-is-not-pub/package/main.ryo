@@ -1,0 +1,3 @@
+pub let depth = 4
+
+test "from two steps down" { expect_eq(harbour.pier.deeper(), 5) }

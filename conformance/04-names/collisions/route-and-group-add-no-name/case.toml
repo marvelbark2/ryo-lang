@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the paths of a route and a group may repeat the name of a let"
+rules = ["R-4.2-1"]
+
+[expect]
+tests = "pass"

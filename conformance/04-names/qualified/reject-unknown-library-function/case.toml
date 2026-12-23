@@ -1,0 +1,7 @@
+# The mistake is at 1:38: the name cube_root.
+kind = "reject"
+title = "a function that a library module does not have"
+rules = ["R-4.5-1", "R-4.5-3"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

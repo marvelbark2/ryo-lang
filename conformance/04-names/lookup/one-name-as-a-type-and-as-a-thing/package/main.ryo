@@ -1,0 +1,10 @@
+type Crate { weight: int }
+
+enum Sea { calm, rough }
+
+fn hoist(load: Crate, sea: Sea) -> int { if sea == Sea.rough { 0 } else { load.weight } }
+
+test "built, chosen and taken" {
+  expect_eq(hoist(Crate(weight: 7), Sea.calm), 7)
+  expect_eq(hoist(Crate(weight: 7), Sea.rough), 0)
+}

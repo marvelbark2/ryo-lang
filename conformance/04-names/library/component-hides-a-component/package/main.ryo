@@ -1,0 +1,6 @@
+fn Json(id: str) -> html { <i>{id}</i> }
+
+test "the component and that of the library" {
+  expect_eq(render(<Json id="a" />), "<i>a</i>")
+  expect(render(<std.Json id="a" value={3} />).contains("script"))
+}

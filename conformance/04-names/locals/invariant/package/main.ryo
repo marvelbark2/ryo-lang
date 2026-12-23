@@ -1,0 +1,9 @@
+let near = 100
+
+type Mooring {
+  near: int
+  far: int
+  require near <= far else "the ends are the wrong way round"
+}
+
+test "the field and not the let" { expect_eq(Mooring(near: 3, far: 9).far, 9) }

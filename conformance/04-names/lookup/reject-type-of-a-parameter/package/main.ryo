@@ -1,0 +1,1 @@
+fn hoist(load: Barrel) -> int { 1 }

@@ -1,0 +1,7 @@
+# The mistake is at 3:26: the name depth.
+kind = "reject"
+title = "std does not reach what the program declares"
+rules = ["R-4.5-1", "R-4.5-3"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

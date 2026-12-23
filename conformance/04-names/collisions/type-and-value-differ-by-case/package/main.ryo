@@ -1,0 +1,5 @@
+type Crate { weight: int }
+
+fn crate(weight: int) -> Crate { Crate(weight: weight + 1) }
+
+test "the function calls the constructor" { expect_eq(crate(4).weight, 5) }

@@ -1,0 +1,9 @@
+fn sound(piers: int) -> int { piers * 10 }
+
+fn both(piers: int) -> int {
+  parallel {
+    let near = sound(piers)
+    log.info("{near}")
+  }
+  near
+}

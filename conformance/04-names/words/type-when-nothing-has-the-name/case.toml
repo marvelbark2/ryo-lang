@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a word that nothing declares is the built-in type in an expression"
+rules = ["R-4.4-3", "R-5.13-1"]
+
+[expect]
+tests = "pass"

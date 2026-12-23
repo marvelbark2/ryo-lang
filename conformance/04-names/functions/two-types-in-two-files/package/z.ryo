@@ -1,0 +1,1 @@
+fn tag_of(name: str) -> str { "name {name}" }

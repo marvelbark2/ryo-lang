@@ -1,0 +1,8 @@
+job sleep(berth: int) { log.info("{berth}") }
+
+post "/rest" with { public: true } { sleep.enqueue(3) }
+
+test "a run of the job is stored" {
+  expect_eq(request.post("/rest").status, 204)
+  expect_eq(jobs.waiting(sleep), 1)
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "parentheses around a test change nothing about what it binds"
+rules = ["R-7.9-5"]
+issues = ["SFI-226"]
+
+[expect]
+tests = "pass"

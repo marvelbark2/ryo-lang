@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the short form of a field names a local"
+rules = ["R-4.4-T1-1", "R-5.4-7"]
+
+[expect]
+tests = "pass"

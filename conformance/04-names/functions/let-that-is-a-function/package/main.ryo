@@ -1,0 +1,6 @@
+pub fn moor(boats: int) -> int { boats * 2 }
+
+test "from below and from the root" {
+  expect_eq(harbour.moored(), 104)
+  expect_eq(moor(4), 8)
+}

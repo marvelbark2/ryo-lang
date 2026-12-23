@@ -1,0 +1,3 @@
+private fn tag_of(number: int) -> str { "private {number}" }
+
+pub fn same_file() -> str { tag_of(4) }

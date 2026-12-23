@@ -1,0 +1,4 @@
+test "the module and the library" {
+  expect_eq(crypto.sha256("ebb"), "sealed ebb")
+  expect_eq(std.crypto.sha256("").hex().take(8), "e3b0c442")
+}

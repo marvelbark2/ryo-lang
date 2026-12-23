@@ -1,0 +1,6 @@
+fn of_the_program() -> float { math.log10(100f) }
+
+test "one file has the use" {
+  expect(of_the_library() > 1.9f && of_the_library() < 2.1f)
+  expect_eq(of_the_program(), -100f)
+}

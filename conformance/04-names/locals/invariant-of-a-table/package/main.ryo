@@ -1,0 +1,8 @@
+let number = 100
+
+table Berth {
+  number: int
+  require number < 50 else "there is no such berth"
+}
+
+test "the column and not the let" { expect_eq(Berth.insert({ number: 4 }).number, 4) }

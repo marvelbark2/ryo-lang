@@ -1,0 +1,4 @@
+fn area() -> int {
+  let req = 3
+  1
+}

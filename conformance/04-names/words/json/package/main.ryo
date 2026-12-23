@@ -1,0 +1,6 @@
+get "/level" with { public: true } { 3 }
+
+test "both meanings" {
+  expect_eq(request.get("/level").json().as_int(), 3)
+  expect_eq(parse_json("3").decode(json).as_int(), 3)
+}

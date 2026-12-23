@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a type parameter may be named like a declared type"
+rules = ["R-4.4-T1-1", "R-5.9-2"]
+issues = ["SFI-225"]
+
+[expect]
+tests = "pass"

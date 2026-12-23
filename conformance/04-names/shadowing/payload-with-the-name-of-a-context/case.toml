@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a field of a case may be named like a context"
+rules = ["R-4.4-4"]
+issues = ["SFI-233"]
+
+[expect]
+tests = "pass"

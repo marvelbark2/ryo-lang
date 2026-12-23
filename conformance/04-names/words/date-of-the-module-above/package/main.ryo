@@ -1,0 +1,3 @@
+pub let date = 5
+
+test "from below" { expect_eq(harbour.next_one(), 6) }

@@ -1,0 +1,7 @@
+# The mistake is at 3:12: the name others.
+kind = "reject"
+title = "the rest of a list pattern repeats a parameter"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

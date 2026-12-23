@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a use of a path brings in the module that it ends with"
+rules = ["R-4.5-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+# The mistake is at 3:17: the name Item.
+kind = "reject"
+title = "a function uses the type parameter of the function before it"
+rules = ["R-4.4-2", "R-5.9-2"]
+issues = ["SFI-225"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

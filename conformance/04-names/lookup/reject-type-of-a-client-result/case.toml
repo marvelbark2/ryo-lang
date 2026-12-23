@@ -1,0 +1,7 @@
+# The mistake is at 2:24: the name Barrel.
+kind = "reject"
+title = "a client function yields a type that nothing declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

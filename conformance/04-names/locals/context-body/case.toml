@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the body of a context has locals of its own"
+rules = ["R-4.4-T1-1", "R-4.4-4"]
+
+[expect]
+tests = "pass"

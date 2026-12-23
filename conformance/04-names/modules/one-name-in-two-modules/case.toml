@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the root and a directory below it each declare the name"
+rules = ["R-4.1-2", "R-4.2-3"]
+
+[expect]
+tests = "pass"

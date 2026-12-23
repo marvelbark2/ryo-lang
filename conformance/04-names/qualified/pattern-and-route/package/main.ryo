@@ -1,0 +1,8 @@
+get "/level" with { public: true } => harbour.level
+
+fn safe_level() -> int { harbour.fill(9) catch { harbour.Flooded(depth) => depth } }
+
+test "both" {
+  expect_eq(safe_level(), 9)
+  expect_eq(request.get("/level").text(), "2")
+}

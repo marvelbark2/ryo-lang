@@ -1,0 +1,1 @@
+fn broad() -> int { harbour.pier.breadth + 1 }

@@ -1,0 +1,6 @@
+enum Load { crates(weight: int), empty }
+
+fn heavy(load: Load) -> bool {
+  let boxed = load is .crates(weight)
+  boxed
+}

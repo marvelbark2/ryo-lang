@@ -1,0 +1,6 @@
+fn greeting(watchman: str) -> str { "ahoy {watchman}" }
+
+test "the parameter and the context" {
+  expect_eq(greeting("Omar"), "ahoy Omar")
+  expect_eq(on_watch(), "Ines")
+}

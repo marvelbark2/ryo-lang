@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a local that is a number does not hide the function that is called"
+rules = ["R-4.6-P1", "R-4.6-3", "R-4.4-4"]
+
+[expect]
+tests = "pass"

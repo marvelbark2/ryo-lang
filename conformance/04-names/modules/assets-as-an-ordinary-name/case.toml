@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a directory called assets is a module once the assets lie elsewhere"
+rules = ["R-4.1-1", "R-25.1-P1"]
+
+[expect]
+tests = "pass"

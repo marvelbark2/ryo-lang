@@ -1,0 +1,5 @@
+context watchman: str { "Ines" }
+
+type Arrival { berth: int }
+
+on Arrival (watchman) { log.info("arrived") }

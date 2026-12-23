@@ -1,0 +1,8 @@
+fn same<Item>(thing: Item) -> Item { thing }
+
+fn pair<Item>(thing: Item) -> [Item] { [thing, thing] }
+
+test "each for itself" {
+  expect_eq(same(3), 3)
+  expect_eq(pair("oak"), ["oak", "oak"])
+}

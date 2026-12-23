@@ -1,0 +1,5 @@
+pub type Crate { weight: int }
+
+pub fn doubled(weight: int) -> int { weight * 2 }
+
+pub fn Plank(width: int) -> html { <b>{width}</b> }

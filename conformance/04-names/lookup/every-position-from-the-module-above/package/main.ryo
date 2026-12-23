@@ -1,0 +1,14 @@
+pub enum Sea { calm, rough }
+
+pub error Flooded(depth: int) -> 409
+
+pub fn Plank(width: int) -> html { <b>{width}</b> }
+
+pub context watchman: str { "Ines" }
+
+test "all of them from below" {
+  expect_eq(harbour.level(.rough), 9)
+  expect_eq(harbour.level(.calm), 0)
+  expect_eq(render(harbour.deck()), "<b>3</b>")
+  expect_eq(harbour.on_watch(), "Ines")
+}

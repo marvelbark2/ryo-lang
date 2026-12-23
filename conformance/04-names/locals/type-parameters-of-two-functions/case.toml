@@ -1,0 +1,7 @@
+kind = "accept"
+title = "two functions may each have a type parameter of one name"
+rules = ["R-4.4-T1-1", "R-5.9-2"]
+issues = ["SFI-225"]
+
+[expect]
+tests = "pass"

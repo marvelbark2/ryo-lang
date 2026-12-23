@@ -1,0 +1,8 @@
+# The let would break the condition.
+kind = "accept"
+title = "an invariant names the columns of its table"
+rules = ["R-17.2-5"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

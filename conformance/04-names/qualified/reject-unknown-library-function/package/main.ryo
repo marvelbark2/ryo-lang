@@ -1,0 +1,1 @@
+fn root_of(x: float) -> float { math.cube_root(x) }

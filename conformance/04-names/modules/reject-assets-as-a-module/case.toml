@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:22: the name assets.
+kind = "reject"
+title = "the assets directory cannot be named as a module"
+rules = ["R-25.1-P1", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

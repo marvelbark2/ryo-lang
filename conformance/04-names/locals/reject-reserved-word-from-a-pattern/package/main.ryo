@@ -1,0 +1,6 @@
+fn first_of(limits: { if: int, top: int }) -> int {
+  match limits {
+    { if } => 3
+    _ => 4
+  }
+}

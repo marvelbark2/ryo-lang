@@ -1,0 +1,4 @@
+fn counted(boats: [int]) -> int {
+  let doubled = boats.map(boat => boat * 2)
+  doubled.len() + boat
+}

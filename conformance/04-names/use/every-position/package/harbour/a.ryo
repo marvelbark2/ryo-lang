@@ -1,0 +1,5 @@
+pub enum Sea { calm, rough }
+
+pub error Flooded(depth: int) -> 409
+
+pub fn Plank(width: int) -> html { <b>{width}</b> }

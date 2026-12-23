@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:20: the name pier.
+kind = "reject"
+title = "the name of a file is not the name of a module"
+rules = ["R-4.1-2", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

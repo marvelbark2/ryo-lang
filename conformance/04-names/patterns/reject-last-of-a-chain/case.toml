@@ -1,0 +1,8 @@
+# The mistake is at 3:72: the name weight.
+kind = "reject"
+title = "a test that binds ends a chain that is no condition"
+rules = ["R-7.9-5"]
+issues = ["SFI-226"]
+
+[expect]
+rejected_by = ["R-7.9-5"]

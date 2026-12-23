@@ -1,0 +1,10 @@
+let boats = 100
+
+fn twice(number: int) -> int {
+  match number {
+    0 => 1
+    boats => boats * 2
+  }
+}
+
+test "the subject" { expect_eq(twice(7), 14) }

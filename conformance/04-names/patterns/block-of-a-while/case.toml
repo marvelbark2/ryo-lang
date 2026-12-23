@@ -1,0 +1,6 @@
+kind = "accept"
+title = "what a test binds is seen in the block of the while"
+rules = ["R-7.9-5"]
+
+[expect]
+tests = "pass"

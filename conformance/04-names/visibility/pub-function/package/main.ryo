@@ -1,0 +1,6 @@
+fn planks(piers: int) -> int { piers }
+
+test "of the module, not of the root" {
+  expect_eq(harbour.planks(3), 120)
+  expect_eq(planks(3), 3)
+}

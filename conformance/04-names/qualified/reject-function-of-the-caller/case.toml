@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:3:28: the name planks_of.
+kind = "reject"
+title = "a call by the path of a module does not fall back on a function of the caller"
+rules = ["R-4.5-1", "R-4.6-7"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

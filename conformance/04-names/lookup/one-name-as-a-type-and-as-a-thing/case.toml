@@ -1,0 +1,6 @@
+kind = "accept"
+title = "one word serves as a type in a parameter and as a constructor or an enum in an expression"
+rules = ["R-4.2-4"]
+
+[expect]
+tests = "pass"

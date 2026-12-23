@@ -1,0 +1,1 @@
+fn ask_pilot() -> str { harbour.pilots.ask("a") }

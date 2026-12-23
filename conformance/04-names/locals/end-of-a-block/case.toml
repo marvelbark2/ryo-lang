@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after its block a name means what it meant before"
+rules = ["R-4.4-T1-1", "R-4.4-4"]
+
+[expect]
+tests = "pass"

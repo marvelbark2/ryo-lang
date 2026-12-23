@@ -1,0 +1,3 @@
+use harbour.pier.{ planks }
+
+test "without the path" { expect_eq(planks(), 40) }

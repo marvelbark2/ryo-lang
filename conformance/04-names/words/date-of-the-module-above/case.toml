@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a pub let called date in the root hides the word in the modules below"
+rules = ["R-4.4-3", "R-4.4-1", "R-4.4-T1-4"]
+issues = ["SFI-84"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

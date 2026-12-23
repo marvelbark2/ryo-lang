@@ -1,0 +1,7 @@
+# The mistake is at 3:9: the name extra.
+kind = "reject"
+title = "a let inside a lambda has the name of a local around it"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

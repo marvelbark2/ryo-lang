@@ -1,0 +1,7 @@
+kind = "accept"
+title = "query is a function on a request and a value where a function takes it as a parameter"
+rules = ["R-4.4-3"]
+issues = ["SFI-84"]
+
+[expect]
+tests = "pass"

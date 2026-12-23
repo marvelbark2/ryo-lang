@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a parameter is nearer than a private let of the file"
+rules = ["R-4.4-P1", "R-4.4-T1-1", "R-4.4-T1-2"]
+
+[expect]
+tests = "pass"

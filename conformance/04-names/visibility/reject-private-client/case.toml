@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:25: the name pilots.
+kind = "reject"
+title = "a private client cannot be named from the next file"
+rules = ["R-4.3-T1-1", "R-4.3-3"]
+issues = ["SFI-221"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

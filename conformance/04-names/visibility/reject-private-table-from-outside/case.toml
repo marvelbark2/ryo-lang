@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:30: the name Berth.
+kind = "reject"
+title = "another module names a private table"
+rules = ["R-4.3-T1-1", "R-4.3-3", "R-4.3-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the name side.
+kind = "reject"
+title = "a function has two parameters of one name"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

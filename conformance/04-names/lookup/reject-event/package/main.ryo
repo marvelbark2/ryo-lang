@@ -1,0 +1,1 @@
+on Departure (ship) { log.info("gone") }

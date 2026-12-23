@@ -1,0 +1,6 @@
+enum Load { crates(weight: int), empty }
+
+fn weigh(load: Load) -> int {
+  require load is .crates(weight) && weight > 5 else "nothing to weigh"
+  weight + 1
+}

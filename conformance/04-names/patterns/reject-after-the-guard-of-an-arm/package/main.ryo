@@ -1,0 +1,8 @@
+enum Load { crates(weight: int), empty }
+
+fn graded(load: Load, piers: int) -> int {
+  match piers {
+    _ if load is .crates(weight) && weight > 5 => weight
+    _ => 2
+  }
+}

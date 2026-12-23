@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a table that is pub serves in another module"
+rules = ["R-4.3-T1-3", "R-4.5-1", "R-4.3-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

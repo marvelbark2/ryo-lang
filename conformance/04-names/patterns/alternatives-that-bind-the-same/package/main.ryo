@@ -1,0 +1,15 @@
+enum Load { crates(weight: int), barrels(number: int, weight: int), empty }
+
+let weight = 100
+
+fn weigh(load: Load) -> int {
+  match load {
+    .crates(weight) | .barrels(weight) => weight + 1
+    .empty => 0
+  }
+}
+
+test "either side" {
+  expect_eq(weigh(.crates(weight: 7)), 8)
+  expect_eq(weigh(.barrels(number: 2, weight: 9)), 10)
+}

@@ -1,0 +1,3 @@
+pub let levy = 30
+
+pub fn draught() -> int { harbour.depth - 2 }

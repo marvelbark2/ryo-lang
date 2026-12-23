@@ -1,0 +1,6 @@
+fn hoist(load: harbour.pier.Crate) -> int { harbour.pier.doubled(load.weight) }
+
+test "each by its path" {
+  expect_eq(hoist(harbour.pier.Crate(weight: 7)), 14)
+  expect_eq(render(<harbour.pier.Plank width={3} />), "<b>3</b>")
+}

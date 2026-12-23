@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a handler names its event and its function by paths"
+rules = ["R-4.5-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

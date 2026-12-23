@@ -1,0 +1,6 @@
+kind = "accept"
+title = "fields may have the names of built-in types"
+rules = ["R-4.4-3"]
+
+[expect]
+tests = "pass"

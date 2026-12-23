@@ -49,9 +49,10 @@ title = "invalid UTF-8 in a source file"
 | `PDC` | `pdc.toml` | Declarations and types (§3.2 to §3.4) as read by `ryo_syntax::parse::{decl, types}` (T-FE-03) |
 | `PEX` | `pex.toml` | Statements, expressions and patterns (§3.5, §3.6, §3.8 to §3.10) as read by `ryo_syntax::parse::{stmt, expr, pattern}` (T-FE-04) |
 | `PMK` | `pmk.toml` | Markup (§3.7) as read by `ryo_syntax::parse::markup` (T-FE-05) |
+| `NAM` | `nam.toml` | Packages, modules, names and visibility (§4, and what §2, §7 and §11 say of names) as resolved by `ryo_sema::{package, names}` (T-SE-02) |
 
-Letters proposed for later areas, not yet registered: `NAM` names and
-visibility, `TYP` types, `EFF` effects and error sets.
+Letters proposed for later areas, not yet registered: `TYP` types, `EFF`
+effects and error sets.
 
 A task that adds `codes/<area>.toml` does not edit this README: it names the
 area's letters and file in its report, and the integrator adds the row to the

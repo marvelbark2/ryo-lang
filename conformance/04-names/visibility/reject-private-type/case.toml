@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:16: the name Crate.
+kind = "reject"
+title = "a private type cannot be named from the next file"
+rules = ["R-4.3-T1-1", "R-4.3-3"]
+issues = ["SFI-221"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

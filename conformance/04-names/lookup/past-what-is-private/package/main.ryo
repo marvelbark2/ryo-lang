@@ -1,0 +1,6 @@
+pub let depth = 4
+
+test "each file of the harbour" {
+  expect_eq(harbour.deeper(), 5)
+  expect_eq(harbour.deepest(), 14)
+}

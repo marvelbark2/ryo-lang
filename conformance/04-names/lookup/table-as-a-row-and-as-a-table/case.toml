@@ -1,0 +1,7 @@
+kind = "accept"
+title = "one word serves as the type of a row in a parameter and as the table in an expression"
+rules = ["R-4.2-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

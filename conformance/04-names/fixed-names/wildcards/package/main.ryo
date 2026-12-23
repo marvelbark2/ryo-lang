@@ -1,0 +1,18 @@
+error Flooded(message: str) -> 409
+
+fn fill(depth: int) -> str { if depth > 5 { throw Flooded("deep") } else { "filled" } }
+
+fn is_calm(sea: int) -> bool {
+  match sea {
+    0 => true
+    _ => false
+  }
+}
+
+test "in a lambda, a block, a catch and a pattern" {
+  expect_eq([4, 5].map(_ => 1), [1, 1])
+  expect_eq([4, 5].map { _ => 2 }, [2, 2])
+  expect_eq(fill(9) catch _ => "caught", "caught")
+  expect(is_calm(0))
+  expect(!is_calm(3))
+}

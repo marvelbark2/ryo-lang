@@ -1,0 +1,8 @@
+# The mistake is at 5:3: the name weight.
+kind = "reject"
+title = "a name bound inside the chain of a require is used after it"
+rules = ["R-7.9-5", "R-4.4-2"]
+issues = ["SFI-227"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

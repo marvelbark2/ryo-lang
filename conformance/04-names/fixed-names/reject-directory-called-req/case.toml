@@ -1,0 +1,8 @@
+# The mistake is the name of the directory req.
+kind = "reject"
+title = "a module called req"
+rules = ["R-4.7-P1", "R-4.7-T1-2"]
+issues = ["SFI-220"]
+
+[expect]
+rejected_by = ["R-4.7-T1-2"]

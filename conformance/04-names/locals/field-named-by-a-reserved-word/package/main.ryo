@@ -1,0 +1,18 @@
+let limit = 100
+
+fn first_of(limits: { if: int, top: int }) -> int {
+  let { if: limit } = limits
+  limit + 1
+}
+
+fn second_of(limits: { if: int, top: int }) -> int {
+  match limits {
+    { if: limit } => limit + 2
+    _ => 0
+  }
+}
+
+test "in a let and in a pattern" {
+  expect_eq(first_of({ if: 3, top: 9 }), 4)
+  expect_eq(second_of({ if: 3, top: 9 }), 5)
+}

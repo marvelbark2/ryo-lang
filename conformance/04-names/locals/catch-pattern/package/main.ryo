@@ -1,0 +1,12 @@
+error Flooded(depth: int) -> 409
+
+let depth = 100
+
+fn fill(level: int) -> int { if level > 5 { throw Flooded(level) } else { level } }
+
+fn drained(level: int) -> int { fill(level) catch { Flooded(depth) => depth * 10 } }
+
+test "caught and not" {
+  expect_eq(drained(9), 90)
+  expect_eq(drained(1), 1)
+}

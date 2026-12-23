@@ -1,0 +1,4 @@
+fn latest(boats: [int]) -> int {
+  for boat in boats { log.info("{boat}") }
+  boat + 1
+}

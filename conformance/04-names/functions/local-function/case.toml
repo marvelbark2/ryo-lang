@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a local that is a function is nearer than the function of the module"
+rules = ["R-4.6-3", "R-4.4-T1-1"]
+
+[expect]
+tests = "pass"

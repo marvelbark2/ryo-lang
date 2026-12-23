@@ -1,0 +1,1 @@
+fn berths() -> int { Berth.count() }

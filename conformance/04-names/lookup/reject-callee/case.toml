@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the name dredge.
+kind = "reject"
+title = "a function is called that no file declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,7 @@
+# The mistake is at 3:51: the name weight.
+kind = "reject"
+title = "a test that binds is the argument of a call"
+rules = ["R-7.9-5"]
+
+[expect]
+rejected_by = ["R-7.9-5"]

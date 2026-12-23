@@ -1,0 +1,1 @@
+fn req(boats: int) -> int { boats }

@@ -1,0 +1,8 @@
+# The mistake is at 6:28: the name weight.
+kind = "reject"
+title = "a test that binds stands in a require with no else"
+rules = ["R-7.9-5"]
+issues = ["SFI-227"]
+
+[expect]
+rejected_by = ["R-7.9-5"]

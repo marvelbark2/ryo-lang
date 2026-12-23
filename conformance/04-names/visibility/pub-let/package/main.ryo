@@ -1,0 +1,6 @@
+let depth = 5
+
+test "of the module, not of the root" {
+  expect_eq(harbour.depth, 12)
+  expect_eq(depth, 5)
+}

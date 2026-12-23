@@ -1,0 +1,9 @@
+type Basin { depth: int }
+
+let depth = 4
+
+test "the field and the let" {
+  let basin = Basin(depth: 12)
+  expect_eq(basin.depth, 12)
+  expect_eq(depth, 4)
+}

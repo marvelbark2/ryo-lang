@@ -1,0 +1,5 @@
+pub let depth = 4
+
+pub let tide = 6
+
+test "from two steps down" { expect_eq(harbour.pier.high_water(), 18) }

@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:34: the name planks.
+kind = "reject"
+title = "another module names a function without pub"
+rules = ["R-4.3-T1-2", "R-4.3-3"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

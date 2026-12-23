@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:15: the name pier.
+kind = "reject"
+title = "the braces of a use name a module"
+rules = ["R-4.5-2"]
+issues = ["SFI-223"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

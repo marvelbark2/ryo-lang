@@ -1,0 +1,7 @@
+# The let would break the condition.
+kind = "accept"
+title = "an invariant names the fields of its record"
+rules = ["R-5.4-6"]
+
+[expect]
+tests = "pass"

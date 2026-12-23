@@ -1,0 +1,5 @@
+fn tag_of(number: int) -> str { "number {number}" }
+
+fn tag_of(name: str) -> str { "name {name}" }
+
+fn tag_of(weight: int) -> str { "weight {weight}" }

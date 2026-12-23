@@ -1,0 +1,8 @@
+# The mistake is at 3:13: the name std.
+kind = "reject"
+title = "the name of an event in its handler is std"
+rules = ["R-4.7-P1", "R-4.7-T1-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.7-T1-3"]

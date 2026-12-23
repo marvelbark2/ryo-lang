@@ -1,0 +1,10 @@
+post "/sweep" with { public: true } { sweep.enqueue(3) }
+
+test "all three" {
+  Berth.insert({ number: 4 })
+  expect_eq(Berth.count(), 1)
+  expect_eq(request.post("/sweep").status, 204)
+  expect_eq(jobs.waiting(sweep), 1)
+  stub(pilots.ask) { code => "pilot {code}" }
+  expect_eq(pilots.ask("a"), "pilot a")
+}

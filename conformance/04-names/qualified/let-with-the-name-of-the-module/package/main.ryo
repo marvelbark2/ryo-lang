@@ -1,0 +1,5 @@
+let harbour = 4
+
+fn hoist(load: harbour.Crate) -> int { load.weight + harbour }
+
+test "both meanings" { expect_eq(hoist({ weight: 7 }), 11) }

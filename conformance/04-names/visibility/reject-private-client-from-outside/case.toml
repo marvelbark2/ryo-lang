@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:33: the name pilots.
+kind = "reject"
+title = "another module names a private client"
+rules = ["R-4.3-T1-1", "R-4.3-3"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

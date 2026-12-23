@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:20: the name pier.
+kind = "reject"
+title = "a module two directories down cannot be named by its last part alone"
+rules = ["R-4.5-1", "R-4.4-T1-5", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

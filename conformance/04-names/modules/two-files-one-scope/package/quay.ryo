@@ -1,0 +1,3 @@
+let piers = 3
+
+fn moored() -> int { berths() - 2 }

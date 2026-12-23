@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:3:30: the name tide.
+kind = "reject"
+title = "the path of a module does not reach what the root declares"
+rules = ["R-4.5-1", "R-4.4-T1-4"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

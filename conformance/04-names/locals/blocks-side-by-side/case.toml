@@ -1,0 +1,6 @@
+kind = "accept"
+title = "blocks side by side may each bind the same name"
+rules = ["R-4.4-T1-1", "R-4.4-4"]
+
+[expect]
+tests = "pass"

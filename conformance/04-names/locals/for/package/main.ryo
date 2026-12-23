@@ -1,0 +1,10 @@
+let place = 100
+let boat = 200
+
+fn weighed(boats: [int]) -> int {
+  var tally = 0
+  for place, boat in boats { tally += place * boat }
+  tally
+}
+
+test "index and element" { expect_eq(weighed([5, 6, 7]), 20) }

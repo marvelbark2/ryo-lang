@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a parameter may be named like the built-in type it has"
+rules = ["R-4.4-3"]
+
+[expect]
+tests = "pass"

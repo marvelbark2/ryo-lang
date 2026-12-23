@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a function of any module reads the request as req"
+rules = ["R-4.7-T1-2", "R-12.7-4"]
+
+[expect]
+tests = "pass"

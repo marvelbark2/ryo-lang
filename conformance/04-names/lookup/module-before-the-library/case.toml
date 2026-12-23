@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a module of the program is nearer than a library module, and draws a warning"
+rules = ["R-4.4-P1", "R-4.4-T1-5", "R-4.4-T1-6", "R-4.4-1"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

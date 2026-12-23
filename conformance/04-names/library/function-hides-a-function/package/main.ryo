@@ -1,0 +1,7 @@
+fn slug(words: str) -> str { "own {words}" }
+
+test "both spellings of the call, and the library" {
+  expect_eq(slug("East Pier"), "own East Pier")
+  expect_eq("East Pier".slug(), "own East Pier")
+  expect_eq(std.slug("East Pier"), "east-pier")
+}

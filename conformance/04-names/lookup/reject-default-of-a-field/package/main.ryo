@@ -1,0 +1,1 @@
+type Basin { depth: int = lowest_ebb }

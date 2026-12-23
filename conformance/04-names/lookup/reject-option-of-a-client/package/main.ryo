@@ -1,0 +1,3 @@
+client pilots with { base: "https://pilots.example", timeout: longest_wait } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+}

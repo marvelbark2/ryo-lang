@@ -1,0 +1,1 @@
+test "a day" { expect_eq(date.parse("2026-03-01"), make_date(2026, 3, 1)) }

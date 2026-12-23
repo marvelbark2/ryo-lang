@@ -1,0 +1,3 @@
+pub type Arrival { berth: int }
+
+post "/arrivals" with { public: true } { emit(Arrival(berth: 3)) }

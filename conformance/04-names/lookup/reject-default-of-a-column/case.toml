@@ -1,0 +1,8 @@
+# The mistake is at 1:29: the name first_berth.
+kind = "reject"
+title = "the default of a column names something that nothing declares"
+rules = ["R-4.4-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

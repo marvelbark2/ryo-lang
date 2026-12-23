@@ -1,0 +1,6 @@
+pub fn slug(words: str) -> str { "own {words}" }
+
+test "the file with the use and the one without" {
+  expect_eq(harbour.with_the_use(), "east-pier")
+  expect_eq(harbour.without_it(), "own East Pier")
+}

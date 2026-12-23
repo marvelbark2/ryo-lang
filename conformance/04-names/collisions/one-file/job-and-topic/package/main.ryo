@@ -1,0 +1,3 @@
+job quay(boats: int) { log.info("{boats} moored") }
+
+let quay = topic(str, key: int)

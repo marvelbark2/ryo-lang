@@ -1,0 +1,7 @@
+# The mistake is at 2:5: the name quay.
+kind = "reject"
+title = "a pub declaration and a plain one share a name"
+rules = ["R-4.2-3"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

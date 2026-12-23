@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a test that binds nothing may stand anywhere"
+rules = ["R-7.9-5"]
+
+[expect]
+tests = "pass"

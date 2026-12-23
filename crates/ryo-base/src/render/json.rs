@@ -37,7 +37,7 @@ pub fn render_json<W: Write + ?Sized>(
 }
 
 /// [`render_json`] with the severity of each diagnostic given by
-/// `severity`, so that tests can render warnings before any warning code is
+/// `severity`, so that tests can render a warning whatever codes are
 /// registered.
 fn render_json_as<W: Write + ?Sized>(
     out: &mut W,

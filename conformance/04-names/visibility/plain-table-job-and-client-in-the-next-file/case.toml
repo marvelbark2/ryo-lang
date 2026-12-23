@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a table, a job and a client that are not pub serve in every file of their directory"
+rules = ["R-4.3-T1-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

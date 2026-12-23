@@ -1,0 +1,6 @@
+post "/sweep" with { public: true } { harbour.sweep.enqueue(3) }
+
+test "stored from another module" {
+  expect_eq(request.post("/sweep").status, 204)
+  expect_eq(jobs.waiting(harbour.sweep), 1)
+}

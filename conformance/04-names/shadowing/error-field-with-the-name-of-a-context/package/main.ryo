@@ -1,0 +1,10 @@
+context watchman: str { "Ines" }
+
+error Asleep(watchman: str) -> 409
+
+fn wake() -> str { throw Asleep("Omar") }
+
+test "the field and the context" {
+  expect_eq(expect_throws(Asleep) { wake() }.watchman, "Omar")
+  expect_eq(watchman, "Ines")
+}

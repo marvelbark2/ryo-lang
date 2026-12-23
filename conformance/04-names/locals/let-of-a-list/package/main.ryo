@@ -1,0 +1,9 @@
+let lead = 100
+let others = [1, 2, 3, 4, 5]
+
+fn seen(boats: [int]) -> int {
+  let [lead, ...others] = boats
+  lead * 10 + others.len()
+}
+
+test "the first and the number of the rest" { expect_eq(seen([7, 8, 9]), 72) }

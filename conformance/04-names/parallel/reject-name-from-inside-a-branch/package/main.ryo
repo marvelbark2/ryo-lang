@@ -1,0 +1,12 @@
+fn sound(piers: int) -> int { piers * 10 }
+
+fn both(piers: int) -> int {
+  parallel {
+    let near = {
+      let spare = sound(piers)
+      spare + 1
+    }
+    let far = sound(piers)
+  }
+  near + far + spare
+}

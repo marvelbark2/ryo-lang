@@ -1,0 +1,10 @@
+enum Sea { calm, rough }
+enum Wind { calm, gale }
+
+let calm = 3
+
+test "the let and the cases" {
+  expect_eq(calm + 1, 4)
+  expect(Sea.calm < Sea.rough)
+  expect_eq(str(Wind.calm), "calm")
+}

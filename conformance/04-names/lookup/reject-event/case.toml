@@ -1,0 +1,8 @@
+# The mistake is at 1:4: the name Departure.
+kind = "reject"
+title = "a handler of an event that nothing declares"
+rules = ["R-4.4-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

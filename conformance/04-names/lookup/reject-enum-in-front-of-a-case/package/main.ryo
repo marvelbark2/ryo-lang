@@ -1,0 +1,1 @@
+fn forecast() -> str { str(Wind.calm) }

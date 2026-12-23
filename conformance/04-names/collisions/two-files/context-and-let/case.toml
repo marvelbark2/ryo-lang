@@ -1,0 +1,7 @@
+# The mistake is at b.ryo:1:5: the name quay.
+kind = "reject"
+title = "a let and a context share a name across two files"
+rules = ["R-4.2-1", "R-4.2-3"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

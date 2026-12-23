@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a parameter named like a module is read and not the module"
+rules = ["R-4.4-P1", "R-4.4-T1-1", "R-4.4-T1-5"]
+
+[expect]
+tests = "pass"

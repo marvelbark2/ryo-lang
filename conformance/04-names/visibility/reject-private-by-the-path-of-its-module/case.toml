@@ -1,0 +1,7 @@
+# The mistake is at harbour/b.ryo:1:30: the name depth.
+kind = "reject"
+title = "the path of a module does not open what is private to another of its files"
+rules = ["R-4.3-T1-1", "R-4.3-3", "R-4.5-1"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

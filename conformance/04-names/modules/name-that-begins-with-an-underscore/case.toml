@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an underscore may begin the name of a module"
+rules = ["R-4.1-3", "R-2.4-1"]
+
+[expect]
+tests = "pass"

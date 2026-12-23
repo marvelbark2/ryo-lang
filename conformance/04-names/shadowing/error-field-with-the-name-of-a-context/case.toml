@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a field of an error may be named like a context"
+rules = ["R-4.4-4"]
+issues = ["SFI-233"]
+
+[expect]
+tests = "pass"

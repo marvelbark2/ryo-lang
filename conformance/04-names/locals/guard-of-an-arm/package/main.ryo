@@ -1,0 +1,14 @@
+let boats = 100
+
+fn twice(number: int) -> int {
+  match number {
+    0 => 1
+    boats if boats > 5 => boats * 2
+    _ => 0
+  }
+}
+
+test "above the limit and below it" {
+  expect_eq(twice(7), 14)
+  expect_eq(twice(3), 0)
+}

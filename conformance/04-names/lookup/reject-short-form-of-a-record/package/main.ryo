@@ -1,0 +1,3 @@
+type Mooring { near: int, far: int }
+
+fn moored(near: int) -> Mooring { { near, far } }

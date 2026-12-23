@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a field named by a reserved word is bound under another name"
+rules = ["R-2.5-1", "R-4.4-T1-1"]
+issues = ["SFI-206"]
+
+[expect]
+tests = "pass"

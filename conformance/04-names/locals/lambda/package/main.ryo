@@ -1,0 +1,13 @@
+let boat = 100
+
+fn doubled(boats: [int]) -> [int] { boats.map(boat => boat * 2) }
+
+fn joined(boats: [int]) -> int {
+  let add_up = (boat: int, other: int) => boat * 10 + other
+  add_up(boats[0], boats[1])
+}
+
+test "one parameter and two" {
+  expect_eq(doubled([1, 2]), [2, 4])
+  expect_eq(joined([1, 2]), 12)
+}

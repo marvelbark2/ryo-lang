@@ -1,0 +1,6 @@
+use harbour.{ depth }
+
+test "one name, two values" {
+  expect_eq(depth, 12)
+  expect_eq(in_the_canal(), 3)
+}

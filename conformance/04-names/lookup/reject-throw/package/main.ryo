@@ -1,0 +1,1 @@
+fn give_up() -> int { throw Aground() }

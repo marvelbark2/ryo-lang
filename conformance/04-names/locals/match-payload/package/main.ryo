@@ -1,0 +1,15 @@
+enum Load { crates(weight: int), empty }
+
+let weight = 100
+
+fn weigh(load: Load) -> int {
+  match load {
+    .crates(weight) => weight + 1
+    .empty => weight
+  }
+}
+
+test "the arm that binds it and the one that does not" {
+  expect_eq(weigh(.crates(weight: 7)), 8)
+  expect_eq(weigh(.empty), 100)
+}

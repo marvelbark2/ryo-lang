@@ -1,0 +1,3 @@
+enum Load { crates(weight: int), empty }
+
+fn weigh(load: Load) -> int { if load is .crates(weight) { weight } else { weight + 1 } }

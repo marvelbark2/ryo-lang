@@ -1,0 +1,8 @@
+# Only functions can share a name at these two levels. The second one would
+# fit the argument better.
+kind = "accept"
+title = "a private function that takes the call is nearer than one of the next file"
+rules = ["R-4.4-P1", "R-4.4-T1-2", "R-4.4-T1-3", "R-4.6-3"]
+
+[expect]
+tests = "pass"

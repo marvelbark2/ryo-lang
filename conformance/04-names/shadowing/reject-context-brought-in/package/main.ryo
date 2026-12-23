@@ -1,0 +1,3 @@
+use harbour.{ watchman }
+
+fn greeting(watchman: str) -> str { "ahoy" }

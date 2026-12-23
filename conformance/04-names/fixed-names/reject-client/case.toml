@@ -1,0 +1,7 @@
+# The mistake is at 1:8: the name std.
+kind = "reject"
+title = "a client called std"
+rules = ["R-4.7-P1", "R-4.7-T1-3"]
+
+[expect]
+rejected_by = ["R-4.7-T1-3"]

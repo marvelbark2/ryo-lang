@@ -1,0 +1,17 @@
+enum Step { more(left_over: int), done }
+
+let left_over = 100
+
+fn after(place: int) -> Step { if place > 0 { .more(left_over: place - 1) } else { .done } }
+
+fn rounds(start: int) -> int {
+  var place = start
+  var turns = 0
+  while turns < 10 && after(place) is .more(left_over) {
+    place = left_over
+    turns += 1
+  }
+  turns
+}
+
+test "down to nothing" { expect_eq(rounds(3), 3) }

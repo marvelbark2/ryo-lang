@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:23: the name depth.
+kind = "reject"
+title = "what one file brings in is not there in the next"
+rules = ["R-4.2-1", "R-4.4-T1-2", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,8 @@
+enum Load { crates(weight: int), empty }
+
+context cargo: Load { .crates(weight: 7) }
+
+fn admitted() -> int {
+  require cargo is .crates(weight)
+  1
+}

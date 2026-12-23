@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an error with the name of a library error draws a warning"
+rules = ["R-4.4-1", "R-4.4-T1-6"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

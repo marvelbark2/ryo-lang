@@ -1,0 +1,6 @@
+kind = "accept"
+title = "private values and types serve in the file that declares them"
+rules = ["R-4.3-T1-1"]
+
+[expect]
+tests = "pass"

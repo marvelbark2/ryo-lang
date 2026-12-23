@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the name std.
+kind = "reject"
+title = "the name of a for is std"
+rules = ["R-4.7-P1", "R-4.7-T1-3"]
+
+[expect]
+rejected_by = ["R-4.7-T1-3"]

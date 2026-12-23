@@ -1,0 +1,6 @@
+kind = "accept"
+title = "what a trailing block takes is a local in it"
+rules = ["R-4.4-T1-1", "R-4.4-4"]
+
+[expect]
+tests = "pass"

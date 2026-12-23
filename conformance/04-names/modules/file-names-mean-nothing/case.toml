@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a source file may have any name, that of a fixed name included"
+rules = ["R-4.1-2"]
+
+[expect]
+tests = "pass"

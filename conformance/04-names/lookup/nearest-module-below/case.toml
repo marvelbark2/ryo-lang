@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a module directly below is nearer than one below the root"
+rules = ["R-4.4-P1", "R-4.4-T1-5"]
+
+[expect]
+tests = "pass"

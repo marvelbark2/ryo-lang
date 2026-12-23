@@ -1,0 +1,6 @@
+type Family { children: int, req: int, std: int }
+
+test "each of them" {
+  let family = Family(children: 3, req: 4, std: 5)
+  expect_eq(family.children * 100 + family.req * 10 + family.std, 345)
+}

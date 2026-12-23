@@ -1,0 +1,7 @@
+# The mistake is at 5:3: the name weight.
+kind = "reject"
+title = "a name bound by the condition is used after the if"
+rules = ["R-7.9-5", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,7 @@
+# The mistake is at 2:11: the name harbour_open.
+kind = "reject"
+title = "the guard of a group names something that nothing declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

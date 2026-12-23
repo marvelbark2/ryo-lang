@@ -1,0 +1,7 @@
+kind = "accept"
+title = "what a test binds is seen by the operand after the next"
+rules = ["R-7.9-5"]
+issues = ["SFI-226"]
+
+[expect]
+tests = "pass"

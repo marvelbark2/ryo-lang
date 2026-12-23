@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a call with a dot goes on to the module above like one without"
+rules = ["R-4.6-P1", "R-4.6-3", "R-4.4-T1-4"]
+
+[expect]
+tests = "pass"

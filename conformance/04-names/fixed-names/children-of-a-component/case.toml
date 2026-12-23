@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a component takes the markup between its tags as children"
+rules = ["R-4.7-T1-1", "R-14.5-3"]
+
+[expect]
+tests = "pass"

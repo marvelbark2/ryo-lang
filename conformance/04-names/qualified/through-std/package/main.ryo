@@ -1,0 +1,5 @@
+test "a function, a type and a module" {
+  expect_eq(std.min(3, 2), 2)
+  expect_eq(str(std.Weekday.sunday), "sunday")
+  expect_eq(std.crypto.sha256("").hex().take(8), "e3b0c442")
+}

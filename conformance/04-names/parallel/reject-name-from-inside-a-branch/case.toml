@@ -1,0 +1,7 @@
+# The mistake is at 11:16: the name spare.
+kind = "reject"
+title = "a name from the inner block of a branch is used after the parallel block"
+rules = ["R-11.6-2", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

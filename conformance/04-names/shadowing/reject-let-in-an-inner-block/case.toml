@@ -1,0 +1,7 @@
+# The mistake is at 4:9: the name side.
+kind = "reject"
+title = "a let of an inner block has the name of one around it"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

@@ -1,0 +1,1 @@
+fn level() -> int { harbour.fill(9) catch { harbour.Flooded => 0 } }

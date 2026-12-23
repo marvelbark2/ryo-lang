@@ -1,0 +1,7 @@
+test "all four files are one module" {
+  expect_eq(docks + cranes + ropes, 14)
+}
+
+test "std is still the library" {
+  expect_eq(std.min(docks, cranes), 2)
+}

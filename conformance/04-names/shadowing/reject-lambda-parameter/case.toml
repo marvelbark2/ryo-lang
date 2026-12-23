@@ -1,0 +1,7 @@
+# The mistake is at 1:57: the name boat.
+kind = "reject"
+title = "the parameter of a lambda has the name of a local around it"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

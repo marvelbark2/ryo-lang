@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a type, a tag and a call two modules down"
+rules = ["R-4.5-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 2:7: the name berth.
+kind = "reject"
+title = "a let in a route has the name of a parameter of the route"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

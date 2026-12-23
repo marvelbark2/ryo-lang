@@ -1,0 +1,3 @@
+pub let max = 40
+
+test "from below" { expect_eq(harbour.over(), 41) }

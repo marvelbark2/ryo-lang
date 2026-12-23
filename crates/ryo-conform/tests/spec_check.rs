@@ -120,11 +120,10 @@ fn the_set_of_rejecting_rules_must_be_exactly_the_expected_set() {
 fn warnings_listed_must_be_reported_and_errors_are_not_warnings() {
     // `warnings` is an inclusion: each listed rule must be named by a
     // warning, and other warnings may appear (see the crate documentation).
-    // No warning code is registered yet, so only the empty set of warnings
-    // can be produced: `warnings = []` holds, a named warning does not, and
-    // an error is not counted as a warning. That other warnings are allowed
-    // becomes testable here once a warning code exists; until then the
-    // runner's unit test `warnings_are_compared_as_an_inclusion` covers it.
+    // Here nothing is warned of: `warnings = []` holds, a named warning does
+    // not, and an error is not counted as a warning. That other warnings are
+    // allowed is tested by `warnings_are_compared_as_an_inclusion` in the
+    // runner.
     let stub = Stub::rejecting(&[(codes::SRC0001, "e")]);
     let with = |w: &str| {
         format!(

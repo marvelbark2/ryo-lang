@@ -1,0 +1,7 @@
+# The mistake is at harbour/a.ryo:1:23: the name depth.
+kind = "reject"
+title = "what a file of the root brings in is not there in the modules below"
+rules = ["R-4.2-1", "R-4.4-T1-4", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,5 @@
+fn deepest() -> int {
+  let doubled = fathoms * 2
+  let fathoms = 3
+  doubled + fathoms
+}

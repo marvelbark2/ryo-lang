@@ -1,0 +1,3 @@
+job quay(boats: int) { log.info("{boats} moored") }
+
+job quay(ships: int) { log.info("{ships} sailed") }

@@ -1,0 +1,3 @@
+client std with { base: "https://pilots.example" } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+}

@@ -1,0 +1,1 @@
+fn Crate(weight: int) -> html { <p>{weight}</p> }

@@ -1,0 +1,1 @@
+fn raised(boats: [int]) -> [int] { boats.map(boat => boat + lowest_ebb) }

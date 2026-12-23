@@ -1,0 +1,1 @@
+type Pair<Item, Item> { left: Item, right: Item }

@@ -1,0 +1,8 @@
+let depth = 100
+
+context soundings: int {
+  let depth = 3
+  depth * 2
+}
+
+test "the let of the body" { expect_eq(soundings, 6) }

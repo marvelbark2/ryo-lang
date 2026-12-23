@@ -1,0 +1,3 @@
+private let depth = 12
+
+pub fn deepest() -> int { depth + 2 }

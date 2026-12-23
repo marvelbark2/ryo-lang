@@ -1,0 +1,8 @@
+enum Load { crates(weight: int), empty }
+
+fn sorted_out(load: Load, piers: int) -> int {
+  match piers {
+    _ if load is .crates(weight) => 1
+    _ => 0
+  }
+}

@@ -1,0 +1,5 @@
+pub error Flooded(depth: int) -> 409
+
+pub fn fill(depth: int) -> int { throw Flooded(depth) }
+
+pub fn level() -> int { 2 }

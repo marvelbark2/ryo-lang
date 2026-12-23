@@ -1,0 +1,3 @@
+fn tag_of(name: str) -> str { "name {name}" }
+
+pub fn tagged(berth: int) -> str { berth.tag_of() }

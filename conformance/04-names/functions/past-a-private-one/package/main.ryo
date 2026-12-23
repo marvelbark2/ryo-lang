@@ -1,0 +1,6 @@
+pub fn tag_of(number: int) -> str { "number {number}" }
+
+test "the next file, and the file itself" {
+  expect_eq(harbour.next_file(), "number 4")
+  expect_eq(harbour.same_file(), "private 4")
+}

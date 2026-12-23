@@ -1,0 +1,7 @@
+context watchman: str { "Ines" }
+
+error Flooded(message: str) -> 409
+
+fn fill(depth: int) -> str { if depth > 5 { throw Flooded("deep") } else { "filled" } }
+
+fn report() -> str { fill(9) catch watchman => "caught" }

@@ -1,0 +1,6 @@
+fn is_rough(sea: harbour.Sea) -> bool { sea == .rough }
+
+test "in a parameter and as a value" {
+  expect(is_rough(harbour.Sea.rough))
+  expect(!is_rough(harbour.Sea.calm))
+}

@@ -1,0 +1,6 @@
+enum Weekday { working, resting }
+
+test "the enum and that of the library" {
+  expect_eq(str(Weekday.resting), "resting")
+  expect_eq(str(std.Weekday.sunday), "sunday")
+}

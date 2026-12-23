@@ -1,0 +1,5 @@
+error Flooded(depth: int) -> 409
+
+fn fill(depth: int) -> int { if depth > 5 { throw Flooded(depth) } else { depth } }
+
+fn level() -> int { fill(9) catch { Aground => 0 } }

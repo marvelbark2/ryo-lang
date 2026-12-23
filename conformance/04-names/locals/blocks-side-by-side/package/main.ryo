@@ -1,0 +1,19 @@
+enum Load { crates(weight: int), empty }
+
+fn counted(load: Load, boats: [int]) -> int {
+  var tally = 0
+  for boat in boats { tally += boat }
+  for boat in boats { tally += boat * 10 }
+  if tally > 0 {
+    let part = 100
+    tally += part
+  } else {
+    let part = 200
+    tally += part
+  }
+  if load is .crates(weight) { tally += weight }
+  if load is .crates(weight) { tally += weight }
+  tally
+}
+
+test "every block" { expect_eq(counted(.crates(weight: 1000), [1, 2]), 2133) }

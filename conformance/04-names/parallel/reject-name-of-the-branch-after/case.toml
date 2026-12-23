@@ -1,0 +1,7 @@
+# The mistake is at 5:22: the name far.
+kind = "reject"
+title = "a branch uses what the branch after it binds"
+rules = ["R-11.6-2"]
+
+[expect]
+rejected_by = ["R-11.6-2"]

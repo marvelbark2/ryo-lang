@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:13: the name depth.
+kind = "reject"
+title = "a use whose path ends with a let and not with a module"
+rules = ["R-4.5-2"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

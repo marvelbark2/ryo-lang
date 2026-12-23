@@ -1,0 +1,7 @@
+# The mistake is at 4:31: the name weight.
+kind = "reject"
+title = "a test that binds is the value of a let"
+rules = ["R-7.9-5"]
+
+[expect]
+rejected_by = ["R-7.9-5"]

@@ -1,0 +1,6 @@
+fn next_to(harbour: int) -> int { harbour + 1 }
+
+test "a number and a module" {
+  expect_eq(next_to(4), 5)
+  expect_eq(harbour.depth, 12)
+}

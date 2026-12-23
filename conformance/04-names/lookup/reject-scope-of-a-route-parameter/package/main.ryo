@@ -1,0 +1,3 @@
+table Berth { number: int }
+
+get "/berths/{berth}" (berth: Berth in free_berths) with { public: true } { berth.number }

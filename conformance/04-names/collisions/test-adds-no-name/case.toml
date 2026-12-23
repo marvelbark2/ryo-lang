@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the title of a test may be the name of a function"
+rules = ["R-4.2-1"]
+
+[expect]
+tests = "pass"

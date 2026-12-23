@@ -1,0 +1,1 @@
+fn Crate(height: int) -> html { <b>{height}</b> }

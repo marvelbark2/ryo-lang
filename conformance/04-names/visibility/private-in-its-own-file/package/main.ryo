@@ -1,0 +1,21 @@
+private let depth = 12
+private fn planks(piers: int) -> int { piers * 40 }
+private type Crate { weight: int }
+private enum Sea { calm, rough }
+private error Flooded(depth: int) -> 409
+private context watchman: str { "Ines" }
+private fn Plank(width: int) -> html { <b>{width}</b> }
+
+private fn fill(sea: Sea) -> int { if sea == .rough { throw Flooded(depth) } else { depth } }
+
+test "values" {
+  expect_eq(depth, 12)
+  expect_eq(planks(2), 80)
+  expect_eq(watchman, "Ines")
+}
+
+test "types and a component" {
+  expect_eq(Crate(weight: 7).weight, 7)
+  expect_eq(expect_throws(Flooded) { fill(.rough) }.depth, 12)
+  expect_eq(render(<Plank width={3} />), "<b>3</b>")
+}

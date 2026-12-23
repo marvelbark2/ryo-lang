@@ -1,0 +1,7 @@
+# The mistake is the name of the directory Harbour.
+kind = "reject"
+title = "a module cannot be named with a capital"
+rules = ["R-4.1-3"]
+
+[expect]
+rejected_by = ["R-4.1-3"]

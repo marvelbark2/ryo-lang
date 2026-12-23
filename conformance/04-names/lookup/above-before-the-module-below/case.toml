@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a pub let of the root is nearer than a module directly below"
+rules = ["R-4.4-P1", "R-4.4-T1-4", "R-4.4-T1-5"]
+
+[expect]
+tests = "pass"

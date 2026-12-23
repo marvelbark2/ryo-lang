@@ -1,0 +1,5 @@
+pub type Berth { number: int }
+
+type Rope { length: int }
+
+private type Hook { load: int }

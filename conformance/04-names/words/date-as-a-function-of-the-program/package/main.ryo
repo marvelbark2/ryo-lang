@@ -1,0 +1,3 @@
+fn date(berth: int) -> str { "berth {berth}" }
+
+test "a number goes to it" { expect_eq(date(4), "berth 4") }

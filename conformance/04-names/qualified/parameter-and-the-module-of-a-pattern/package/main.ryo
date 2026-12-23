@@ -1,0 +1,5 @@
+fn level(harbour: int) -> int { fill(harbour) catch { harbour.Flooded(depth) => depth + harbour } }
+
+fn fill(level: int) -> int { throw harbour.Flooded(20) }
+
+test "both meanings" { expect_eq(level(3), 23) }

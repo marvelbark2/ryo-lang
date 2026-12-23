@@ -1,0 +1,1 @@
+enum Crate { open_top, sealed }

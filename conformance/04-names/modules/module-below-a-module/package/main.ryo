@@ -1,0 +1,4 @@
+test "one part and two" {
+  expect_eq(harbour.planks(), 7)
+  expect_eq(harbour.pier.planks(), 40)
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "in the guard of an arm the right side of an and sees what the left side binds"
+rules = ["R-7.9-5"]
+
+[expect]
+tests = "pass"

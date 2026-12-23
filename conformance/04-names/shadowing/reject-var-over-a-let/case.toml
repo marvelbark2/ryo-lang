@@ -1,0 +1,7 @@
+# The mistake is at 3:7: the name side.
+kind = "reject"
+title = "a var has the name of a let of the same block"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

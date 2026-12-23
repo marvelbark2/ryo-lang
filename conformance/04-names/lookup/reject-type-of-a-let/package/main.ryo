@@ -1,0 +1,4 @@
+fn counted() -> int {
+  let loads: [Barrel] = []
+  loads.len()
+}

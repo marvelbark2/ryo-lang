@@ -1,0 +1,7 @@
+# The mistake is at 5:37: the name Aground.
+kind = "reject"
+title = "a catch names an error that nothing declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,5 @@
+context watchman: str { "Ines" }
+
+client pilots with { base: "https://pilots.example" } {
+  fn ask(watchman: str) -> str = get "/ask"
+}

@@ -1,0 +1,6 @@
+context watchman: str { "Ines" }
+
+fn greeted(names: [str]) -> int {
+  for watchman in names { log.info("ahoy") }
+  1
+}

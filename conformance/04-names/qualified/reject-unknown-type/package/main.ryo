@@ -1,0 +1,1 @@
+fn hoist(load: harbour.Barrel) -> int { 1 }

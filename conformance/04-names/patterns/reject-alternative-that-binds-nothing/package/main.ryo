@@ -1,0 +1,7 @@
+fn counted(load: Load) -> int {
+  match load {
+    .crates(weight) | .empty => 1
+  }
+}
+
+enum Load { crates(weight: int), empty }

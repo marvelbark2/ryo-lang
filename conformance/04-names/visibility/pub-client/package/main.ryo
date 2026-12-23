@@ -1,0 +1,4 @@
+test "called from another module" {
+  stub(harbour.pilots.ask) { code => "pilot {code}" }
+  expect_eq(harbour.pilots.ask("a"), "pilot a")
+}

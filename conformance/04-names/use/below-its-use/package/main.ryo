@@ -1,0 +1,5 @@
+fn deeper() -> int { depth + 1 }
+
+test "declared above the use" { expect_eq(deeper(), 13) }
+
+use harbour.{ depth }

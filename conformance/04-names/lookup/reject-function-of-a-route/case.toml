@@ -1,0 +1,7 @@
+# The mistake is at 1:39: the name level_now.
+kind = "reject"
+title = "a route is bound to a function that nothing declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

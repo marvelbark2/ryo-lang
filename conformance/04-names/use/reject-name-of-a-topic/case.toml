@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:15: the name quay.
+kind = "reject"
+title = "a use brings in a name that a topic of the next file has"
+rules = ["R-4.5-2"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

@@ -1,0 +1,7 @@
+# The mistake is at harbour/basin.ryo:1:26: the name lowest_ebb.
+kind = "reject"
+title = "a module that no other names is checked all the same"
+rules = ["R-4.1-4", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

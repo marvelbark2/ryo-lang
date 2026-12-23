@@ -1,0 +1,7 @@
+type Mooring { near: int, far: int }
+
+let near = 100
+
+fn moored(near: int, far: int) -> Mooring { { near, far } }
+
+test "the parameter and not the let" { expect_eq(moored(3, 9).near, 3) }

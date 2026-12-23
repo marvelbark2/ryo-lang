@@ -1,0 +1,1 @@
+get "/by-name" (req: str) with { public: true } { "found" }

@@ -1,0 +1,4 @@
+fn first_of(limits: { if: int, top: int }) -> int {
+  let { if } = limits
+  3
+}

@@ -1,0 +1,9 @@
+enum Load { crates(weight: int), empty }
+
+context cargo: Load { .crates(weight: 7) }
+
+group "/pier" {
+  require cargo is .crates(weight) else Forbidden()
+
+  get "/" { 4 }
+}

@@ -1,0 +1,7 @@
+# The mistake is at 4:5: the name children.
+kind = "reject"
+title = "the pattern of an arm is the name children"
+rules = ["R-4.7-P1", "R-4.7-T1-1"]
+
+[expect]
+rejected_by = ["R-4.7-T1-1"]

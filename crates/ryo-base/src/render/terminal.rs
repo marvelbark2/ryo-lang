@@ -195,7 +195,7 @@ pub fn render_terminal<W: Write + ?Sized>(
 }
 
 /// [`render_terminal`] with the severity given separately, so that tests can
-/// render a warning before any warning code is registered.
+/// render a warning whatever codes are registered.
 fn render_as<W: Write + ?Sized>(
     out: &mut W,
     db: &SourceDb,
@@ -736,8 +736,8 @@ warning[SRC0001]: unused
 
     #[test]
     fn severities_have_their_own_label_and_colour() {
-        // No warning code is registered yet, so the choice the renderer
-        // makes for a warning is checked on its own.
+        // The choice for each severity is checked on its own, whatever codes
+        // are registered.
         let p = Palette::new(true);
         assert_eq!(severity_style(Severity::Warning, &p), ("warning", YELLOW));
         assert_eq!(severity_style(Severity::Error, &p), ("error", RED));

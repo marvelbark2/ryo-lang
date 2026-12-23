@@ -1,0 +1,6 @@
+enum Load { crates(weight: int), empty }
+
+fn weigh(load: Load) -> int {
+  if load is .crates(weight) { log.info("{weight}") }
+  weight + 1
+}

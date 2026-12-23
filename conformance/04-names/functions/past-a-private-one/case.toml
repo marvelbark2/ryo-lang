@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a private function of the next file does not stand in the way of one of the root"
+rules = ["R-4.6-3", "R-4.3-T1-1", "R-4.4-T1-4"]
+issues = ["SFI-221"]
+
+[expect]
+tests = "pass"

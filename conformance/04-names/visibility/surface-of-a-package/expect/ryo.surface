@@ -1,0 +1,18 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [],
+  "jobs": [],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [],
+  "clients": [],
+  "exports": [
+    {
+      "name": "Berth",
+      "shape": "{ number: int }"
+    }
+  ],
+  "sudo": []
+}

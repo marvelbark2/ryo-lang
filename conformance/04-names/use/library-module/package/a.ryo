@@ -1,0 +1,3 @@
+use std.math
+
+fn of_the_library() -> float { math.log10(100f) }

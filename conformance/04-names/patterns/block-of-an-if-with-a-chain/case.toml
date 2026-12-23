@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a test in a chain of ands binds for the block of the if"
+rules = ["R-7.9-5"]
+issues = ["SFI-226"]
+
+[expect]
+tests = "pass"

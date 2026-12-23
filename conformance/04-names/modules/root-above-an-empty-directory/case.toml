@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the root encloses a module that lies below an empty directory"
+rules = ["R-4.1-1", "R-4.4-T1-4"]
+issues = ["SFI-219"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,1 @@
+type Hold { ...Barrel, depth: int }

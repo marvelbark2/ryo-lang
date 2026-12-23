@@ -1,0 +1,1 @@
+test "both values unused" { expect_eq([4, 5].fold(0) { _, _ => 7 }, 7) }

@@ -1,0 +1,6 @@
+test "reading and converting" {
+  expect_eq(int.parse("42"), 42)
+  expect_eq(bool.parse("true"), true)
+  expect_eq(duration.parse("PT5S"), 5s)
+  expect_eq(int(7.0), 7)
+}

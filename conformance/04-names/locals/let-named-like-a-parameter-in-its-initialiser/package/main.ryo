@@ -1,0 +1,6 @@
+fn first_doubled(boats: [int]) -> int {
+  let boat = boats.map(boat => boat * 2)
+  boat[0]
+}
+
+test "the element, then the list" { expect_eq(first_doubled([3, 4]), 6) }

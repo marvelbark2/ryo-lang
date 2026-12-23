@@ -1,0 +1,5 @@
+use std.crypto.{ sha256 }
+
+test "the digest of no bytes" {
+  expect_eq(sha256("").hex().take(8), "e3b0c442")
+}

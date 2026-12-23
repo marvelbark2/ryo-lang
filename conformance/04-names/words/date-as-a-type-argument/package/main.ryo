@@ -1,0 +1,3 @@
+test "from json" {
+  expect_eq(parse_json("\"2026-03-01\"").decode(date), make_date(2026, 3, 1))
+}

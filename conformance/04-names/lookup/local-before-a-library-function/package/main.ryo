@@ -1,0 +1,6 @@
+fn above(max: int) -> int { max + 1 }
+
+test "a number and a function" {
+  expect_eq(above(4), 5)
+  expect_eq(max(4, 9), 9)
+}

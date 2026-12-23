@@ -1,0 +1,8 @@
+# The mistake is at 3:30: the name highest_berth.
+kind = "reject"
+title = "the policy of a table names something that nothing declares"
+rules = ["R-4.4-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

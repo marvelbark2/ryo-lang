@@ -1,0 +1,1 @@
+fn all_planks() -> int { harbour.planks(3) }

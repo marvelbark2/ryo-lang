@@ -1,0 +1,5 @@
+let berth = 100
+
+get "/berth/{berth}" (berth: int, extra: int = 5) with { public: true } { berth + extra }
+
+test "from the path" { expect_eq(request.get("/berth/3").text(), "8") }

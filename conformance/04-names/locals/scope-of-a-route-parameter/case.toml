@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the rows that a route looks in are named by the parameter before"
+rules = ["R-12.4-3", "R-4.4-T1-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+let depth = 4
+
+test "the rest of the package" { expect_eq(depth, 4) }

@@ -1,0 +1,7 @@
+type Arrival { berth: int }
+
+on Arrival (ship) with { name: "tally" } { log.info("{ship.berth}") }
+
+fn tally(boats: int) -> int { boats + 1 }
+
+test "the function" { expect_eq(tally(2), 3) }

@@ -1,0 +1,1 @@
+pub fn next_one() -> int { date + 1 }

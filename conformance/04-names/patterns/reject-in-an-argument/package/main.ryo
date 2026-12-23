@@ -1,0 +1,3 @@
+enum Load { crates(weight: int), empty }
+
+fn noted(load: Load) -> str { str(load is .crates(weight)) }

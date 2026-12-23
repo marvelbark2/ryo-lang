@@ -1,0 +1,14 @@
+fn area(wide: bool) -> int {
+  var extra = 0
+  if wide {
+    let side = 3
+    extra = side
+  }
+  let side = 4
+  side * 10 + extra
+}
+
+test "both lets" {
+  expect_eq(area(true), 43)
+  expect_eq(area(false), 40)
+}

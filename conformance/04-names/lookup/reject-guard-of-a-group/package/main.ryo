@@ -1,0 +1,5 @@
+group "/pier" {
+  require harbour_open else Forbidden()
+
+  get "/" { 4 }
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "from within, the path of a module reaches what is not pub as well"
+rules = ["R-4.5-1", "R-4.3-T1-2"]
+
+[expect]
+tests = "pass"

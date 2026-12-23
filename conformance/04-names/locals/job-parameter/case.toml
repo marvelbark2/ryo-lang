@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the parameters of a job are locals of its body"
+rules = ["R-4.4-T1-1", "R-4.4-4"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

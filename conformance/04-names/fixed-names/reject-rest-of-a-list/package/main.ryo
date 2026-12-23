@@ -1,0 +1,6 @@
+fn counted(boats: [int]) -> int {
+  match boats {
+    [_, ...children] => 1
+    _ => 0
+  }
+}

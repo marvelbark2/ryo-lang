@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a call goes on to the module above when no function of its own takes the argument"
+rules = ["R-4.6-3", "R-4.4-T1-3", "R-4.4-T1-4"]
+
+[expect]
+tests = "pass"

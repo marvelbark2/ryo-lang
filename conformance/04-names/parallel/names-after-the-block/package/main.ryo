@@ -1,0 +1,14 @@
+let near = 100
+let far = 200
+
+fn sound(piers: int) -> int { piers * 10 }
+
+fn both(piers: int) -> int {
+  parallel {
+    let near = sound(piers)
+    let far = sound(piers + 1)
+  }
+  far * 100 + near
+}
+
+test "the two branches and not the lets at the top" { expect_eq(both(1), 2010) }

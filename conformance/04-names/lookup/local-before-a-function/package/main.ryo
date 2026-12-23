@@ -1,0 +1,11 @@
+fn moor(boats: int) -> int { boats * 2 }
+
+fn quays() -> int {
+  let moor = 3
+  moor + 1
+}
+
+test "a number and a function" {
+  expect_eq(quays(), 4)
+  expect_eq(moor(4), 8)
+}

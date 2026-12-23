@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a directory without source may have a name that no module could have"
+rules = ["R-4.1-1", "R-4.1-3"]
+
+[expect]
+tests = "pass"

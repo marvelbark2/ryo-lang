@@ -1,0 +1,7 @@
+# The mistake is at 7:11: the name flood.
+kind = "reject"
+title = "the name of a catch is used after it"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

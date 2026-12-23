@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a lambda in the initialiser of a let may take the name of the let"
+rules = ["R-4.4-4", "R-7.3-2"]
+
+[expect]
+tests = "pass"

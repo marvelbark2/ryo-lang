@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a use goes through a directory that holds no source"
+rules = ["R-4.1-1", "R-4.5-2"]
+issues = ["SFI-219"]
+
+[expect]
+tests = "pass"

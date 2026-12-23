@@ -1,0 +1,5 @@
+context quay: int { 5 }
+
+client quay with { base: "https://quay.example" } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+}

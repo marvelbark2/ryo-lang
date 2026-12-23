@@ -1,0 +1,4 @@
+test "both spellings of the call" {
+  expect_eq(map([1, 2], boat => boat * 10), [10, 20])
+  expect_eq([1, 2].map(boat => boat * 10), [10, 20])
+}

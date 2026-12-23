@@ -1,0 +1,8 @@
+# The mistake is at b.ryo:1:12: the name moor.
+kind = "reject"
+title = "two private functions of one name and one parameter type in different files"
+rules = ["R-4.2-3", "R-4.6-4", "R-4.3-T1-1"]
+issues = ["SFI-221"]
+
+[expect]
+rejected_by = ["R-4.6-4"]

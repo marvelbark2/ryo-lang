@@ -1,0 +1,11 @@
+let quay = 4
+
+group "/quay" with { public: true } {
+  get "/" { quay }
+  get "/quay" { quay + 1 }
+}
+
+test "both routes and the let" {
+  expect_eq(request.get("/quay").text(), "4")
+  expect_eq(request.get("/quay/quay").text(), "5")
+}

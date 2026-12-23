@@ -1,0 +1,5 @@
+let width = 100
+
+fn Plank(width: int, children: html) -> html { <b title={width}>{children}</b> }
+
+test "an attribute" { expect_eq(render(<Plank width={3}>oak</Plank>), "<b title=\"3\">oak</b>") }

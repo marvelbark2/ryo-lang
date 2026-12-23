@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:53: the name Flooded.
+kind = "reject"
+title = "a catch names an error of another module without pub"
+rules = ["R-4.3-T1-2", "R-4.3-3"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

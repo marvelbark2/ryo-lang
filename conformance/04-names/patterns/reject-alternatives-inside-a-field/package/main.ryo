@@ -1,0 +1,10 @@
+enum Load { crates(weight: int), barrels(number: int), empty }
+
+type Berth { load: Load }
+
+fn counted(berth: Berth) -> int {
+  match berth {
+    { load: .crates(weight) | .barrels(number) } => 1
+    _ => 0
+  }
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the path of a module two directories down has two parts"
+rules = ["R-4.1-3", "R-4.5-1"]
+
+[expect]
+tests = "pass"

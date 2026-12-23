@@ -1,0 +1,1 @@
+pub fn log10(x: float) -> float { 0f - x }

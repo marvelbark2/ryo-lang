@@ -1,0 +1,8 @@
+# The mistake is at 6:9: the name near.
+kind = "reject"
+title = "two branches bind the same name"
+rules = ["R-11.6-2", "R-4.4-4"]
+issues = ["SFI-232"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

@@ -1,0 +1,3 @@
+let moor = (ships: int) => ships + 100
+
+pub fn moored() -> int { moor(4) }

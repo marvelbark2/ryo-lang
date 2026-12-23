@@ -1,0 +1,7 @@
+# The mistake is at 3:8: the name quay.
+kind = "reject"
+title = "a function and a client share a name in one file"
+rules = ["R-4.2-1", "R-4.2-3"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a let of the module is nearer than a module directly below it"
+rules = ["R-4.4-P1", "R-4.4-T1-3", "R-4.4-T1-5"]
+
+[expect]
+tests = "pass"

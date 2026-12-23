@@ -1,0 +1,3 @@
+use harbour.pier
+
+test "by its last part" { expect_eq(pier.planks(), 40) }

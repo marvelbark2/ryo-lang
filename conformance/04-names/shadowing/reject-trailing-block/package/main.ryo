@@ -1,0 +1,1 @@
+fn raised(boats: [int], boat: int) -> [int] { boats.map { boat => 1 } }

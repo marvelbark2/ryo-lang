@@ -1,0 +1,6 @@
+fn raised(boats: [int], extra: int) -> [int] {
+  boats.map(boat => {
+    let extra = 2
+    boat
+  })
+}

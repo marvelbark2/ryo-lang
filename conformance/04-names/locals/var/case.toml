@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a var is a local and may be named like a top-level let"
+rules = ["R-4.4-T1-1", "R-4.4-4"]
+
+[expect]
+tests = "pass"

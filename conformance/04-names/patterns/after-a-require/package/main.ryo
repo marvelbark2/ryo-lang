@@ -1,0 +1,11 @@
+enum Load { crates(weight: int), empty }
+
+let weight = 100
+
+fn weigh(load: Load) -> int {
+  require load is .crates(weight) else "nothing to weigh"
+  let more = weight + 1
+  weight * 10 + more
+}
+
+test "the field and not the let" { expect_eq(weigh(.crates(weight: 7)), 78) }

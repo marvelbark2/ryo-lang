@@ -1,0 +1,6 @@
+error NotFound(berth: int) -> 404
+
+test "the error and that of the library" {
+  expect_eq(NotFound(4).berth, 4)
+  expect_eq(std.NotFound("buoy").what, "buoy")
+}

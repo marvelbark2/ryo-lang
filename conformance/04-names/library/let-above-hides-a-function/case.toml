@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a pub let of the root hides a library function from the modules below"
+rules = ["R-4.4-1", "R-4.4-T1-4", "R-4.4-T1-6"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

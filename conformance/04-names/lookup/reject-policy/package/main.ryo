@@ -1,0 +1,4 @@
+table Berth {
+  number: int
+  policy read = it.number <= highest_berth
+}

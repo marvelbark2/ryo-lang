@@ -1,0 +1,7 @@
+kind = "accept"
+title = "date in front of parse is the type although the library has a function of that name"
+rules = ["R-4.4-3"]
+issues = ["SFI-84"]
+
+[expect]
+tests = "pass"

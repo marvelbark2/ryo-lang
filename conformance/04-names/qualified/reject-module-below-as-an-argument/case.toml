@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:3:38: the name pier.
+kind = "reject"
+title = "a module two directories down cannot be passed to a function"
+rules = ["R-4.5-1"]
+issues = ["SFI-230"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

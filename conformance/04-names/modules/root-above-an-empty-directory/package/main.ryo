@@ -1,0 +1,5 @@
+pub let tide = 6
+
+test "the root is the next module above" {
+  expect_eq(coast.north.high_water(), 15)
+}

@@ -1,0 +1,7 @@
+# The mistake is at 2:3: the name fathoms.
+kind = "reject"
+title = "an assignment to a name that nothing declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the path of a module reaches the pub function past a plain one of its name"
+rules = ["R-4.5-1", "R-4.6-4", "R-4.3-T1-3"]
+
+[expect]
+tests = "pass"

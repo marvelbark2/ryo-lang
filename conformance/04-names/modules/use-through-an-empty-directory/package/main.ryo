@@ -1,0 +1,5 @@
+use coast.north
+
+test "by the last part alone" {
+  expect_eq(north.depth, 9)
+}

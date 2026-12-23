@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:22: the name breadth.
+kind = "reject"
+title = "the second name of a use is looked at like the first"
+rules = ["R-4.5-2"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

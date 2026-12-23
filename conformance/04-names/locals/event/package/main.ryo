@@ -1,0 +1,15 @@
+type Arrival { berth: int }
+
+table Entry { berth: int }
+
+let ship = 100
+
+on Arrival (ship) { Entry.insert({ berth: ship.berth }) }
+
+post "/arrivals" with { public: true } { emit(Arrival(berth: 3)) }
+
+test "the event" {
+  expect_eq(request.post("/arrivals").status, 204)
+  jobs.run_all()
+  expect_eq(Entry.where(e => e.berth == 3).count(), 1)
+}

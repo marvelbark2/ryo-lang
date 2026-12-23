@@ -1,0 +1,3 @@
+get "/berth" with { public: true } { harbour.asked() }
+
+test "the path of the request" { expect_eq(request.get("/berth").text(), "\"/berth\"") }

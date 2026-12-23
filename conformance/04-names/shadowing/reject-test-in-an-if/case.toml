@@ -1,0 +1,7 @@
+# The mistake is at 3:66: the name weight.
+kind = "reject"
+title = "the pattern of a condition repeats a parameter"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

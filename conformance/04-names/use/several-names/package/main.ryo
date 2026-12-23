@@ -1,0 +1,5 @@
+use harbour.{ depth, Crate }
+
+fn hoist(load: Crate) -> int { load.weight + depth }
+
+test "both" { expect_eq(hoist(Crate(weight: 7)), 19) }

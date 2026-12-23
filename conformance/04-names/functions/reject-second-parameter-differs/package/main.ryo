@@ -1,0 +1,3 @@
+fn moor(boats: int, pier: int) -> int { boats + pier }
+
+fn moor(boats: int, pier: str) -> int { boats }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the parameter of a lambda is a local"
+rules = ["R-4.4-T1-1", "R-4.4-4"]
+
+[expect]
+tests = "pass"

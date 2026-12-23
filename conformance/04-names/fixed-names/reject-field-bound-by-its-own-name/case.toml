@@ -1,0 +1,8 @@
+# The mistake is at 4:9: the name children.
+kind = "reject"
+title = "the short form of a let of a record would bind children"
+rules = ["R-4.7-P1", "R-4.7-T1-1"]
+issues = ["SFI-220"]
+
+[expect]
+rejected_by = ["R-4.7-T1-1"]

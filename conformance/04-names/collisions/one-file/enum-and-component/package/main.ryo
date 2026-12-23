@@ -1,0 +1,3 @@
+enum Crate { small, large }
+
+fn Crate(weight: int) -> html { <p>{weight}</p> }

@@ -1,0 +1,1 @@
+test "the module" { expect_eq(_drafts.copies, 2) }

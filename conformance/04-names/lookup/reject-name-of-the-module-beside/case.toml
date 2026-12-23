@@ -1,0 +1,7 @@
+# The mistake is at canal/a.ryo:1:22: the name depth.
+kind = "reject"
+title = "a pub name of the module beside needs the path of its module"
+rules = ["R-4.4-T1-4", "R-4.4-T1-5", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

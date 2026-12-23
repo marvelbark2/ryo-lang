@@ -1,0 +1,13 @@
+enum Load { crates(weight: int), empty }
+
+let weight = 100
+
+fn weigh(load: Load, afloat: bool) -> int {
+  if afloat && load is .crates(weight) && weight > 5 { weight } else { 0 }
+}
+
+test "in the middle of the chain" {
+  expect_eq(weigh(.crates(weight: 7), true), 7)
+  expect_eq(weigh(.crates(weight: 3), true), 0)
+  expect_eq(weigh(.crates(weight: 7), false), 0)
+}

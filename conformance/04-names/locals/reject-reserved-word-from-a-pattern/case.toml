@@ -1,0 +1,8 @@
+# The mistake is at 3:7: the name if.
+kind = "reject"
+title = "the short form of a record pattern would bind a reserved word"
+rules = ["R-2.5-1"]
+issues = ["SFI-206"]
+
+[expect]
+rejected_by = ["R-2.5-1"]

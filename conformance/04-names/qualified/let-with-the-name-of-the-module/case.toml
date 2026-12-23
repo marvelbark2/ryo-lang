@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a let hides a module in an expression but not in front of a type"
+rules = ["R-4.5-1", "R-4.4-T1-3", "R-4.4-T1-5"]
+issues = ["SFI-222"]
+
+[expect]
+tests = "pass"

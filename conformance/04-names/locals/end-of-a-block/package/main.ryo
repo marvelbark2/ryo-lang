@@ -1,0 +1,13 @@
+let boat = 100
+
+fn counted(boats: [int]) -> int {
+  var tally = 0
+  for boat in boats { tally += boat }
+  if tally > 0 {
+    let boat = 10
+    tally += boat
+  }
+  tally + boat
+}
+
+test "the let at the top" { expect_eq(counted([1, 2]), 113) }

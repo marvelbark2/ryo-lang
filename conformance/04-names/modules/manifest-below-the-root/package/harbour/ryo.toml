@@ -1,0 +1,4 @@
+[package]
+name = "harbour"
+kind = "lib"
+edition = "1"

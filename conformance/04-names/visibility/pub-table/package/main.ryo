@@ -1,0 +1,4 @@
+test "written and counted" {
+  harbour.Berth.insert({ number: 4 })
+  expect_eq(harbour.Berth.where(b => b.number == 4).count(), 1)
+}

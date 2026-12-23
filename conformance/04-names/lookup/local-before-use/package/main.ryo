@@ -1,0 +1,11 @@
+use harbour.{ depth }
+
+fn shallow() -> int {
+  let depth = 3
+  depth + 1
+}
+
+test "the local, and outside it the name brought in" {
+  expect_eq(shallow(), 4)
+  expect_eq(depth, 12)
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a function of a library module can be brought in"
+rules = ["R-4.5-2", "R-4.5-3"]
+
+[expect]
+tests = "pass"

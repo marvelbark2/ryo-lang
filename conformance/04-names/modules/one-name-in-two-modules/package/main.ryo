@@ -1,0 +1,6 @@
+let depth = 4
+
+test "each module has its own" {
+  expect_eq(depth, 4)
+  expect_eq(harbour.depth, 12)
+}

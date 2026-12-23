@@ -1,0 +1,10 @@
+enum Load { crates(weight: int), empty }
+
+let weight = 100
+
+fn fits(load: Load, afloat: bool) -> bool { load is .crates(weight) && afloat && weight < 50 }
+
+test "the field and not the let" {
+  expect(fits(.crates(weight: 7), true))
+  expect(!fits(.crates(weight: 70), true))
+}

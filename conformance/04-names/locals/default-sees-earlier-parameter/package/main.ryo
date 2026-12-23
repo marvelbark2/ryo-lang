@@ -1,0 +1,8 @@
+let low = 100
+
+fn width(low: int, high: int = low + 5) -> int { high - low }
+
+test "with the default and without" {
+  expect_eq(width(3), 5)
+  expect_eq(width(3, 10), 7)
+}

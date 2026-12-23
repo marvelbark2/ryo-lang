@@ -1,0 +1,1 @@
+test "the pier of the customs" { expect_eq(harbour.planks(), 25) }

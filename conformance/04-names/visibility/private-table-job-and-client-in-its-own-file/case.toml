@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a private table, job and client serve in the file that declares them"
+rules = ["R-4.3-T1-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

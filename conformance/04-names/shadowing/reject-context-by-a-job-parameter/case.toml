@@ -1,0 +1,8 @@
+# The mistake is at 3:13: the name watchman.
+kind = "reject"
+title = "the parameter of a job has the name of a context"
+rules = ["R-4.4-4", "R-12.7-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

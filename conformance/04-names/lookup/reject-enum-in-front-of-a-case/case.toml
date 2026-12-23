@@ -1,0 +1,7 @@
+# The mistake is at 1:28: the name Wind.
+kind = "reject"
+title = "a case of an enum that nothing declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

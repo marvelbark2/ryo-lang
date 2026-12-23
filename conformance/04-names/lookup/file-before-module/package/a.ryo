@@ -1,0 +1,3 @@
+private fn moor(boats: int?) -> str { "private" }
+
+fn from_this_file() -> str { moor(4) }

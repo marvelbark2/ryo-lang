@@ -1,0 +1,7 @@
+# The mistake is at 3:4: the name moor.
+kind = "reject"
+title = "two functions differ in their result only"
+rules = ["R-4.6-4"]
+
+[expect]
+rejected_by = ["R-4.6-4"]

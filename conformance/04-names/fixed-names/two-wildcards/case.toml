@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two wildcards in one list of parameters do not collide"
+rules = ["R-4.7-T1-4", "R-4.4-4"]
+
+[expect]
+tests = "pass"

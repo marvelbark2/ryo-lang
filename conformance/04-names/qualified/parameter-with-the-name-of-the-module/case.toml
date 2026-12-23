@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a parameter does not hide the module in front of a component"
+rules = ["R-4.5-1", "R-4.4-T1-1"]
+issues = ["SFI-222"]
+
+[expect]
+tests = "pass"

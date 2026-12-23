@@ -1,0 +1,1 @@
+enum Crate { small, large }

@@ -1,0 +1,3 @@
+fn label_of(date: str) -> str { "on {date}" }
+
+test "the parameter" { expect_eq(label_of("Monday"), "on Monday") }

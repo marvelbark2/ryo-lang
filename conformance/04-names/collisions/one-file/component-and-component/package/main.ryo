@@ -1,0 +1,3 @@
+fn Crate(weight: int) -> html { <p>{weight}</p> }
+
+fn Crate(height: int) -> html { <b>{height}</b> }

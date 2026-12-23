@@ -1,0 +1,10 @@
+fn moor(boats: int) -> int { boats * 2 }
+
+fn moored(moor: int) -> int { moor(moor + 1) }
+
+fn moored_too(moor: int) -> int { moor.moor() }
+
+test "both spellings of the call" {
+  expect_eq(moored(3), 8)
+  expect_eq(moored_too(3), 6)
+}

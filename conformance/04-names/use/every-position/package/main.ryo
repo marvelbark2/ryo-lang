@@ -1,0 +1,11 @@
+use harbour.{ Flooded, Plank, Sea }
+
+fn fill(sea: Sea) -> int { if sea == Sea.rough { throw Flooded(9) } else { 0 } }
+
+fn level(sea: Sea) -> int { fill(sea) catch { Flooded(depth) => depth } }
+
+test "all three" {
+  expect_eq(level(.rough), 9)
+  expect_eq(level(.calm), 0)
+  expect_eq(render(<Plank width={3} />), "<b>3</b>")
+}

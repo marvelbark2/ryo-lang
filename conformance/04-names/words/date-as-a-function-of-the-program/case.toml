@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a call of date reaches the function of the program"
+rules = ["R-4.4-3"]
+issues = ["SFI-84"]
+
+[expect]
+tests = "pass"

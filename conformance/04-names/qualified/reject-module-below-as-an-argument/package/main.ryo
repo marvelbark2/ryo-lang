@@ -1,0 +1,3 @@
+fn planks_of(piers: int) -> int { piers * 40 }
+
+fn deck() -> int { planks_of(harbour.pier) }

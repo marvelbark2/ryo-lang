@@ -1,0 +1,4 @@
+test "from the harbour and from the root" {
+  expect_eq(harbour.planks(), 40)
+  expect_eq(pier.planks, 25)
+}

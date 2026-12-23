@@ -1,0 +1,7 @@
+# The mistake is at 3:43: the name far.
+kind = "reject"
+title = "the short form of a field names a value that nothing declares"
+rules = ["R-4.4-2", "R-5.4-7"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,5 @@
+let first_berth = 4
+
+table Berth { number: int = first_berth }
+
+test "left out" { expect_eq(Berth.insert({}).number, 4) }

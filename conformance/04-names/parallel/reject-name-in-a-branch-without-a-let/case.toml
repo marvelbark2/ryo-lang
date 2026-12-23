@@ -1,0 +1,7 @@
+# The mistake is at 6:16: the name near.
+kind = "reject"
+title = "a branch that binds nothing uses what another binds"
+rules = ["R-11.6-2"]
+
+[expect]
+rejected_by = ["R-11.6-2"]

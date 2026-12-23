@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:15: the name Berth.
+kind = "reject"
+title = "a use of a table without pub"
+rules = ["R-4.5-2", "R-4.3-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

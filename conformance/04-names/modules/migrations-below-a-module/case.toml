@@ -1,0 +1,7 @@
+kind = "accept"
+title = "only the package has a migrations directory, a module below it has none"
+rules = ["R-4.1-1", "R-25.1-T1-3"]
+issues = ["SFI-31"]
+
+[expect]
+tests = "pass"

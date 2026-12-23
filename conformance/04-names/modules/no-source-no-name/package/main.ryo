@@ -1,0 +1,3 @@
+let depth = 4
+
+test "the program beside it" { expect_eq(depth, 4) }

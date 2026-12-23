@@ -1,0 +1,6 @@
+pub context watchman: str { "Ines" }
+
+test "each module its own" {
+  expect_eq(harbour.on_watch(), "Omar")
+  expect_eq(watchman, "Ines")
+}

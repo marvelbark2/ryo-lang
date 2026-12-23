@@ -1,0 +1,5 @@
+fn quay(boats: int) -> int { boats + 1 }
+
+client quay with { base: "https://quay.example" } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+}

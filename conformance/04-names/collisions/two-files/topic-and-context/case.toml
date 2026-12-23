@@ -1,0 +1,8 @@
+# The mistake is at b.ryo:1:9: the name quay.
+# A topic is a top-level let.
+kind = "reject"
+title = "a context and a topic share a name across two files"
+rules = ["R-4.2-1", "R-4.2-3"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

@@ -1,0 +1,4 @@
+test "both ways" {
+  expect_eq(harbour.duty(), 42)
+  expect_eq(customs.draught(), 10)
+}

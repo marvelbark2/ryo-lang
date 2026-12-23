@@ -1,0 +1,8 @@
+error Flooded(message: str) -> 409
+
+fn fill(depth: int) -> str { if depth > 5 { throw Flooded("deep") } else { "filled" } }
+
+fn report() -> str {
+  let level = fill(9) catch flood => "flooded"
+  level + flood.message
+}

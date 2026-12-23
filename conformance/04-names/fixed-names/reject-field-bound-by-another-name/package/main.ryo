@@ -1,0 +1,6 @@
+type Mooring { near: int, far: int }
+
+fn width(mooring: Mooring) -> int {
+  let { near: std } = mooring
+  1
+}

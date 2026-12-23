@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the wildcard stands for a value that is not used"
+rules = ["R-4.7-T1-4"]
+
+[expect]
+tests = "pass"

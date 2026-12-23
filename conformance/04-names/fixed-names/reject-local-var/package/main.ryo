@@ -1,0 +1,4 @@
+fn area() -> int {
+  var children = 3
+  1
+}

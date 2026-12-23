@@ -1,0 +1,5 @@
+type Crate { weight: int }
+
+fn hoist(load: Crate, by: Rope) -> int { load.weight + by.length }
+
+pub fn hoisted() -> int { hoist(Crate(weight: 7), Rope(length: 3)) }

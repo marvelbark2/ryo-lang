@@ -1,0 +1,3 @@
+use harbour.{ watchman }
+
+test "the context" { expect_eq(watchman, "Ines") }

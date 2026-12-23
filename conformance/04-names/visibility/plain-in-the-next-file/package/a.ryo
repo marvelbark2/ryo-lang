@@ -1,0 +1,7 @@
+let depth = 12
+fn planks(piers: int) -> int { piers * 40 }
+type Crate { weight: int }
+enum Sea { calm, rough }
+error Flooded(depth: int) -> 409
+context watchman: str { "Ines" }
+fn Plank(width: int) -> html { <b>{width}</b> }

@@ -1,0 +1,17 @@
+client pilots with { base: "https://pilots.example" } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+}
+
+client tugs with { base: "https://tugs.example" } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+}
+
+fn ask(code: str) -> str { "asked {code}" }
+
+test "three functions" {
+  stub(pilots.ask) { code => "pilot {code}" }
+  stub(tugs.ask) { code => "tug {code}" }
+  expect_eq(ask("a"), "asked a")
+  expect_eq(pilots.ask("a"), "pilot a")
+  expect_eq(tugs.ask("a"), "tug a")
+}

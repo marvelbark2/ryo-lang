@@ -1,0 +1,1 @@
+private fn moor(boats: int) -> int { boats + 1 }

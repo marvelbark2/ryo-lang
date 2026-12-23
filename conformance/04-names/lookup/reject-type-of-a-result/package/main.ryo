@@ -1,0 +1,1 @@
+fn hoist() -> Barrel { throw NotFound() }

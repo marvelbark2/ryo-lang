@@ -1,0 +1,7 @@
+fn deepest(at_sea: bool) -> int {
+  if at_sea {
+    let fathoms = 30
+    log.info("{fathoms}")
+  }
+  fathoms + 1
+}

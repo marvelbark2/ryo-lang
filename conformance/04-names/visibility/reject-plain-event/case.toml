@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:12: the name Arrival.
+kind = "reject"
+title = "a handler of an event of another module without pub"
+rules = ["R-4.3-T1-2", "R-4.3-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

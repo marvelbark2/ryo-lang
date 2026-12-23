@@ -1,0 +1,7 @@
+pub let depth = 12
+
+pub type Crate { weight: int }
+
+let width = 80
+
+private let length = 300

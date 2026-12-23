@@ -1,0 +1,7 @@
+# The mistake is at 3:13: the name weight.
+kind = "reject"
+title = "one side of an alternative binds a name and the other none"
+rules = ["R-7.9-T1-11"]
+
+[expect]
+rejected_by = ["R-7.9-T1-11"]

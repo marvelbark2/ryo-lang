@@ -1,0 +1,5 @@
+type Mooring {
+  near: int
+  far: int
+  require near <= upper_end else "the ends are the wrong way round"
+}

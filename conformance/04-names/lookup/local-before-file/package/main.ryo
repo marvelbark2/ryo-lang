@@ -1,0 +1,8 @@
+private let depth = 100
+
+fn deeper(depth: int) -> int { depth + 1 }
+
+test "the parameter, and outside it the let" {
+  expect_eq(deeper(3), 4)
+  expect_eq(depth, 100)
+}

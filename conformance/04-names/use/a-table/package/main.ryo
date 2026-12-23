@@ -1,0 +1,8 @@
+use harbour.{ Berth }
+
+fn number_of(berth: Berth) -> int { berth.number }
+
+test "stored and counted" {
+  expect_eq(number_of(Berth.insert({ number: 4 })), 4)
+  expect_eq(Berth.count(), 1)
+}

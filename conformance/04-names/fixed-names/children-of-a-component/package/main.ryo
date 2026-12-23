@@ -1,0 +1,5 @@
+fn Panel(children: html) -> html { <div>{children}</div> }
+
+test "what stands between the tags" {
+  expect_eq(render(<Panel><b>oak</b></Panel>), "<div><b>oak</b></div>")
+}

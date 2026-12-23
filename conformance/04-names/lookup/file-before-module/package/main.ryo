@@ -1,0 +1,6 @@
+fn moor(boats: int) -> str { "plain" }
+
+test "each file by its own" {
+  expect_eq(from_this_file(), "private")
+  expect_eq(moor(4), "plain")
+}

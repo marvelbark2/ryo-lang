@@ -1,0 +1,6 @@
+kind = "accept"
+title = "only what is pub in the root is exported"
+rules = ["R-4.3-1", "R-4.3-T1-3"]
+
+[expect]
+surface = "expect/ryo.surface"

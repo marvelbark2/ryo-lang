@@ -1,0 +1,6 @@
+context watchman: str { "Ines" }
+
+fn greeting() -> str {
+  let watchman = "Omar"
+  "ahoy"
+}

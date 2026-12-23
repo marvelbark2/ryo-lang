@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:2:15: the name harbour.
+kind = "reject"
+title = "a module cannot be bound to a name"
+rules = ["R-4.5-1"]
+issues = ["SFI-230"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

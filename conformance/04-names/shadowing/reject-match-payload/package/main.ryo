@@ -1,0 +1,8 @@
+enum Load { crates(weight: int), empty }
+
+fn compared(load: Load, weight: int) -> int {
+  match load {
+    .crates(weight) => 1
+    .empty => 0
+  }
+}

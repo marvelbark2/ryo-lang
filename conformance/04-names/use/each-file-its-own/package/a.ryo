@@ -1,0 +1,3 @@
+use canal.{ depth }
+
+fn in_the_canal() -> int { depth }

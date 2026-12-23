@@ -1,0 +1,7 @@
+client quay with { base: "https://quay.example" } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+}
+
+client quay with { base: "https://pilots.example" } {
+  fn call(code: str) -> str = get "/call/{code}"
+}

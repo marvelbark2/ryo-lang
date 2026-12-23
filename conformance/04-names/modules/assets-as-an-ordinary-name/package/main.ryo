@@ -1,0 +1,1 @@
+test "a module like any other" { expect_eq(assets.cranes, 5) }

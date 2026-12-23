@@ -1,0 +1,6 @@
+context watchman: str { "Ines" }
+
+test "the parameter and the context" {
+  expect_eq(harbour.greeting("Omar"), "ahoy Omar")
+  expect_eq(watchman, "Ines")
+}

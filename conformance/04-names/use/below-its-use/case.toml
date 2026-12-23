@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a use in the last line of a file counts for the lines before it"
+rules = ["R-4.5-2", "R-4.4-T1-2"]
+
+[expect]
+tests = "pass"

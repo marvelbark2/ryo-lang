@@ -1,0 +1,10 @@
+table Entry { berth: int }
+
+let berth = 100
+
+job note(berth: int) { Entry.insert({ berth: berth }) }
+
+test "run at once" {
+  note(3)
+  expect_eq(Entry.where(e => e.berth == 3).count(), 1)
+}

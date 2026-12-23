@@ -1,0 +1,5 @@
+pub type Arrival { berth: int }
+
+pub table Entry { berth: int }
+
+pub fn note(ship: Arrival) -> void { Entry.insert({ berth: ship.berth }) }

@@ -1,0 +1,13 @@
+enum Load { crates(weight: int), barrels(number: int), empty }
+
+fn counted(load: Load) -> int {
+  match load {
+    .crates(weight: amount) | .barrels(number: amount) => amount
+    .empty => 0
+  }
+}
+
+test "either side" {
+  expect_eq(counted(.crates(weight: 7)), 7)
+  expect_eq(counted(.barrels(number: 2)), 2)
+}

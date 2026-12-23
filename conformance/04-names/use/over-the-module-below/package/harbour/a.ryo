@@ -1,0 +1,3 @@
+use customs.pier
+
+pub fn planks() -> int { pier.planks }

@@ -1,0 +1,5 @@
+fn tag_of(name: str) -> str { "name {name}" }
+
+pub fn of_a_name() -> str { tag_of("x") }
+
+pub fn of_a_number() -> str { tag_of(4) }

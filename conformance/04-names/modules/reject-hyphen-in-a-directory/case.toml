@@ -1,0 +1,7 @@
+# The mistake is the name of the directory north-pier.
+kind = "reject"
+title = "a module cannot have a hyphen in its name"
+rules = ["R-4.1-3"]
+
+[expect]
+rejected_by = ["R-4.1-3"]

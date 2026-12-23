@@ -1,0 +1,8 @@
+# The mistake is at 5:13: the name watchman.
+kind = "reject"
+title = "the name of an event in its handler is that of a context"
+rules = ["R-4.4-4", "R-12.7-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

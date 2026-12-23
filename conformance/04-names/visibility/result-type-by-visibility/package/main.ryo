@@ -1,0 +1,4 @@
+test "the plain one yields an int" {
+  harbour.report(3)
+  expect_eq(harbour.planks(3), 120)
+}

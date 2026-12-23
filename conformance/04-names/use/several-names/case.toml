@@ -1,0 +1,6 @@
+kind = "accept"
+title = "one use brings in a value and a type"
+rules = ["R-4.5-2"]
+
+[expect]
+tests = "pass"

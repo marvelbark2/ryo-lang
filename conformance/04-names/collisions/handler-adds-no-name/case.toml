@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the name in the options of a handler is no declaration"
+rules = ["R-4.2-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

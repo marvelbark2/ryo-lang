@@ -1,0 +1,7 @@
+# The mistake is at 6:9: the name req.
+kind = "reject"
+title = "a branch of a parallel block binds the name req"
+rules = ["R-4.7-P1", "R-4.7-T1-2"]
+
+[expect]
+rejected_by = ["R-4.7-T1-2"]

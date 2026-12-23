@@ -1,0 +1,6 @@
+kind = "accept"
+title = "only the package has an assets directory, a module below it has none"
+rules = ["R-4.1-1", "R-25.1-T1-4"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+enum Load { crates(weight: int), empty }
+
+fn moved(load: Load, afloat: bool) -> int { if load is .crates(weight) || afloat { 1 } else { 0 } }

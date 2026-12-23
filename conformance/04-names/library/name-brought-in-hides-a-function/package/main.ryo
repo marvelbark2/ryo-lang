@@ -1,0 +1,6 @@
+use harbour.{ max }
+
+test "the let and the function" {
+  expect_eq(max + 1, 41)
+  expect_eq(std.max(4, 9), 9)
+}

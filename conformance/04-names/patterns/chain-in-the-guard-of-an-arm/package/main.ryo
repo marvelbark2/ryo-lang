@@ -1,0 +1,16 @@
+enum Load { crates(weight: int), empty }
+
+let weight = 100
+
+fn graded(load: Load, piers: int) -> int {
+  match piers {
+    0 => 0
+    _ if load is .crates(weight) && weight > 5 => 1
+    _ => 2
+  }
+}
+
+test "the field and not the let" {
+  expect_eq(graded(.crates(weight: 7), 1), 1)
+  expect_eq(graded(.crates(weight: 3), 1), 2)
+}

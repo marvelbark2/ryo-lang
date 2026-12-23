@@ -1,0 +1,7 @@
+# The mistake is at 3:12: the name children.
+kind = "reject"
+title = "the rest of a list pattern is called children"
+rules = ["R-4.7-P1", "R-4.7-T1-1"]
+
+[expect]
+rejected_by = ["R-4.7-T1-1"]

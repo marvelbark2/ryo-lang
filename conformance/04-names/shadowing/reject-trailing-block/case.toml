@@ -1,0 +1,7 @@
+# The mistake is at 1:59: the name boat.
+kind = "reject"
+title = "the parameter of a trailing block has the name of a local around it"
+rules = ["R-4.4-4"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

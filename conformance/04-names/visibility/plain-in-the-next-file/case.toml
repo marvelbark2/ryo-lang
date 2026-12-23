@@ -1,0 +1,6 @@
+kind = "accept"
+title = "values and types that are not pub serve in every file of their directory"
+rules = ["R-4.3-T1-2"]
+
+[expect]
+tests = "pass"

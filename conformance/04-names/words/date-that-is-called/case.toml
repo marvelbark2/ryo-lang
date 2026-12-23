@@ -1,0 +1,7 @@
+kind = "accept"
+title = "date with an argument is the function of the library"
+rules = ["R-4.4-3"]
+issues = ["SFI-84"]
+
+[expect]
+tests = "pass"

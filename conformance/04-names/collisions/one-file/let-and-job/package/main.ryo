@@ -1,0 +1,3 @@
+let quay = 3
+
+job quay(boats: int) { log.info("{boats} moored") }

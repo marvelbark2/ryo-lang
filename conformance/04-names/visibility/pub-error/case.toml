@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an error that is pub serves in another module"
+rules = ["R-4.3-T1-3", "R-4.5-1"]
+
+[expect]
+tests = "pass"

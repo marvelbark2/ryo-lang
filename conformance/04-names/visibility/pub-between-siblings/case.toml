@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two directories side by side name what is pub in the other"
+rules = ["R-4.3-T1-3", "R-4.4-T1-5"]
+
+[expect]
+tests = "pass"

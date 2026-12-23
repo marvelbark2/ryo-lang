@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two alternatives bind one name, each from its own case"
+rules = ["R-7.9-T1-11", "R-4.4-T1-1"]
+
+[expect]
+tests = "pass"

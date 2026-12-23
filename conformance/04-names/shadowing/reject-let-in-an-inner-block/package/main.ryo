@@ -1,0 +1,8 @@
+fn area(wide: bool) -> int {
+  let side = 3
+  if wide {
+    let side = 4
+    log.info("wide")
+  }
+  side
+}

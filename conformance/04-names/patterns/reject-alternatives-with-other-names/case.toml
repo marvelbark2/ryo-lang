@@ -1,0 +1,7 @@
+# The mistake is at 5:32: the name number.
+kind = "reject"
+title = "the two sides of an alternative bind different names"
+rules = ["R-7.9-T1-11"]
+
+[expect]
+rejected_by = ["R-7.9-T1-11"]

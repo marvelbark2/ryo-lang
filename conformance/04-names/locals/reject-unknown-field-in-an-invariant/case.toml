@@ -1,0 +1,7 @@
+# The mistake is at 4:19: the name upper_end.
+kind = "reject"
+title = "an invariant names a field that its record does not have"
+rules = ["R-4.4-2", "R-5.4-6"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

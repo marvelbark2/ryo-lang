@@ -1,0 +1,9 @@
+context watchman: str { "Ines" }
+
+type Shift { watchman: str, hour: int }
+
+test "the field and the context" {
+  let shift = Shift(watchman: "Omar", hour: 4)
+  expect_eq(shift.watchman, "Omar")
+  expect_eq(watchman, "Ines")
+}

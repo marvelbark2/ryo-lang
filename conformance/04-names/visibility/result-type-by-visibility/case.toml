@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a pub function writes its result, void included, and a plain one need not"
+rules = ["R-4.3-4"]
+issues = ["SFI-229"]
+
+[expect]
+tests = "pass"

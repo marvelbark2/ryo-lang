@@ -1,0 +1,13 @@
+type Mooring { near: int, far: int }
+
+let near = 100
+let top = 200
+
+fn width(mooring: Mooring) -> int {
+  match mooring {
+    { near, far: top } => top - near
+    _ => 0
+  }
+}
+
+test "both fields" { expect_eq(width(Mooring(near: 3, far: 9)), 6) }

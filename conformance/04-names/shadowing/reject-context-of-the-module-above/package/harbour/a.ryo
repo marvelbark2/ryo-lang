@@ -1,0 +1,1 @@
+fn greeting(watchman: str) -> str { "ahoy" }

@@ -1,0 +1,3 @@
+pub let depth = 4
+
+test "the harbour looks at the canal" { expect_eq(harbour.shallow(), 3) }

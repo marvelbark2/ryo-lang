@@ -1,0 +1,9 @@
+fn fill(level: int) -> int {
+  if level > 5 { throw harbour.Flooded(level) }
+  level
+}
+
+test "thrown and expected" {
+  let flood = expect_throws(harbour.Flooded) { fill(9) }
+  expect_eq(flood.depth, 9)
+}

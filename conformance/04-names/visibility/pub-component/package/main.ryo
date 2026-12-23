@@ -1,0 +1,6 @@
+fn Plank(width: int) -> html { <i>{width}</i> }
+
+test "as a tag" {
+  expect_eq(render(<harbour.Plank width={3} />), "<b>3</b>")
+  expect_eq(render(<Plank width={3} />), "<i>3</i>")
+}

@@ -1,0 +1,8 @@
+# The file in the directory names something that nothing declares, so only a
+# reader that takes the file for a module would refuse the program.
+kind = "accept"
+title = "source files among the assets are no part of the program"
+rules = ["R-25.1-T1-4", "R-25.1-P1"]
+
+[expect]
+tests = "pass"

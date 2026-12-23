@@ -1,0 +1,3 @@
+use canal.{ depth }
+
+pub fn shallow() -> int { depth }

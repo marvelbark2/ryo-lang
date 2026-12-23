@@ -1,0 +1,9 @@
+# Two contexts refuse every caller, one with 401 and one with 403, and the
+# first in the order of declarations answers. The handler reads them the other
+# way round.
+kind = "accept"
+title = "declarations of one module are ordered by the names of their files"
+rules = ["R-4.1-5", "R-12.6-3"]
+
+[expect]
+tests = "pass"

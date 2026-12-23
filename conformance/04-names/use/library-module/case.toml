@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a use of a library module beats a module of the program with its name"
+rules = ["R-4.5-2", "R-4.5-3", "R-4.4-T1-2", "R-4.4-T1-5"]
+
+[expect]
+tests = "pass"

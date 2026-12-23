@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two enums and a let may use one name for a case and a value"
+rules = ["R-4.2-1"]
+
+[expect]
+tests = "pass"

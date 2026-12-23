@@ -1,0 +1,3 @@
+use harbour.{ depth }
+
+pub fn deeper() -> int { depth + 1 }

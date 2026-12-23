@@ -1,0 +1,3 @@
+test "one module names the other" {
+  expect_eq(harbour.depth, 12)
+}

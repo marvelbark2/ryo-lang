@@ -1,0 +1,3 @@
+fn Deferred(days: int) -> html { <i>{days}</i> }
+
+test "the component of the program" { expect_eq(render(<Deferred days={3} />), "<i>3</i>") }

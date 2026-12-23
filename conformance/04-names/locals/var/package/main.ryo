@@ -1,0 +1,12 @@
+let depth = 100
+
+fn sum_to(last_one: int) -> int {
+  var depth = 0
+  for step in 1..last_one { depth += step }
+  depth
+}
+
+test "the var, and the let is as before" {
+  expect_eq(sum_to(3), 6)
+  expect_eq(depth, 100)
+}

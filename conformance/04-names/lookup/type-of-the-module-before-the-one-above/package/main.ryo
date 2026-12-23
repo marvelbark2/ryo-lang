@@ -1,0 +1,5 @@
+pub type Crate { height: int }
+
+pub type Rope { length: int }
+
+test "one type of each module" { expect_eq(harbour.hoisted(), 10) }

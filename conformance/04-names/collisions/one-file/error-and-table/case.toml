@@ -1,0 +1,8 @@
+# The mistake is at 3:7: the name Crate.
+kind = "reject"
+title = "an error and a table share a name in one file"
+rules = ["R-4.2-1", "R-4.2-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

@@ -1,0 +1,7 @@
+pub fn fill(sea: Sea) -> int { if sea == .rough { throw Flooded(9) } else { 0 } }
+
+pub fn level(sea: Sea) -> int { fill(sea) catch { Flooded(depth) => depth } }
+
+pub fn deck() -> html { <Plank width={3} /> }
+
+pub fn on_watch() -> str { watchman }

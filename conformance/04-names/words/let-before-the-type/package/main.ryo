@@ -1,0 +1,8 @@
+let float = 3
+
+fn half(size_of: float) -> float { size_of / 2f }
+
+test "the number, and in a type the type" {
+  expect_eq(float + 1, 4)
+  expect_eq(half(5f), 2.5f)
+}

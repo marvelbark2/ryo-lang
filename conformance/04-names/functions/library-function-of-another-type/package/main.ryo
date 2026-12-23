@@ -1,0 +1,6 @@
+fn slug(berth: int) -> str { "berth {berth}" }
+
+test "by the type of the first argument" {
+  expect_eq(slug(4), "berth 4")
+  expect_eq(slug("East Pier"), "east-pier")
+}

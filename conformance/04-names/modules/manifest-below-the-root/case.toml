@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a directory with a manifest of its own is still a module of the package around it"
+rules = ["R-4.1-1"]
+
+[expect]
+tests = "pass"

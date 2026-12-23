@@ -1,0 +1,8 @@
+let depth = 100
+
+test "the let of the body" {
+  let depth = 3
+  expect_eq(depth * 2, 6)
+}
+
+test "the let at the top" { expect_eq(depth * 2, 200) }

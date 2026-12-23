@@ -1,0 +1,6 @@
+kind = "accept"
+title = "each file of a directory uses what the other one declares"
+rules = ["R-4.1-2", "R-4.3-T1-2", "R-25.1-T1-2"]
+
+[expect]
+tests = "pass"

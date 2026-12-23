@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a field may be named like a top-level let"
+rules = ["R-4.2-1"]
+
+[expect]
+tests = "pass"

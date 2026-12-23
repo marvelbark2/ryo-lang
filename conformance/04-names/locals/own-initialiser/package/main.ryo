@@ -1,0 +1,8 @@
+let depth = 4
+
+fn tenfold() -> int {
+  let depth = depth * 10
+  depth
+}
+
+test "the let at the top, then the local" { expect_eq(tenfold(), 40) }

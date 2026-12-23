@@ -1,0 +1,8 @@
+# The mistake is at 3:40: the name free_berths.
+kind = "reject"
+title = "the rows that a route looks in are named by nothing"
+rules = ["R-4.4-2", "R-12.4-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,7 @@
+# The mistake is at 3:21: the name fathoms.
+kind = "reject"
+title = "a function uses the parameter of the function that calls it"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

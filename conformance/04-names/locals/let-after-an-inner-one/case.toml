@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a let may repeat the name of one in a block that has ended"
+rules = ["R-4.4-4", "R-7.3-2"]
+
+[expect]
+tests = "pass"

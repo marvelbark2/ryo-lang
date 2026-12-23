@@ -1,0 +1,8 @@
+let harbour = 4
+
+get "/level" with { public: true } => harbour.level
+
+test "both meanings" {
+  expect_eq(request.get("/level").text(), "2")
+  expect_eq(harbour + 1, 5)
+}

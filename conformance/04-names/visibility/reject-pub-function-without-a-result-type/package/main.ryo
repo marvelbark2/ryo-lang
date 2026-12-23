@@ -1,0 +1,1 @@
+pub fn planks(piers: int) { piers * 40 }

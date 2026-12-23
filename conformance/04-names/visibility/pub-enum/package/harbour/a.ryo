@@ -1,0 +1,1 @@
+pub enum Sea { calm, rough }

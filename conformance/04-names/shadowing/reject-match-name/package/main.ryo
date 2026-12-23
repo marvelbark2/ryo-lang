@@ -1,0 +1,6 @@
+fn compared(boats: int, limit: int) -> int {
+  match boats {
+    0 => 0
+    limit => 1
+  }
+}

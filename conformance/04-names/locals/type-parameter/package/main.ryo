@@ -1,0 +1,8 @@
+type Item { weight: int }
+
+fn same<Item>(thing: Item) -> Item { thing }
+
+test "any type, not the declared one" {
+  expect_eq(same(3), 3)
+  expect_eq(same("oak"), "oak")
+}

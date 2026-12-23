@@ -1,0 +1,9 @@
+table Berth { number: int }
+
+fn number_of(berth: Berth) -> int { berth.number }
+
+test "a row and the number of rows" {
+  let berth = Berth.insert({ number: 4 })
+  expect_eq(number_of(berth), 4)
+  expect_eq(Berth.count(), 1)
+}

@@ -1,0 +1,8 @@
+# The mistake is at b.ryo:1:7: the name Crate.
+kind = "reject"
+title = "two tables share a name across two files"
+rules = ["R-4.2-1", "R-4.2-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

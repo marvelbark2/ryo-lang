@@ -1,0 +1,7 @@
+type Crate { height: int }
+
+fn hoist(load: harbour.Crate) -> int { load.weight }
+
+test "in a parameter and as a constructor" {
+  expect_eq(hoist(harbour.Crate(weight: 7)), 7)
+}

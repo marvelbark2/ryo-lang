@@ -1,0 +1,7 @@
+# The mistake is at 2:17: the name fathoms.
+kind = "reject"
+title = "a let uses itself in its initialiser"
+rules = ["R-4.4-2", "R-7.3-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,8 @@
+# The mistake is at 1:8: the name report.
+kind = "reject"
+title = "a pub function says so when it yields nothing"
+rules = ["R-4.3-4"]
+issues = ["SFI-229"]
+
+[expect]
+rejected_by = ["R-4.3-4"]

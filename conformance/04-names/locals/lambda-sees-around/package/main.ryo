@@ -1,0 +1,8 @@
+let extra = 100
+
+fn raised(boats: [int], extra: int) -> [int] {
+  let factor = 10
+  boats.map(boat => boat * factor + extra)
+}
+
+test "a parameter and a let" { expect_eq(raised([1, 2], 3), [13, 23]) }

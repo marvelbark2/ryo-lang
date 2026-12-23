@@ -1,0 +1,10 @@
+enum Load { crates(weight: int), empty }
+
+let weight = 100
+
+fn weigh(load: Load) -> int { if load is .crates(weight) { weight } else { weight + 1 } }
+
+test "the field, then the let" {
+  expect_eq(weigh(.crates(weight: 7)), 7)
+  expect_eq(weigh(.empty), 101)
+}

@@ -1,0 +1,1 @@
+get "/level" with { public: true } { lowest_ebb + 1 }

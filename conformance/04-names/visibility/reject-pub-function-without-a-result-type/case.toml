@@ -1,0 +1,7 @@
+# The mistake is at 1:8: the name planks.
+kind = "reject"
+title = "a pub function whose result is only inferred"
+rules = ["R-4.3-4"]
+
+[expect]
+rejected_by = ["R-4.3-4"]

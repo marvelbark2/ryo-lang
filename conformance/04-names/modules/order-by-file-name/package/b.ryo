@@ -1,0 +1,1 @@
+context alpha_gate: str { throw Forbidden() }

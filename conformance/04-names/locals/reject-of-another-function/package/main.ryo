@@ -1,0 +1,3 @@
+fn outer(fathoms: int) -> int { inner() + fathoms }
+
+fn inner() -> int { fathoms + 1 }

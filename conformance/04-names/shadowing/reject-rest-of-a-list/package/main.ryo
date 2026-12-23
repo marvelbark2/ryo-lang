@@ -1,0 +1,6 @@
+fn compared(boats: [int], others: int) -> int {
+  match boats {
+    [_, ...others] => 1
+    _ => 0
+  }
+}

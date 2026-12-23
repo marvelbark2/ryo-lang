@@ -1,0 +1,4 @@
+test "both meanings" {
+  expect_eq(bytes("ebb").len(), 3)
+  expect_eq(parse_json("\"ZWJi\"").decode(bytes).text(), "ebb")
+}

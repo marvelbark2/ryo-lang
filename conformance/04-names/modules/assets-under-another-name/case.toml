@@ -1,0 +1,8 @@
+# The file in the directory names something that nothing declares, so only a
+# reader that takes the file for a module would refuse the program.
+kind = "accept"
+title = "the directory that the manifest gives for assets holds no module"
+rules = ["R-25.1-P1", "R-25.1-T1-1"]
+
+[expect]
+tests = "pass"

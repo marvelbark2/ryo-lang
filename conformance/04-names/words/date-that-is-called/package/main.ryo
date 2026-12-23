@@ -1,0 +1,5 @@
+test "both spellings of the call" {
+  let moment = time.parse("2026-03-01T23:30:00Z")
+  expect_eq(date(moment), make_date(2026, 3, 1))
+  expect_eq(moment.date("Europe/Paris"), make_date(2026, 3, 2))
+}

@@ -1,0 +1,3 @@
+let pier = 7
+
+test "the number" { expect_eq(pier + 1, 8) }

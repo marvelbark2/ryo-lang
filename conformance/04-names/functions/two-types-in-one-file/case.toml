@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two functions of one file, one of an int and one of a str, share a name"
+rules = ["R-4.2-3", "R-4.6-4"]
+
+[expect]
+tests = "pass"

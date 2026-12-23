@@ -1,0 +1,7 @@
+test "days one after the other" {
+  let days = stream(date) { out =>
+    out.send(make_date(2026, 3, 1))
+    out.send(make_date(2026, 3, 2))
+  }
+  expect_eq(days.collect(), [make_date(2026, 3, 1), make_date(2026, 3, 2)])
+}

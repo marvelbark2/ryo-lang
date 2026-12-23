@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an enum with the name of a library enum draws a warning"
+rules = ["R-4.4-1", "R-4.4-T1-6"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

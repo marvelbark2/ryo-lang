@@ -1,0 +1,11 @@
+let harbour = 4
+
+table Entry { berth: int }
+
+on harbour.Arrival (ship) { Entry.insert({ berth: ship.berth + harbour }) }
+
+test "both meanings" {
+  expect_eq(request.post("/arrivals").status, 204)
+  jobs.run_all()
+  expect_eq(Entry.where(e => e.berth == 7).count(), 1)
+}

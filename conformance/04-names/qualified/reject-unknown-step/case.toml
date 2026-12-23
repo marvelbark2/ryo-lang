@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:28: the name jetty.
+kind = "reject"
+title = "a step in the middle of a path that no directory has"
+rules = ["R-4.5-1"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

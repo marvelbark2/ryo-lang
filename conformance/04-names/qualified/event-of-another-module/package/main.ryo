@@ -1,0 +1,9 @@
+on harbour.Arrival => harbour.note
+
+post "/arrivals" with { public: true } { emit(harbour.Arrival(berth: 3)) }
+
+test "handled" {
+  expect_eq(request.post("/arrivals").status, 204)
+  jobs.run_all()
+  expect_eq(harbour.Entry.where(e => e.berth == 3).count(), 1)
+}

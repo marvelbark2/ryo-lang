@@ -1,0 +1,8 @@
+context watchman: str { "Ines" }
+
+fn greeting(name: str?) -> str {
+  match name {
+    null => "nobody"
+    watchman => "ahoy"
+  }
+}

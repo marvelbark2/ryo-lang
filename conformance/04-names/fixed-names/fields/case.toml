@@ -1,0 +1,7 @@
+kind = "accept"
+title = "fields may have the three names"
+rules = ["R-4.7-P1"]
+issues = ["SFI-220"]
+
+[expect]
+tests = "pass"

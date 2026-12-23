@@ -1,0 +1,4 @@
+client pilots with { base: "https://pilots.example" } {
+  fn ask(code: str) -> str = get "/ask/{code}"
+  fn ask(number: int) -> str = get "/number/{number}"
+}

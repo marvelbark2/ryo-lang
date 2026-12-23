@@ -1,0 +1,19 @@
+table Harbour {
+  name: str
+  berths: [Berth]
+}
+
+table Berth {
+  harbour: Harbour
+  number: int
+}
+
+get "/{harbour}/{berth}" (harbour: Harbour, berth: Berth in harbour.berths) with { public: true } { berth.number }
+
+test "a berth of the harbour and one of the other" {
+  let east = Harbour.insert({ name: "East" })
+  let west = Harbour.insert({ name: "West" })
+  let berth = Berth.insert({ harbour: east, number: 4 })
+  expect_eq(request.get("/{east.id}/{berth.id}").text(), "4")
+  expect_eq(request.get("/{west.id}/{berth.id}").status, 404)
+}

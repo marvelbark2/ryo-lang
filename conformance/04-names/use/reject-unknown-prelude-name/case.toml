@@ -1,0 +1,7 @@
+# The mistake is at 1:11: the name dredge.
+kind = "reject"
+title = "a use of a name that std itself does not have"
+rules = ["R-4.5-2", "R-4.5-3"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

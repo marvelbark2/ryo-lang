@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a let called date is what the word means outside of a type"
+rules = ["R-4.4-3", "R-4.4-1"]
+issues = ["SFI-84"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

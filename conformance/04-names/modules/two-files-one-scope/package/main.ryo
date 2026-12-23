@@ -1,0 +1,6 @@
+fn berths() -> int { piers * 4 }
+
+test "a let and a function across the two files" {
+  expect_eq(berths(), 12)
+  expect_eq(moored(), 10)
+}

@@ -1,0 +1,6 @@
+let sum_so_far = 100
+let boat = 200
+
+fn joined(boats: [int]) -> int { boats.fold(0) { sum_so_far, boat => sum_so_far * 10 + boat } }
+
+test "both parameters" { expect_eq(joined([1, 2, 3]), 123) }

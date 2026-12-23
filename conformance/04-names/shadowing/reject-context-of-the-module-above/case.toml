@@ -1,0 +1,7 @@
+# The mistake is at harbour/a.ryo:1:13: the name watchman.
+kind = "reject"
+title = "a pub context of the root cannot be hidden by a parameter below"
+rules = ["R-4.4-4", "R-12.7-3"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

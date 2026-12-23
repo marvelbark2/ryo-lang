@@ -1,0 +1,1 @@
+fn all_planks() -> int { pier.planks * 2 }

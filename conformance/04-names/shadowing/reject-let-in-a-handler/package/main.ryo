@@ -1,0 +1,6 @@
+type Arrival { berth: int }
+
+on Arrival (ship) {
+  let ship = 3
+  log.info("arrived")
+}

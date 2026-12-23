@@ -1,0 +1,8 @@
+# The mistake is at b.ryo:1:13: the name quay.
+kind = "reject"
+title = "two private lets of one name in different files of a module"
+rules = ["R-4.2-3", "R-4.3-T1-1"]
+issues = ["SFI-221"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

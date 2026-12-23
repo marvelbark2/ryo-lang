@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:5: the name harbor.
+kind = "reject"
+title = "a use of a module that does not exist"
+rules = ["R-4.5-2"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

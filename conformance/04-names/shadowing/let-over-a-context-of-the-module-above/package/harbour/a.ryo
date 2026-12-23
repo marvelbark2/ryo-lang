@@ -1,0 +1,3 @@
+let watchman = "Omar"
+
+pub fn on_watch() -> str { watchman }

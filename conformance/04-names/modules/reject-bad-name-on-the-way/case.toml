@@ -1,0 +1,7 @@
+# The mistake is the name of the directory North-Side.
+kind = "reject"
+title = "a directory above a module needs a proper name even with no source in it"
+rules = ["R-4.1-3"]
+
+[expect]
+rejected_by = ["R-4.1-3"]

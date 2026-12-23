@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:34: the name breadth.
+kind = "reject"
+title = "a value that a module two directories down does not declare"
+rules = ["R-4.5-1"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

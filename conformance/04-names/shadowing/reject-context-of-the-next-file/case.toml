@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:13: the name watchman.
+kind = "reject"
+title = "a context of the next file cannot be hidden by a parameter"
+rules = ["R-4.4-4", "R-12.7-3"]
+
+[expect]
+rejected_by = ["R-4.4-4"]

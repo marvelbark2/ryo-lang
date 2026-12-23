@@ -1,0 +1,7 @@
+# The mistake is at harbour/b.ryo:1:9: the name quay.
+kind = "reject"
+title = "a let and a context share a name in a module below the root"
+rules = ["R-4.2-3"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

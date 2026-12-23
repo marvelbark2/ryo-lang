@@ -1,0 +1,8 @@
+enum Load { crates(weight: int), empty }
+
+fn weigh(load: Load) -> int {
+  match load {
+    .crates(weight) => weight
+    .empty => weight + 1
+  }
+}

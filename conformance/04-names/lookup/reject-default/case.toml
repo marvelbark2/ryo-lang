@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the name lowest_ebb.
+kind = "reject"
+title = "the default of a parameter names something that nothing declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,6 @@
+type Entry { time: int, float: int, bool: int }
+
+test "three numbers" {
+  let entry = Entry(time: 3, float: 4, bool: 5)
+  expect_eq(entry.time * 100 + entry.float * 10 + entry.bool, 345)
+}

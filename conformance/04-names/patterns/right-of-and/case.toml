@@ -1,0 +1,6 @@
+kind = "accept"
+title = "what a test binds is seen to the right of the and"
+rules = ["R-7.9-5"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a function with the name and the first parameter type of a library function draws a warning"
+rules = ["R-4.4-1", "R-4.6-6"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

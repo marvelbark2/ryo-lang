@@ -1,0 +1,3 @@
+table Crate { weight: int }
+
+table Crate as "tall_crate" { height: int }

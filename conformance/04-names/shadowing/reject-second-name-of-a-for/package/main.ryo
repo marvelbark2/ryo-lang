@@ -1,0 +1,4 @@
+fn counted(boats: [int], boat: int) -> int {
+  for place, boat in boats { log.info("{place}") }
+  1
+}

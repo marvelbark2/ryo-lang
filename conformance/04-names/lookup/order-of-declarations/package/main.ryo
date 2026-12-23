@@ -1,0 +1,9 @@
+let width = depth * 2
+
+fn area() -> int { width * planks(1) }
+
+fn planks(piers: int) -> int { piers * 40 }
+
+let depth = 12
+
+test "in any order" { expect_eq(area(), 960) }

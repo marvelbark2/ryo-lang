@@ -1,0 +1,7 @@
+# The mistake is at 6:3: the name fathoms.
+kind = "reject"
+title = "a let of an inner block is named after the block"
+rules = ["R-4.4-2", "R-7.3-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

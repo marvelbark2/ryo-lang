@@ -1,0 +1,1 @@
+test "a module two steps down" { expect_eq(harbour.assets.cranes, 5) }

@@ -1,0 +1,9 @@
+let depth = 4
+
+fn both() -> int {
+  let before = depth
+  let depth = 9
+  before * 100 + depth
+}
+
+test "one name, two meanings in one block" { expect_eq(both(), 409) }

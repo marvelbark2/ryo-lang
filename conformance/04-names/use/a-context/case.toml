@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a context brought in is read by its bare name"
+rules = ["R-4.5-2", "R-4.4-T1-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 3:3: the name boat.
+kind = "reject"
+title = "the name of a for is used after the loop"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,8 @@
+# The mistake is at 1:34: the name Barrel.
+kind = "reject"
+title = "a column of a type that nothing declares"
+rules = ["R-4.4-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

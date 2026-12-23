@@ -1,0 +1,4 @@
+table Berth {
+  number: int
+  require number <= highest_berth else "there is no such berth"
+}

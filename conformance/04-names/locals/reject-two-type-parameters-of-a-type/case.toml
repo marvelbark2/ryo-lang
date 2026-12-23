@@ -1,0 +1,8 @@
+# The mistake is at 1:17: the name Item.
+kind = "reject"
+title = "both type parameters of a record type are called the same"
+rules = ["R-4.2-3", "R-5.4-9"]
+issues = ["SFI-225"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

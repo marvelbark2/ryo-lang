@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:24: the name Barrel.
+kind = "reject"
+title = "a type that the module does not declare"
+rules = ["R-4.5-1"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

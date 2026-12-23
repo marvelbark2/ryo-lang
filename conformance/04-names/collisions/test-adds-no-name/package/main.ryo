@@ -1,0 +1,3 @@
+fn quay(boats: int) -> int { boats + 1 }
+
+test "quay" { expect_eq(quay(2), 3) }

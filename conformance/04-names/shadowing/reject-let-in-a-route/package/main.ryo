@@ -1,0 +1,4 @@
+get "/berth/{berth}" (berth: int) with { public: true } {
+  let berth = 3
+  "berth"
+}

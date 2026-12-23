@@ -1,0 +1,3 @@
+context watchman: str { "Ines" }
+
+fn Badge(watchman: str) -> html { <b>on watch</b> }

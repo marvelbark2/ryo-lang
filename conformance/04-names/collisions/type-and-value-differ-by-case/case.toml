@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a type and a function whose names differ in their first letter only"
+rules = ["R-4.2-2"]
+
+[expect]
+tests = "pass"

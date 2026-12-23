@@ -1,0 +1,6 @@
+use canal.{ depth }
+
+test "from the root and from the harbour" {
+  expect_eq(depth, 3)
+  expect_eq(harbour.shallow(), 5)
+}

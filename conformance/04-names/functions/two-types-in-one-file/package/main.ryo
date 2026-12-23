@@ -1,0 +1,9 @@
+fn tag_of(number: int) -> str { "number {number}" }
+
+fn tag_of(name: str) -> str { "name {name}" }
+
+test "by the type of the first argument" {
+  expect_eq(tag_of(4), "number 4")
+  expect_eq(tag_of("x"), "name x")
+  expect_eq("x".tag_of(), "name x")
+}

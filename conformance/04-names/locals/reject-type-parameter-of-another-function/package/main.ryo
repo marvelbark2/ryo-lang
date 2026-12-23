@@ -1,0 +1,3 @@
+fn same<Item>(thing: Item) -> Item { thing }
+
+fn other(thing: Item) -> int { 1 }

@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the name Gangway.
+kind = "reject"
+title = "a tag of a component that nothing declares"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

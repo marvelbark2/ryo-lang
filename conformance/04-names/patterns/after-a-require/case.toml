@@ -1,0 +1,6 @@
+kind = "accept"
+title = "what a require tests is bound for the statements after it"
+rules = ["R-7.9-5"]
+
+[expect]
+tests = "pass"

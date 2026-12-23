@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the initialiser of a let does not see the name it is for"
+rules = ["R-7.3-2", "R-4.4-T1-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,12 @@
+error Flooded(message: str) -> 409
+
+let flood = "dry"
+
+fn fill(depth: int) -> str { if depth > 5 { throw Flooded("at {depth}") } else { "filled" } }
+
+fn report(depth: int) -> str { fill(depth) catch flood => flood.message }
+
+test "caught and not" {
+  expect_eq(report(9), "at 9")
+  expect_eq(report(1), "filled")
+}

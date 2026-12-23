@@ -1,0 +1,8 @@
+type Basin { depth: int }
+
+fn depth_of(harbour: Basin) -> int { harbour.depth }
+
+test "the field and the let of the module" {
+  expect_eq(depth_of(Basin(depth: 3)), 3)
+  expect_eq(harbour.depth, 12)
+}

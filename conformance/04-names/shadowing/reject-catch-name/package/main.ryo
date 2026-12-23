@@ -1,0 +1,5 @@
+error Flooded(message: str) -> 409
+
+fn fill(depth: int) -> str { if depth > 5 { throw Flooded("deep") } else { "filled" } }
+
+fn report(flood: int) -> str { fill(flood) catch flood => "caught" }
