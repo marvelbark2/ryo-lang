@@ -1,0 +1,172 @@
+p0 codec model.ryo:5:11
+  n0 t14: id of tb0
+p5 codec api.ryo:18:29
+  n0 t4: leaf
+p6 codec api.ryo:10:10
+  n0 t3: leaf
+    range 0.0f..
+  n1 t36: as p6
+  n2 t37: list of n1
+  n3 t36: record
+    "height" .0 = n0
+    "branches" .1 = n2, default k1
+p8 codec api.ryo:28:5
+  n0 t19: id of tb6
+  n1 t4: leaf
+  n2 t13: leaf
+  n3 t2: leaf
+    scale 2
+  n4 t28: record
+    "name" .0 = n1
+    "price" .1 = n3
+  n5 t1: leaf
+  n6 t29: record
+    "id" .0 = n0
+    "label" .1 = n1
+    "stage" .2 = n2
+    "species" .3 = n4
+    "prunings" .4 = n5
+  n7 t30: list of n6
+  n8 t4?: leaf
+  n9 t31: record
+    "items" .0 = n7
+    "next" .1 = n8
+p10 codec api.ryo:3:6
+  n0 t13?: leaf
+  n1 t18?: id of tb5
+  n2 t1: leaf
+    range 1..100
+  n3 t4?: leaf
+  n4 t27: record
+    "stage" .0 = n0
+    "species" .1 = n1
+    "size" .2 = n2, default k0
+    "after" .3 = n3
+p15 codec api.ryo:36:37
+  n0 t7: leaf
+p16 codec api.ryo:36:84
+  n0 t4?: leaf
+p17 codec api.ryo:37:5
+  n0 t16: id of tb3
+  n1 t7: leaf
+  n2 t4: leaf
+  n3 t32: record
+    "id" .0 = n0
+    "day" .1 = n1
+    "words" .2 = n2
+  n4 t33: list of n3
+  n5 t4?: leaf
+  n6 t34: record
+    "items" .0 = n4
+    "next" .1 = n5
+p20 codec api.ryo:14:10
+  n0 t19: id of tb6
+  n1 t3: leaf
+  n2 t4: leaf
+  n3 t39: enum
+    case "grown"
+      "tree" .0 = n0
+      "height" .1 = n1
+    case "felled"
+      "label" .0 = n2
+p21 codec api.ryo:12:10
+  n0 t19: id of tb6
+  n1 t36: as p6
+  n2 t38: enum
+    case "measured"
+      "tree" .0 = n0
+      "shape" .1 = n1
+    case "hush"
+p38 codec office.ryo:5:6
+  n0 t4: leaf
+    count 1..60
+  n1 t55: record
+    "name" .0 = n0
+p48 codec shop.ryo:15:6
+  n0 t2: leaf
+    range 0d..
+    scale 2
+  n1 t1: leaf
+  n2 t58: record
+    "price" .0 = n0
+    "days" .1 = n1
+p49 codec shop.ryo:37:37
+  n0 t4: leaf
+  n1 t56: record
+    "reason" .0 = n0
+p50 codec shop.ryo:45:11
+  n0 t17: id of tb4
+  n1 t6: leaf
+  n2 t57: record
+    "id" .0 = n0
+    "placed" .1 = n1
+p54 codec shop.ryo:5:10
+  n0 t18: id of tb5
+  n1 t1: leaf
+    range 1..50
+  n2 t52: record
+    "species" .0 = n0
+    "count" .1 = n1
+  n3 t53: list of n2
+    count 1..20
+  n4 t4: leaf
+    matches re0
+  n5 t4: leaf
+    count 2..10
+  n6 t4?: leaf
+    count 0..500
+  n7 t51: record
+    "email" .0 = n4
+    "postcode" .1 = n5
+    "lines" .2 = n3
+    "note" .3 = n6
+    require f18 else "Say where so many trees go"
+p58 codec shop.ryo:29:35
+  n0 t2: leaf
+p59 codec shop.ryo:17:6
+  n0 t17: id of tb4
+  n1 t4: leaf
+  n2 t59: record
+    "purchase" .0 = n0
+    "postcode" .1 = n1
+p60 codec shop.ryo:19:6
+  n0 t4: leaf
+  n1 t0: leaf
+  n2 t60: record
+    "postcode" .0 = n0
+    "late" .1 = n1
+p61 codec shop.ryo:21:6
+  n0 t17: id of tb4
+  n1 t6: leaf
+  n2 t61: record
+    "purchase" .0 = n0
+    "at" .1 = n1
+p65 codec shop.ryo:24:9
+  n0 t74: leaf
+p66 codec shop.ryo:25:16
+  n0 t11: leaf
+p67 codec shop.ryo:13:11
+  n0 t18: id of tb5
+  n1 t63: error "SoldOut" 409
+    "species" .0 = n0
+p70 codec orders/work.ryo:7:9
+  n0 t17: id of tb4
+  n1 t4: leaf
+  n2 t2: leaf
+  n3 t66: map of n1 to n2
+  n4 t65: record
+    "purchase" .0 = n0
+    "prices" .1 = n3
+p71 codec orders/work.ryo:12:5
+  n0 t67: record
+p72 codec orders/work.ryo:3:10
+  n0 t19: id of tb6
+  n1 t36: as p6
+  n2 t64: record
+    "tree" .0 = n0
+    "shape" .1 = n1
+p73 codec orders/work.ryo:5:23
+  n0 t8: leaf
+p85 codec api.ryo:53:30
+  n0 t4: leaf
+    count 1..80

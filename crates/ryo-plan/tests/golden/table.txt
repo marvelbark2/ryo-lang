@@ -1,0 +1,122 @@
+tb0 table model.ryo:5:11
+  name "Bed" as "bed"
+  key generated
+  c0 "id" as "id" uuid not null
+    type "id<Bed>"
+  c1 "name" as "name" text not null
+    type "str(1..60)"
+  c2 "shade" as "shade" boolean not null, default "false"
+    type "bool"
+  c3 "keeper" as "keeper_id" text null, of tb1
+    type "Grower?"
+  object "bed_pkey" (c0): primary key
+  object "bed_name_key" (c1): unique
+  object "bed_keeper_id_fkey" (c3): foreign tb1, set null
+  object "bed_keeper_id_idx" (c3): index, automatic
+  object "bed_name_check" (c1): refined count 1..60
+tb1 table model.ryo:12:11
+  name "Grower" as "growers"
+  key c0
+  c0 "badge" as "badge" text not null
+    type "str(4..8)"
+  c1 "name" as "name" text not null
+    type "str(1..80)"
+  c2 "chief" as "chief" boolean not null, default "false"
+    type "bool"
+  object "growers_pkey" (c0): primary key
+  object "growers_badge_check" (c0): refined count 4..8
+  object "growers_name_check" (c1): refined count 1..80
+tb2 table model.ryo:55:11
+  name "Line" as "line"
+  key generated
+  c0 "id" as "id" uuid not null
+    type "id<Line>"
+  c1 "purchase" as "purchase_id" uuid not null, of tb4
+    type "Purchase"
+  c2 "species" as "species_id" uuid not null, of tb5
+    type "Species"
+  c3 "count" as "count" bigint not null
+    type "int(1..50)"
+  object "line_pkey" (c0): primary key
+  object "line_purchase_id_fkey" (c1): foreign tb4, cascade
+  object "line_species_id_fkey" (c2): foreign tb5, restrict
+  object "line_purchase_id_idx" (c1): index, automatic
+  object "line_species_id_idx" (c2): index, automatic
+  object "line_count_check" (c3): refined range 1..50
+tb3 table model.ryo:41:11
+  name "Pruning" as "pruning"
+  key generated
+  c0 "id" as "id" uuid not null
+    type "id<Pruning>"
+  c1 "tree" as "tree_id" uuid not null, of tb6
+    type "Tree"
+  c2 "day" as "day" date not null
+    type "date"
+  c3 "words" as "words" text not null
+    type "str"
+  object "pruning_pkey" (c0): primary key
+  object "pruning_tree_id_fkey" (c1): foreign tb6, cascade
+  object "pruning_tree_id_idx" (c1): index, automatic
+tb4 table model.ryo:47:11
+  name "Purchase" as "purchase"
+  key generated
+  c0 "id" as "id" uuid not null
+    type "id<Purchase>"
+  c1 "email" as "email" text not null
+    type "str"
+  c2 "postcode" as "postcode" text not null
+    type "str(2..10)"
+  c3 "note" as "note" text null
+    type "str(..500)?"
+  c4 "placed" as "placed" timestamptz not null, default computed
+    type "time"
+  object "purchase_pkey" (c0): primary key
+  object "purchase_postcode_check" (c2): refined count 2..10
+  object "purchase_note_check" (c3): refined count 0..500
+tb5 table model.ryo:18:11
+  name "Species" as "species"
+  key generated
+  c0 "id" as "id" uuid not null
+    type "id<Species>"
+  c1 "name" as "name" text not null
+    type "str(1..80)"
+  c2 "latin" as "latin" text null
+    type "str(re\"[A-Z][a-z]+ [a-z]+\")?"
+    matches "[A-Z][a-z]+ [a-z]+"
+  c3 "price" as "price" numeric(23, 2) not null
+    type "decimal(0.., scale: 2)"
+  object "species_pkey" (c0): primary key
+  object "species_name_key" (c1): unique
+  object "species_name_check" (c1): refined count 1..80
+  object "species_price_check" (c3): refined range 0d..
+  policies read
+tb6 table model.ryo:25:11
+  name "Tree" as "tree"
+  key generated
+  c0 "id" as "id" uuid not null
+    type "id<Tree>"
+  c1 "bed" as "bed_id" uuid not null, of tb0
+    type "Bed"
+  c2 "species" as "species_id" uuid not null, of tb5
+    type "Species"
+  c3 "label" as "label" text not null
+    type "str(1..40)"
+  c4 "stage" as "stage" text not null, default "seedling"
+    type "Stage"
+    cases "seedling", "growing", "ready", "sold"
+  c5 "height" as "height" double precision null
+    type "float?"
+  c6 "planted" as "planted" date not null, default computed
+    type "date"
+  c7 "notes" as "notes" jsonb not null, default "[]"
+    type "[str]"
+  object "tree_pkey" (c0): primary key
+  object "tree_bed_id_label_key" (c1, c3): unique
+  object "tree_bed_id_fkey" (c1): foreign tb0, cascade
+  object "tree_species_id_fkey" (c2): foreign tb5, restrict
+  object "tree_bed_id_planted_idx" (c1, c6): index
+  object "tree_species_id_idx" (c2): index, automatic
+  object "tree_label_check" (c3): refined count 1..40
+  object "tree_stage_check" (c4): cases
+  object "tree_require_1" (c4, c5): require 1 else "Measure a tree before it is sold", in sql "stage <> 'sold' or height is not null"
+  policies read, write

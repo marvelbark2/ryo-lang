@@ -1,0 +1,27 @@
+p9 result api.ryo:28:5
+  (t31) -> (t26)
+  data p8
+p18 result api.ryo:37:5
+  (t34) -> (t26)
+  data p17
+p36 result office.ryo:12:5
+  (t10) -> (t26)
+  html
+p45 result office.ryo:33:19
+  (t73) -> (t26)
+  stream of json p5
+p46 result office.ryo:35:41
+  () -> (t26)
+  empty
+p51 result shop.ryo:37:37
+  (t56) -> (t26)
+  data p49
+p52 result shop.ryo:38:39
+  (t58) -> (t26)
+  data p48
+p53 result shop.ryo:45:11
+  (t57) -> (t26)
+  data p50
+p86 result api.ryo:53:66
+  (t4) -> (t26)
+  data p85

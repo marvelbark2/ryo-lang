@@ -1,0 +1,19 @@
+p22 socket api.ryo:42:3
+  ws /api/beds/{0}/live
+     1 read
+     2 match /api/beds/{0}/live
+     3 admit 4096b
+     4 origin let5
+     5 guards ctx0, rate let4 of "group /api" by key
+     7 inputs: path 0 rows 0 request 1
+  input 0 "bed" t23: path p0, row of tb0 by f2, p1
+  input 1 "conn" t40: connection
+  uses p1
+  uses p2, many
+  uses p4, many
+  cors let5
+  timeout 5000000us
+  body f10
+  incoming json p21
+  outgoing json p20
+  message ids of tb6 by f4, p4

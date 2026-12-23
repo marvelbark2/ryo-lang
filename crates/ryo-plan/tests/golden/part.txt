@@ -1,0 +1,54 @@
+p12 part api.ryo:21:3
+  (t7, t7) -> (t35)
+  select 0
+    always: "{a0}.id, {a0}.day, {a0}.words"
+    n0 t16: c0 uuid
+    n1 t7: c1 date
+    n2 t4: c2 text
+    n3 t32: record, .0 = n0, .1 = n1, .2 = n2
+  from
+    always: "pruning {a0}"
+  filter
+    always: "{a0}.day >= $1 and {a0}.day <= $2"
+  key 0 "Pruning.day desc" date
+    value "{a0}.day"
+    order "{a0}.day desc"
+    past "{a0}.day < $3"
+    same "{a0}.day = $3"
+  key 1 "Pruning.id" uuid
+    value "{a0}.id"
+    order "{a0}.id"
+    past "{a0}.id > $4"
+    same "{a0}.id = $4"
+  $1 = %0 as date
+  $2 = %1 as date
+  $3 = position of key 0 as date
+  $4 = position of key 1 as uuid
+  tables tb3
+p13 part api.ryo:37:5
+  (t35, t14) -> (t35)
+  base %0
+  from
+    always: " join tree {a1} on {a1}.id = {a0}.tree_id cross join lateral (select true"
+    if enforced: " and ($2 or exists (select 1 from bed {a3} where {a3}.id = {a1}.bed_id and {a3}.keeper_id = $3))"
+    always: " as may) {a2}"
+  filter
+    always: "{a1}.bed_id = $1 or not {a2}.may"
+  needs
+    always: "{a2}.may"
+  $1 = %1 as uuid
+  $2 = computed by f0 as boolean
+  $3 = computed by f1 as text
+  tables tb0, tb6
+  indexes "tree_pkey", "bed_pkey"
+p25 part reports.ryo:10:33
+  (t7) -> (t71)
+  from
+    always: "and planted >= $1"
+  $1 = %0 as date
+p26 part reports.ryo:10:70
+  () -> (t71)
+p27 part reports.ryo:7:14
+  () -> (t71)
+  from
+    always: "planted > current_date - 365"

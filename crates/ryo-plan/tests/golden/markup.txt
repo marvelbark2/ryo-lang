@@ -1,0 +1,41 @@
+p41 markup office.ryo:12:5
+  (t4, t4, t0, t44, t43, t14, t10) -> (t10)
+  is a document
+  "<html lang=\"en\"><head><title>"
+  %0 as text
+  "</title><link rel=\"stylesheet\""
+  attribute "href" = asset "office.css" as address
+  "></head><body"
+  attribute "class" = %1 as class
+  "><h1>"
+  %0 as text
+  "</h1><input type=\"checkbox\""
+  attribute "checked" = %2 as flag
+  " disabled><a"
+  attribute "href" = %3 as address
+  ">All of it</a><ul>"
+  %4 as markup
+  "</ul>"
+  deferred f15 "Growing" (%5)
+  deferred f16 "Keeping" (%5), or %6 if it fails
+  "</body></html>"
+p42 markup office.ryo:23:55
+  () -> (t10)
+  "<hr>"
+p43 markup office.ryo:43:3
+  (t4, t4, t44) -> (t10)
+  "<li"
+  attribute "id" = %0 as plain
+  "><b>"
+  %1 as text
+  "</b><form"
+  attribute "action" = %2 as action of delete
+  " method=\"post\"><button>Fell it</button></form></li>"
+p44 markup office.ryo:50:3
+  (t2, t45) -> (t10)
+  "<p"
+  attribute "data-price" = %0 as plain, scale 2
+  ">"
+  %0 as text, scale 2
+  %1 as raw
+  "</p>"

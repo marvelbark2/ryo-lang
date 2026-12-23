@@ -1,0 +1,32 @@
+p62 client shop.ryo:29:6
+  function "quote" of "carrier"
+  (t4, t2) -> (t58?), waits
+  get /quotes/{0} at let8
+  %0 "postcode": path p5
+  %1 "weight": query p58
+  auth let9
+  headers let10
+  timeout 3000000us
+  retries 2
+  answer json p48
+p63 client shop.ryo:30:6
+  function "book" of "carrier"
+  (t59) -> (), waits
+  post /parcels at let8
+  %0 "parcel": body p59
+  auth let9
+  headers let10
+  timeout 3000000us
+  retries 0
+  is idempotent
+  answer is not read
+p64 client shop.ryo:31:6
+  function "track" of "carrier"
+  (t60) -> (t62), waits
+  get /parcels at let8
+  %0 "search": query, all of it p60
+  auth let9
+  headers let10
+  timeout 3000000us
+  retries 0
+  answer, a stream of json p61

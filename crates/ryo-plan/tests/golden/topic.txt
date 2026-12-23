@@ -1,0 +1,9 @@
+p23 topic api.ryo:16:9
+  name "news"
+  held by let0
+  key p0
+  message p20
+p24 topic api.ryo:18:9
+  name "weather"
+  held by let1
+  message p5

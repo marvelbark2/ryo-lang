@@ -1,0 +1,246 @@
+p1 statement model.ryo:5:11
+  (t14) -> (t23?), waits
+  step 0
+    always: "select {a0}.id, {a0}.name, {a0}.shade, {a0}.keeper_id from bed {a0} where {a0}.id = $1"
+    $1 = %0 as uuid
+    n0 t14: c0 uuid
+    n1 t4: c1 text
+    n2 t0: c2 boolean
+    n3 t15?: c3 text
+    n4 t23: record, .0 = n0, .1 = n1, .2 = n2, .3 = n3
+  answer first or null
+  statements 1
+  tables tb0
+  indexes "bed_pkey"
+p2 statement model.ryo:63:3
+  (t15) -> (t24?), waits
+  step 0
+    always: "select {a0}.badge, {a0}.name, {a0}.chief from growers {a0} where {a0}.badge = $1"
+    $1 = %0 as text
+    n0 t15: c0 text
+    n1 t4: c1 text
+    n2 t0: c2 boolean
+    n3 t24: record, .0 = n0, .1 = n1, .2 = n2
+  answer first or null
+  statements 1
+  tables tb1
+  indexes "growers_pkey"
+p3 statement model.ryo:18:11
+  (t20) -> (t20), waits
+  step 0
+    always: "select {a0}.id from species {a0} where {a0}.id = any($1)"
+    if enforced: " and {a0}.price > 0"
+    $1 = %0 as uuid[]
+    n0 t18: c0 uuid
+  answer rows
+  statements 1
+  tables tb5
+  indexes "species_pkey"
+p4 statement model.ryo:25:11
+  (t21) -> (t21), waits
+  step 0
+    always: "select {a0}.id from tree {a0} where {a0}.id = any($1)"
+    if enforced: " and ($2 or exists (select 1 from bed {a1} where {a1}.id = {a0}.bed_id and {a1}.keeper_id = $3))"
+    $1 = %0 as uuid[]
+    $2 = computed by f0 as boolean
+    $3 = computed by f1 as text
+    n0 t19: c0 uuid
+  answer rows
+  statements 1
+  tables tb0, tb6
+  indexes "tree_pkey", "bed_pkey"
+p7 statement api.ryo:28:5
+  (t14, t0, t13?, t0, t18?, t4?, t1) -> (t31), waits
+  step 0
+    always: "select {a0}.id, {a0}.label, {a0}.stage, {a1}.name, {a1}.price, (select count(*) from pruning {a2} where {a2}.tree_id = {a0}.id), {a0}.planted, true"
+    if enforced: " and {a1}.price > 0"
+    always: " from tree {a0} join species {a1} on {a1}.id = {a0}.species_id where {a0}.bed_id = $1"
+    if %1 is true: " and {a0}.stage = $2"
+    if %3 is true: " and {a0}.species_id = $3"
+    if enforced: " and ($4 or exists (select 1 from bed {a3} where {a3}.id = {a0}.bed_id and {a3}.keeper_id = $5))"
+    if past: " and ({a0}.planted < $6 or ({a0}.planted = $6 and {a0}.id > $7))"
+    always: " order by {a0}.planted desc, {a0}.id limit $8"
+    $1 = %0 as uuid
+    $2 = %2 as text
+    $3 = %4 as uuid
+    $4 = computed by f0 as boolean
+    $5 = computed by f1 as text
+    $6 = position of key 0 as date
+    $7 = position of key 1 as uuid
+    $8 = size of the page and one as bigint
+    n0 t19: c0 uuid
+    n1 t4: c1 text
+    n2 t13: c2 text
+    n3 t4: c3 text
+    n4 t2: c4 numeric(23, 2)
+    n5 t28: record, .0 = n3, .1 = n4
+    n6 t1: c5 bigint
+    n7 t29: record, .0 = n0, .1 = n1, .2 = n2, .3 = n5, .4 = n6
+    require c7 else forbidden
+  answer page after %5 of %6, ordered by "Tree.planted desc, Tree.id", c6 date, c0 uuid
+  statements 1
+  tables tb0, tb3, tb5, tb6
+  indexes "tree_bed_id_planted_idx", "species_pkey", "pruning_tree_id_idx", "bed_pkey"
+p14 statement api.ryo:37:5
+  (t35, t4?, t1) -> (t34), waits
+  step 0
+    always: "select {%0 select} from {%0 from} where {%0 where}"
+    if past: " and ({%0 past})"
+    always: " order by {%0 order} limit $1"
+    $1 = size of the page and one as bigint
+  answer page after %1 of %2, ordered by ""
+  statements unknown
+p28 statement reports.ryo:11:10
+  (t14, t71) -> (t69), waits
+  literal sql2
+  step 0
+    always: "select stage, count(*) as trees, avg(height) as mean from tree where bed_id = $1 {%1 from} group by stage"
+    $1 = %0 as uuid
+    n0 t13: c0 text
+    n1 t1: c1 bigint
+    n2 t3?: c2 double precision
+    n3 t68: record, .0 = n0, .1 = n1, .2 = n2
+  answer rows
+  statements 1
+p29 statement reports.ryo:14:40
+  (t71) -> (t1?), waits
+  literal sql4
+  step 0
+    always: "select count(*) from tree where {%0 from}"
+    n0 t1: c0 bigint
+  answer value
+  statements 1
+p30 statement reports.ryo:17:10
+  (t22, t72) -> (t1), waits
+  literal sql5
+  on %1
+  step 0
+    always: "delete from bed where id = any($1)"
+    $1 = %0 as uuid[]
+  answer how many
+  statements 1
+p31 statement reports.ryo:21:3
+  () -> (t50), waits
+  step 0
+    always: "select {a0}.id, {a0}.name, {a1}.badge is not null, {a1}.badge, {a1}.name from bed {a0} left join growers {a1} on {a1}.badge = {a0}.keeper_id order by {a0}.name, {a0}.id"
+    n0 t14: c0 uuid
+    n1 t4: c1 text
+    n2 t15: c3 text
+    n3 t4: c4 text
+    n4 t46?: record if c2, .0 = n2, .1 = n3
+    n5 t48: rows of step 1 where c0 is c0
+    n6 t49: record, .0 = n0, .1 = n1, .2 = n4, .3 = n5
+  step 1
+    always: "select {a0}.bed_id, {a0}.id, {a0}.label from tree {a0} where {a0}.bed_id = any($1)"
+    if enforced: " and ($2 or exists (select 1 from bed {a1} where {a1}.id = {a0}.bed_id and {a1}.keeper_id = $3))"
+    always: " order by {a0}.id"
+    $1 = c0 of step 0 as uuid[]
+    $2 = computed by f0 as boolean
+    $3 = computed by f1 as text
+    n0 t19: c1 uuid
+    n1 t4: c2 text
+    n2 t47: record, .0 = n0, .1 = n1
+  answer rows
+  statements 2
+  tables tb0, tb1, tb6
+  indexes "growers_pkey", "tree_bed_id_label_key", "bed_pkey"
+p32 statement reports.ryo:24:38
+  (t19, t3) -> (), waits
+  step 0
+    always: "with asked as (select {a0}.id, true"
+    if enforced: " and ($3 or exists (select 1 from bed {a1} where {a1}.id = {a0}.bed_id and {a1}.keeper_id = $4))"
+    always: " as may from tree {a0} where {a0}.id = $1 for update), changed as (update tree set stage = 'sold', height = $2 from asked where tree.id = asked.id and asked.may) select exists (select 1 from asked), coalesce((select may from asked), true)"
+    $1 = %0 as uuid
+    $2 = %1 as double precision, field "height"
+    $3 = computed by f0 as boolean
+    $4 = computed by f1 as text
+    require c0 else not found tb6
+    require c1 else forbidden
+  answer nothing
+  statements 1
+  tables tb0, tb6 changed
+  indexes "tree_pkey", "bed_pkey"
+p33 statement reports.ryo:26:42
+  (t35) -> (t1), waits
+  step 0
+    always: "with found as (select {a0}.id, ({%0 needs}) as may from {%0 from} where {%0 where}{%0 unlimited} for update of {a0}), gone as (delete from pruning using found where pruning.id = found.id and (select bool_and(may) from found) returning 1) select (select count(*) from gone), coalesce((select bool_and(may) from found), true)"
+    n0 t1: c0 bigint
+    require c1 else forbidden
+  answer value
+  statements unknown
+  tables tb3 changed
+p34 statement reports.ryo:29:16
+  (t1) -> (t70), waits
+  step 0
+    always: "select {a0}.id, {a0}.label from tree {a0} where {a0}.stage = 'growing'"
+    if enforced: " and ($1 or exists (select 1 from bed {a1} where {a1}.id = {a0}.bed_id and {a1}.keeper_id = $2))"
+    if past: " and {a0}.id > $3"
+    always: " order by {a0}.id limit $4"
+    $1 = computed by f0 as boolean
+    $2 = computed by f1 as text
+    $3 = position of key 0 as uuid
+    $4 = %0 as bigint
+    n0 t19: c0 uuid
+    n1 t4: c1 text
+    n2 t47: record, .0 = n0, .1 = n1
+  answer batches of %0, ordered by "Tree.id", c0 uuid
+  statements 1 for each batch
+  tables tb0, tb6
+  indexes "tree_pkey", "bed_pkey"
+p35 statement office.ryo:11:17
+  (t14) -> (t42), waits
+  step 0
+    always: "select {a0}.id, {a0}.label, {a0}.stage from tree {a0} where {a0}.bed_id = $1"
+    if enforced: " and ($2 or exists (select 1 from bed {a1} where {a1}.id = {a0}.bed_id and {a1}.keeper_id = $3))"
+    always: " order by {a0}.label, {a0}.id"
+    $1 = %0 as uuid
+    $2 = computed by f0 as boolean
+    $3 = computed by f1 as text
+    n0 t19: c0 uuid
+    n1 t4: c1 text
+    n2 t13: c2 text
+    n3 t41: record, .0 = n0, .1 = n1, .2 = n2
+  answer rows
+  statements 1
+  tables tb0, tb6
+  indexes "tree_bed_id_label_key", "bed_pkey"
+p39 statement office.ryo:29:5
+  (t14, t4) -> (), waits
+  step 0
+    always: "with changed as (update bed set name = $2 where id = $1 returning 1) select exists (select 1 from changed)"
+    $1 = %0 as uuid
+    $2 = %1 as text, field "name"
+    require c0 else not found tb0
+  answer nothing
+  statements 1
+  tables tb0 changed
+  indexes "bed_pkey"
+p55 statement shop.ryo:40:16
+  (t17, t4, t4, t4?, t6) -> (t25), waits
+  step 0
+    always: "insert into purchase (id, email, postcode, note, placed) values ($1, $2, $3, $4, $5) returning id, email, postcode, note, placed"
+    $1 = %0 as uuid, field "id"
+    $2 = %1 as text, field "email"
+    $3 = %2 as text, field "postcode"
+    $4 = %3 as text, field "note"
+    $5 = %4 as timestamptz, field "placed"
+    n0 t17: c0 uuid
+    n1 t4: c1 text
+    n2 t4: c2 text
+    n3 t4?: c3 text
+    n4 t6: c4 timestamptz
+    n5 t25: record, .0 = n0, .1 = n1, .2 = n2, .3 = n3, .4 = n4
+  answer one
+  statements 1
+  tables tb4 changed
+p56 statement shop.ryo:41:5
+  (t54) -> (), waits
+  step 0
+    always: "insert into line (id, purchase_id, species_id, count) select * from unnest($1, $2, $3, $4)"
+    $1 = %0.0 of each as uuid[], field "id"
+    $2 = %0.1 of each as uuid[], field "purchase"
+    $3 = %0.2 of each as uuid[], field "species"
+    $4 = %0.3 of each as bigint[], field "count"
+  answer nothing
+  statements 1
+  tables tb2 changed

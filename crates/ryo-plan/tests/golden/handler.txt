@@ -1,0 +1,27 @@
+p82 handler orders/work.ryo:20:4
+  name "orders.Measured"
+  runs f23 on p74
+  retries 3
+  backoff 1000000us
+  timeout 60000000us
+  queue "default"
+  is a transaction
+  isolation serializable
+p83 handler orders/work.ryo:22:4
+  name "orders.tally"
+  runs f24 on p74
+  retries 3
+  backoff 1000000us
+  timeout 60000000us
+  queue "default"
+  is a transaction
+  isolation serializable
+p88 handler reports.ryo:32:11
+  name "Measured"
+  runs f25 on p74
+  retries 3
+  backoff 1000000us
+  timeout 60000000us
+  queue "default"
+  is a transaction
+  isolation serializable
