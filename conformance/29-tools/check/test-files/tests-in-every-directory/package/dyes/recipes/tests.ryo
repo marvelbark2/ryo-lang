@@ -1,0 +1,5 @@
+test "a deep red takes twice as much" {
+  expect_eq(grams(100, .deep), grams(200, .pale))
+  expect_eq(baths_a_day * looms, 18)
+  expect_eq(sample_rows.len(), 3)
+}

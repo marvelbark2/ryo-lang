@@ -1,0 +1,7 @@
+[package]
+name = "cellar"
+edition = "1"
+
+[app]
+origin = "https://cellar.example"
+secret = "env:APP_SECRET"

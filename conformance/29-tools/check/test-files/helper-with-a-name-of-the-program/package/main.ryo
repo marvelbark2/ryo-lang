@@ -1,0 +1,1 @@
+fn knots(rows: int) -> int { rows * 80 }

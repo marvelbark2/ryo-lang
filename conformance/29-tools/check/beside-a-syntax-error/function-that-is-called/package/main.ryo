@@ -1,0 +1,3 @@
+fn shelves(litres: int) -> int { casks(litres) * 2 }
+
+test "no wine, no shelf" { expect_eq(shelves(0) + casks(0), 0) }

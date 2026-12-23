@@ -39,13 +39,24 @@
 //! tests) names no mode and is decided by its check alone, which is the same
 //! in every mode: its check's outcome is its outcome in every mode the run
 //! asked for, whether or not the driver offers that mode. A driver that can
-//! only check (offering no mode, as T-TL-01's adapter will at first) thus
+//! only check (offering no mode) thus
 //! passes the static cases honestly. A case that executes, in a mode the
 //! driver does not offer, gets [`Outcome::ModeUnavailable`]: never a pass. A
 //! case with no result at all (it names only modes the run did not ask for,
 //! or the run asked for none) has shown nothing, so it is not passed either
 //! (§29.8(3): a case passes in each way the implementation executes
 //! programs).
+//!
+//! # A need that is missing
+//!
+//! A case may need a database that this environment does not have. Its program
+//! is checked all the same, without one, since the compile errors of a program
+//! do not depend on a database (§20.3). So a program that is refused wrongly,
+//! or wrongly accepted, fails its case everywhere. [`Outcome::NeedUnavailable`]
+//! is left for what comes after: the execution of an accepted program, and the
+//! rules that `ryo check --db` asks the database about (§20.3, §20.4), in a
+//! case that wants a refusal by one of them or, if it does not execute, names
+//! one among its rules.
 //!
 //! # Comparing responses
 //!
@@ -143,7 +154,8 @@ pub enum Outcome {
     Failed(Vec<Mismatch>),
     /// The driver does not offer the mode.
     ModeUnavailable,
-    /// The environment does not provide something the case needs.
+    /// The environment does not provide something the case needs, and what it
+    /// shows without that is right.
     NeedUnavailable(Need),
     /// The driver does not support an operation the case uses.
     Unsupported {
@@ -155,6 +167,14 @@ pub enum Outcome {
         /// What happened.
         message: String,
     },
+    /// The case waits for a task, so what the implementation answered shows
+    /// nothing ([`NotYet`](super::NotYet)).
+    NotYet {
+        /// The task.
+        task: String,
+        /// The outcome that the case would have: passed or failed.
+        answer: Box<Outcome>,
+    },
 }
 
 impl Outcome {
@@ -165,8 +185,8 @@ impl Outcome {
     }
 
     /// The outcome's name in the report: `passed`, `failed`,
-    /// `mode-unavailable`, `need-unavailable`, `unsupported` or
-    /// `driver-failed`.
+    /// `mode-unavailable`, `need-unavailable`, `unsupported`,
+    /// `driver-failed` or `not-yet`.
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
@@ -176,6 +196,7 @@ impl Outcome {
             Outcome::NeedUnavailable(_) => "need-unavailable",
             Outcome::Unsupported { .. } => "unsupported",
             Outcome::DriverFailed { .. } => "driver-failed",
+            Outcome::NotYet { .. } => "not-yet",
         }
     }
 
@@ -195,7 +216,18 @@ impl Outcome {
                 format!("the driver does not support `{operation}`")
             }
             Outcome::DriverFailed { message } => message.clone(),
+            Outcome::NotYet { task, answer } => match answer.detail().as_str() {
+                "" => format!("waits for {task}; the answer was as asked"),
+                detail => format!("waits for {task}; {detail}"),
+            },
         }
+    }
+
+    /// Whether this is a verdict against the implementation: a failure, or a
+    /// driver that broke.
+    #[must_use]
+    pub fn is_failure(&self) -> bool {
+        matches!(self, Outcome::Failed(_) | Outcome::DriverFailed { .. })
     }
 }
 
@@ -292,7 +324,8 @@ pub struct ModeResult {
     /// The outcome that counts for the mode: for a case that does not
     /// execute, its check, whatever modes the driver offers; for one that
     /// does, [`Outcome::ModeUnavailable`] if the driver does not offer the
-    /// mode, otherwise a failed check or else the run's own outcome.
+    /// mode, otherwise a failed check, a need that is missing, or else the
+    /// run's own outcome.
     pub outcome: Outcome,
     /// The run's observations (empty unless the case executed in the mode).
     pub transcript: Transcript,
@@ -414,6 +447,7 @@ fn fail(at: impl Into<String>, message: impl Into<String>) -> Outcome {
 pub fn run_case(case: &Case, driver: &dyn Driver, modes: ModeSet) -> CaseResult {
     let executes = case.executes();
     let check = guarded(|| check_case(case, driver)).unwrap_or_else(|o| o);
+    let need = missing_need(case, driver);
     let applicable = if executes {
         modes.intersection(case.modes)
     } else {
@@ -430,6 +464,8 @@ pub fn run_case(case: &Case, driver: &dyn Driver, modes: ModeSet) -> CaseResult 
             (Outcome::ModeUnavailable, Transcript::default())
         } else if !check.is_pass() {
             (check.clone(), Transcript::default())
+        } else if let Some(need) = need {
+            (Outcome::NeedUnavailable(need), Transcript::default())
         } else {
             guarded(|| execute(case, driver, mode)).unwrap_or_else(|o| (o, Transcript::default()))
         };
@@ -545,12 +581,28 @@ fn compare_sets(
     }
 }
 
+/// The rules that a check leaves open which has no database to ask (§20.3,
+/// §20.4), of those that the check of `case` has to show: the ones that were to
+/// reject its program and did not, or, in an accept case without tests, the
+/// ones that it is about.
+fn left_open(case: &Case, errors: &[String]) -> Vec<String> {
+    let rules = match &case.body {
+        CaseBody::Reject(r) => &r.rejected_by,
+        _ if case.executes() => return Vec::new(),
+        _ => &case.rules,
+    };
+    let of_a_database = |rule: &str| rule.starts_with("R-20.3-") || rule.starts_with("R-20.4-");
+    rules
+        .iter()
+        .filter(|rule| of_a_database(rule) && !errors.contains(rule))
+        .cloned()
+        .collect()
+}
+
 fn check_case(case: &Case, driver: &dyn Driver) -> Outcome {
-    if let Some(n) = missing_need(case, driver) {
-        return Outcome::NeedUnavailable(n);
-    }
+    let need = missing_need(case, driver);
     let options = CheckOptions {
-        database: case.needs(Need::Database),
+        database: case.needs(Need::Database) && need != Some(Need::Database),
     };
     let report = match driver.check(&case.program, &options) {
         Ok(r) => r,
@@ -558,13 +610,19 @@ fn check_case(case: &Case, driver: &dyn Driver) -> Outcome {
     };
     let errors = rules_of(&report, true);
     let warnings = rules_of(&report, false);
+    let open = match need {
+        Some(_) => left_open(case, &errors),
+        None => Vec::new(),
+    };
     let mut out = Vec::new();
     match &case.body {
         CaseBody::Reject(r) => {
+            let mut expected = r.rejected_by.clone();
+            expected.retain(|rule| !open.contains(rule));
             compare_sets(
                 "check",
                 "rules rejecting the program",
-                &r.rejected_by,
+                &expected,
                 &errors,
                 &mut out,
             );
@@ -604,10 +662,10 @@ fn check_case(case: &Case, driver: &dyn Driver) -> Outcome {
             }
         }
     }
-    if out.is_empty() {
-        Outcome::Passed
-    } else {
-        Outcome::Failed(out)
+    match need {
+        _ if !out.is_empty() => Outcome::Failed(out),
+        Some(need) if !open.is_empty() => Outcome::NeedUnavailable(need),
+        _ => Outcome::Passed,
     }
 }
 

@@ -1,0 +1,3 @@
+use orchard.{ rows, hedges }
+
+fn trees() -> int { rows * 30 }

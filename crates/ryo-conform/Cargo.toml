@@ -23,10 +23,11 @@ toml = { workspace = true }
 criterion = { workspace = true }
 tempfile = { workspace = true }
 
-# Validates every case under `conformance/` and prints the coverage report.
+# Runs every case under `conformance/` through `ryo-driver`, prints the report,
+# and fails if a case does not load, if one fails, or if a mode executed none.
 # Not run by a plain `cargo test`, because other lanes write cases there while
 # this crate's own tests must stay hermetic:
-#   cargo test -p ryo-conform --test suite -- [--root DIR] [--rules FILE] [--json FILE]
+#   cargo test -p ryo-conform --test suite -- [--only PART] [--mode MODE]... [--json FILE]
 [[test]]
 name = "suite"
 harness = false

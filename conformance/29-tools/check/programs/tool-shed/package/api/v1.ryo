@@ -1,0 +1,14 @@
+type Search { condition: Condition?, from: str?, size: int(5..50) = 20 }
+
+group "/api/v1" with { public: true, rate_limit: rate(90, per: 1m) } {
+  get "/tools" (q: Search) {
+    Tool.where(t => q.condition == null || t.condition == q.condition)
+        .order_by(t => t.name)
+        .{ code, name, condition, shelf: it.shelf.label }
+        .page(after: q.from, size: q.size)
+  }
+
+  get "/shelves" {
+    Shelf.order_by(s => s.label).{ id, label, tools: it.tools.count() }
+  }
+}

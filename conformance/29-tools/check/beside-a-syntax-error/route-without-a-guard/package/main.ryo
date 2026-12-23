@@ -1,0 +1,6 @@
+get "/casks" {
+  let 5 = 2
+  "twelve"
+}
+
+get "/bottles" with { public: true } { "none" }

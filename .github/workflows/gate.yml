@@ -60,13 +60,14 @@ jobs:
       - run: .github/scripts/gate.sh test
 
   release-profile:
-    # What compiles only with debug assertions off: clippy --release over
-    # ryo-base (debug clippy does not lint its render budget test), and that
-    # test, which holds T-G-06's bound of 10,000 diagnostics rendered in at
-    # most 50 ms, and T-CF-01's bound of 5 ms per conformance case against a
-    # no-op driver. A separate job, so it runs beside the debug builds rather
-    # than after them.
-    name: Release-profile checks (ryo-base clippy, render budget, conformance runner overhead)
+    # What means something only with debug assertions off: clippy --release
+    # over ryo-base (debug clippy does not lint its render budget test), and
+    # three bounds on time: T-G-06's of 50 ms for rendering 10,000
+    # diagnostics, T-CF-01's of 5 ms per conformance case against a no-op
+    # driver, and T-TL-01's of 30 ms from the start of `ryo check` to its
+    # first diagnostic. A separate job, so it runs beside the debug builds
+    # rather than after them.
+    name: Release-profile checks (ryo-base clippy, render budget, conformance runner overhead, start of ryo check)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -153,11 +154,10 @@ jobs:
     # The mode matrix of plan ch. 5: every conformance case under every mode.
     # ryo-conform's suite command (T-CF-01) validates every case under
     # conformance/ (format, rule and issue ids against spec/rules.json) and
-    # fails the entry on any case error. No case executes until the driver
-    # adapter of T-TL-01 and T-TL-03 exists, so each entry says "0 executed"
-    # and the name says so too (decision D-29). Once a mode's backend exists,
-    # its entry must fail when no case executes in it.
-    name: Mode matrix (${{ matrix.mode }}), cases validated, none executed yet
+    # runs it through ryo-driver (T-TL-01). An entry is red on a case that does
+    # not validate, on one that fails, and if none was executed in its mode.
+    # conformance/not-yet.toml names the cases that wait for another task.
+    name: Mode matrix (${{ matrix.mode }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:

@@ -1,0 +1,3 @@
+fn grams(wool: int, shade: Shade) -> decimal { wool * share(shade) }
+
+fn share(shade: Shade) -> decimal { if shade == .deep { 0.6 } else { 0.3 } }

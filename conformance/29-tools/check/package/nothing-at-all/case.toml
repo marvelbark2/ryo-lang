@@ -1,0 +1,4 @@
+# The case has no package of its own: the program is empty.
+kind = "accept"
+title = "a package of a manifest and nothing else is a program"
+rules = ["R-3.2-P1", "R-4.1-1"]

@@ -1,0 +1,24 @@
+pub fn sample_person(name: str) -> Person {
+  Person.insert({
+    address: "{name}@shed.example",
+    name,
+    phrase: Password.hash(secret("hinge and bracket")),
+  })
+}
+
+pub fn sample_tool(code: str, condition: Condition) -> Tool {
+  let shelf = Shelf.insert({ label: "The shelf of {code}" })
+  Tool.insert({ code, name: "Tool {code}", shelf, condition })
+}
+
+test "a visitor sees every shelf" {
+  let tool = sample_tool("plane-2", .worn)
+  let r = request.get("/")
+  expect_eq(r.status, 200)
+  expect(r.text().contains(tool.name))
+}
+
+test "the desk is for keepers" {
+  let r = request.post("/desk/shelves", body: { label: "Saws" }, as: sample_person("helper"))
+  expect_eq(r.status, 403)
+}

@@ -1,0 +1,3 @@
+fn knots(loops: int) -> int { loops * 3 }
+
+test "two rows" { expect_eq(80 * 2, 160) }

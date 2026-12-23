@@ -1,0 +1,8 @@
+# The mistake is at assets/crane.ryo:1:40: the name tonnes.
+# The file in static does not parse and is not read.
+kind = "reject"
+title = "with assets kept elsewhere the directory assets is a module like any other"
+rules = ["R-25.1-P1", "R-25.2-T1-14", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

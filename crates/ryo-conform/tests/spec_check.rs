@@ -166,6 +166,65 @@ fn the_check_asks_for_the_database_checks_only_when_the_case_needs_them() {
     );
 }
 
+#[test]
+fn a_missing_database_leaves_the_judgement_of_the_check() {
+    // The diagnostics of the check, the rules that the case expects, and the
+    // outcome in an environment without a database.
+    type Row<'a> = (&'a [(ryo_base::Code, &'a str)], &'a [&'a str], &'a str);
+    let rows: &[Row<'_>] = &[
+        (&[(codes::SRC0001, "a")], &[RULE_OF_SRC0001], "passed"),
+        (&[], &[RULE_OF_SRC0001], "failed"),
+        (&[(codes::SRC0002, "b")], &[RULE_OF_SRC0001], "failed"),
+        // Only a database can tell, and none was asked.
+        (&[], &["R-20.4-1"], "need-unavailable"),
+        (
+            &[(codes::SRC0001, "a")],
+            &[RULE_OF_SRC0001, "R-20.3-1"],
+            "need-unavailable",
+        ),
+        // What the check has to know by itself still counts beside it.
+        (&[], &[RULE_OF_SRC0001, "R-20.3-1"], "failed"),
+        (&[(codes::SRC0001, "a")], &["R-20.3-1"], "failed"),
+    ];
+    for (diagnostics, expected, outcome) in rows {
+        let stub = Stub::rejecting(diagnostics);
+        let needing = reject_case(expected).replace("rules =", "needs = [\"database\"]\nrules =");
+        let r = run_toml(&needing, &[], &stub);
+        assert_eq!(r.check.name(), *outcome, "{expected:?}: {}", details(&r));
+        assert!(r.modes.iter().all(|one| one.outcome == r.check));
+        let asked = stub.logged_with("check");
+        assert!(
+            !asked.is_empty() && asked.iter().all(|l| l.ends_with("database=false")),
+            "{asked:?}"
+        );
+        // With the need, a rule of the database is one like the others.
+        let with = Stub {
+            provides: vec![ryo_conform::case::Need::Database],
+            ..Stub::rejecting(diagnostics)
+        };
+        let r = run_toml(&needing, &[], &with);
+        let expected = if *outcome == "passed" {
+            "passed"
+        } else {
+            "failed"
+        };
+        assert_eq!(r.check.name(), expected, "{}", details(&r));
+    }
+}
+
+#[test]
+fn an_accept_case_about_the_database_shows_nothing_without_one() {
+    let accept =
+        |rule: &str| format!("kind = \"accept\"\nneeds = [\"database\"]\nrules = [\"{rule}\"]\n");
+    let check = |toml: &str, stub: &Stub| run_toml(toml, &[], stub).check.name();
+    let good = Stub::default();
+    assert_eq!(check(&accept("R-29.6-1"), &good), "passed");
+    assert_eq!(check(&accept("R-20.4-2"), &good), "need-unavailable");
+    let bad = Stub::rejecting(&[(codes::SRC0001, "e")]);
+    assert_eq!(check(&accept("R-29.6-1"), &bad), "failed");
+    assert_eq!(check(&accept("R-20.4-2"), &bad), "failed");
+}
+
 // ───────────────────────────── accept ─────────────────────────────
 
 const ACCEPT: &str = "kind = \"accept\"\nrules = [\"R-29.6-1\"]\n";

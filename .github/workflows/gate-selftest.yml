@@ -11,10 +11,12 @@
 #       when no test opens a connection and green when one test connects to
 #       the database it was given, which it then drops.
 #   .github/scripts/gate-selftest.sh <repo-root>
-#       fmt, clippy, the mode matrix (a conformance case with no runner), the
-#       secret scan (a planted key is found in legacy/ as anywhere else, and
-#       the one allow-listed value hides no other secret in its file), and a
-#       postgres job whose test connects to another database (red).
+#       fmt, clippy, the mode matrix (a conformance case that does not
+#       validate, one that fails, a suite without any, and how the cases are
+#       counted), the secret scan (a
+#       planted key is found in legacy/ as anywhere else, and the one
+#       allow-listed value hides no other secret in its file), and a postgres
+#       job whose test connects to another database (red).
 #
 # The same commands run on a workstation. The workflow runs when the gate or
 # the checks it calls change, when a file that a planted defect is written

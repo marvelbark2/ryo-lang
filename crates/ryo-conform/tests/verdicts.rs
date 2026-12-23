@@ -442,7 +442,7 @@ fn labels_on_journal_entries_name_determined_entries() {
 // ── A driver that can only check ────────────────────────────────────────────
 
 /// The front end of the test double and nothing else: no mode, no need, no
-/// execution. This is what T-TL-01's adapter is at first.
+/// execution.
 struct CheckOnly(FakeDriver);
 
 impl Driver for CheckOnly {
@@ -484,9 +484,8 @@ fn static_suite(with_executing: bool) -> (tempfile::TempDir, Suite) {
 }
 
 /// An honest driver that can only check offers no mode. It passes the
-/// cases that only check, which is how T-TL-01's "the runner executes
-/// accept and reject cases through it" and the M1 static pass rate are read
-/// from the report; it passes no case that executes.
+/// cases that only check, which is how the M1 static pass rate is read from
+/// the report; it passes no case that executes.
 #[test]
 fn a_driver_that_can_only_check_passes_the_static_cases_and_nothing_else() {
     let driver = CheckOnly(FakeDriver::default());

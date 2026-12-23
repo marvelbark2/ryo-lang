@@ -1,0 +1,4 @@
+fn last(count: int) -> int {
+  let count = 2
+  count
+}

@@ -1,0 +1,3 @@
+let loaves_a_day = 240
+
+fn trays(loaves: int) -> int { loaves.div(12) }

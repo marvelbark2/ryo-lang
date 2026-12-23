@@ -1,0 +1,24 @@
+fn Reminder(name: str, tool: str) -> html {
+  <>
+    <p>Good morning {name},</p>
+    <p>the {tool} is due back at the shed today.</p>
+  </>
+}
+
+job remind(loan: id<Loan>) with { retries: 3 } {
+  let open = Loan.get(loan).{ returned_at, tool.{ name }, borrower.{ name, address } }
+  if open.returned_at == null {
+    mail.queue(
+      to: open.borrower.address,
+      subject: "{open.tool.name} is due today",
+      body: <Reminder name={open.borrower.name} tool={open.tool.name} />,
+    )
+  }
+}
+
+job forget_old_loans() with { every: 1d } {
+  let limit = now() - 730d
+  Loan.where(l => l.returned_at != null && l.taken_at < limit).delete()
+}
+
+on LoanStarted (e) { log.info("a tool left the shed", e) }

@@ -1,0 +1,9 @@
+# The mistakes, by module, file and place:
+# - R-4.5-2 at 1:5: the name weather.
+# - R-4.4-2 at 82:56: the name longest.
+kind = "reject"
+title = "the first and the last declaration of a long file are wrong and all between are right"
+rules = ["R-29.1-3", "R-4.4-2", "R-4.5-2"]
+
+[expect]
+rejected_by = ["R-4.4-2", "R-4.5-2"]

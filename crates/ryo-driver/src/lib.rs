@@ -6,10 +6,12 @@ pub mod against;
 pub mod assets;
 pub mod bundle;
 pub mod check;
+pub mod command;
 pub mod config;
 pub mod deps;
 pub mod docs;
 pub mod fix;
+pub mod fmt;
 pub mod from01;
 pub mod r#gen;
 pub mod image;
@@ -21,3 +23,5 @@ pub mod observe;
 pub mod serve;
 pub mod surface;
 pub mod test;
+
+pub use check::check;

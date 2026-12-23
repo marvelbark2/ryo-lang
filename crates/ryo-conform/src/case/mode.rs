@@ -112,8 +112,9 @@ impl fmt::Debug for ModeSet {
 }
 
 /// Something a case needs from its environment, beyond a driver that offers
-/// its modes. A case whose need is not provided is reported as "need
-/// unavailable", never as passed.
+/// its modes. Where it is not provided, a case can pass or fail by the check of
+/// its program alone; what would need more is reported as "need unavailable",
+/// never as passed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum Need {

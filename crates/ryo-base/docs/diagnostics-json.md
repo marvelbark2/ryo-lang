@@ -15,7 +15,9 @@ JSON document. This file is the schema; the implementation is
 
 ## Output
 
-- UTF-8, one document on one line, followed by a line feed (U+000A).
+- UTF-8, one document on one line, followed by a line feed (U+000A). A command
+  that could not read the package writes no document at all, and says why on its
+  error stream: `ryo check --json` then ends with 2 and an empty output.
 - Members appear in the order listed below and are always present (empty
   arrays as `[]`).
 - Strings are escaped as RFC 8259 requires: `"` and `\` with a backslash,

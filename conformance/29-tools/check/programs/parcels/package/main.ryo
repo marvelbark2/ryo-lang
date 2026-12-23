@@ -1,0 +1,123 @@
+// What a parcel costs, and how a day's parcels are put into bags.
+
+enum Service { standard, express(hours: int(1..48)), collect(shop: str) }
+
+type Parcel {
+  code: str(re"[A-Z]{2}[0-9]{6}")
+  grams: int(1..30000)
+  zone: str
+  service: Service = .standard
+  value: decimal(scale: 2)?
+}
+
+type Bag { zone: str, codes: [str], grams: int }
+
+error TooHeavy(grams: int, limit: int) -> 422
+
+error NoRate(zone: str) -> 404
+
+let heaviest = 20_000
+
+let rates: map<str, decimal> = ["islands": 11.50, "north": 4.20, "south": 3.90]
+
+fn base_rate(zone: str) -> decimal { rates[zone] ?? throw NoRate(zone) }
+
+fn weight_charge(grams: int) -> decimal {
+  var charge = 0.00
+  var rest = grams
+  while rest > 0 {
+    charge += if rest > 5_000 { 1.75 } else { 0.90 }
+    rest -= 5_000
+  }
+  charge
+}
+
+fn service_charge(service: Service) -> decimal {
+  match service {
+    .standard => 0.00
+    .express(hours) if hours <= 12 => 9.50
+    .express(hours) => 9.50 - hours * 0.10
+    .collect(shop) => if shop.is_empty() { 0.00 } else { 0.50 }
+  }
+}
+
+fn price(parcel: Parcel) -> decimal {
+  require parcel.grams <= heaviest else TooHeavy(grams: parcel.grams, limit: heaviest)
+  let insured = if parcel.value != null { parcel.value * 0.01 } else { 0.00 }
+  let sum = base_rate(parcel.zone) +
+    weight_charge(parcel.grams) +
+    service_charge(parcel.service) +
+    insured
+  sum.round(2)
+}
+
+fn price_if_any(parcel: Parcel) -> decimal? {
+  price(parcel) catch {
+    TooHeavy => null
+    NoRate(zone) => {
+      log.warn("no rate for {zone}")
+      null
+    }
+  }
+}
+
+fn urgent(parcel: Parcel) -> bool { parcel.service is .express(hours) && hours <= 6 }
+
+fn divide<T>(items: [T], keep: (T) -> bool) -> { kept: [T], rest: [T] } {
+  { kept: items.filter(keep), rest: items.filter(x => !keep(x)) }
+}
+
+fn bags(parcels: [Parcel]) -> [Bag] {
+  var packed: [Bag] = []
+  for zone, inside in parcels.group_by(p => p.zone) {
+    packed.push({ zone, codes: inside.map(p => p.code), grams: inside.sum_of(p => p.grams) })
+  }
+  packed.sort_by(b => b.grams, .desc)
+  packed
+}
+
+fn Labels(day: [Bag]) -> html {
+  <ul>
+    {for number, bag in day {
+      <li>
+        Bag {number + 1}, {bag.zone}: {bag.codes.join(", ")}
+        {if bag.grams > heaviest { <strong>two people</strong> }}
+      </li>
+    }}
+  </ul>
+}
+
+get "/price" (zone: str, grams: int(1..30000)) with { public: true } {
+  { zone, price: price({ code: "AA000000", grams, zone, value: null }) }
+}
+
+fn parcel(grams: int, zone: str, service: Service) -> Parcel {
+  { code: "AB123456", grams, zone, service, value: null }
+}
+
+test "a light parcel" { expect_eq(price(parcel(900, "south", .standard)), 4.80) }
+
+test "a heavy one goes nowhere" {
+  let heavy = parcel(25_000, "north", .standard)
+  expect_throws(TooHeavy) { price(heavy) }
+  expect(price_if_any(heavy) == null)
+}
+
+test "bags hold one zone each" {
+  let day = bags([
+    parcel(900, "south", .standard),
+    parcel(4_000, "north", .express(hours: 4)),
+    parcel(300, "south", .collect(shop: "corner")),
+  ])
+  expect_eq(day.map(b => b.zone), ["north", "south"])
+  expect_eq(day[1].grams, 1_200)
+}
+
+test "what is urgent goes first" {
+  let sorted = divide(
+    [parcel(900, "south", .express(hours: 24)), parcel(10, "north", .express(hours: 2))],
+    urgent,
+  )
+  expect_eq(sorted.kept.len(), 1)
+  expect_eq(sorted.rest.len(), 1)
+}

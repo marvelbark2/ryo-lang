@@ -12,8 +12,11 @@
 #   clippy           cargo clippy over all targets; warnings are errors
 #   test             cargo test over the workspace, without a database
 #   release-profile  checks that compile only with debug assertions off:
-#                    clippy --release over ryo-base, and ryo-base's render
-#                    budget test (T-G-06: 10,000 diagnostics in at most 50 ms)
+#                    clippy --release over ryo-base, and the bounds on time:
+#                    10,000 diagnostics rendered in at most 50 ms (T-G-06),
+#                    the conformance runner's own 5 ms per case (T-CF-01), and
+#                    30 ms from the start of `ryo check` to its first
+#                    diagnostic (T-TL-01)
 #   layering         cargo xtask layering: the permitted edges of plan ch. 4.2
 #   unsafe-audit     cargo xtask unsafe-audit: `unsafe` only where ch. 4.5 allows
 #   deny             cargo deny check, for the new workspace and for legacy/
@@ -378,47 +381,87 @@ job_release_profile() {
   if [ "$TEST_PASSED" -eq 0 ]; then
     die "the conformance overhead target ran no test (is debug-assertions on in the release profile?), so the 5 ms per case bound was not checked"
   fi
+  # From the start of `ryo check` to its first diagnostic (plan T-TL-01
+  # Bench), timed only in release for the same reason.
+  if cargo_test_reported "release-profile: start of ryo check (ryo-cli start)" \
+    cargo test --release -p ryo-cli --locked --test start -- --nocapture; then
+    status=0
+  else
+    status=$?
+  fi
+  [ "$status" -eq 0 ] || return "$status"
+  if [ "$TEST_PASSED" -eq 0 ]; then
+    die "the start target ran no test (is debug-assertions on in the release profile?), so the 30 ms bound was not checked"
+  fi
+}
+
+# Prints the number of cases below a directory. A case is a directory that
+# holds a case.toml (plan T-CF-01). The loader skips directories whose names
+# begin with `.`, and a case.toml inside the package/ of a case is a file of
+# its program. A directory called package/ that stands beside no case.toml is a
+# group like any other.
+count_cases() {
+  find "$1" -name '.*' -prune -o -type f -name case.toml -print | awk '
+    { sub(/\/case\.toml$/, ""); at[NR] = $0; is_case[$0] = 1 }
+    END {
+      count = 0
+      for (i = 1; i <= NR; i++) {
+        parts = split(at[i], part, "/")
+        above = part[1]
+        counts = 1
+        for (j = 2; j <= parts; j++) {
+          if (part[j] == "package" && (above in is_case)) counts = 0
+          above = above "/" part[j]
+        }
+        count += counts
+      }
+      print count
+    }'
 }
 
 # The mode matrix (plan ch. 5). The suite command of ryo-conform (T-CF-01)
 # loads every case under conformance/, validates it (its format, and every
-# rule and issue it names against spec/rules.json) and prints rule coverage.
-# It runs once per job, with this checkout's own paths: the test binary may
-# have been built from another checkout that shares the target directory,
-# and its default paths are that checkout's.
+# rule and issue it names against spec/rules.json), runs it through
+# ryo-driver (T-TL-01) and prints a report. It runs once per job, with this
+# checkout's own paths: the test binary may have been built from another
+# checkout that shares the target directory, and its default paths are that
+# checkout's.
 #
-# No case executes yet: executing needs ryo-conform's Driver over ryo-driver,
-# which T-TL-01 and T-TL-03 provide. Until then each mode reports the cases
-# validated and "0 executed", and passes (decision D-29); a case that does
-# not validate fails every mode. Once a mode's backend exists, its entry
-# must fail when no case executes in it (conformance/README.md, "Outcomes").
+# A mode is red when a case does not validate, when one fails in it, when
+# conformance/not-yet.toml has a mistake, and when nothing was executed in it.
+# The answer of a check counts in every mode (conformance/README.md,
+# "Outcomes"). What waits for another task and what the driver cannot do yet is
+# in the report, and turns nothing red.
 job_modes() {
-  local modes=${*:-$MODES} m known cases out status=0 loaded
+  local modes=${*:-$MODES} m known cases out status=0 loaded executed
+  local -a asked=()
   for m in $modes; do
     known=no
     for k in $MODES; do [ "$m" = "$k" ] && known=yes; done
     [ "$known" = yes ] || die "unknown mode '$m' (modes: $MODES)"
+    asked+=(--mode "$m")
   done
-  # A case is a directory holding a case.toml (plan T-CF-01); the loader skips
-  # dot-directories, and a case.toml inside a case's package/ is program text.
   cases=0
-  if [ -d conformance ]; then
-    cases=$(find conformance -name '.*' -prune -o -type f -name case.toml -print |
-      grep -vc '/package/' || true)
-  fi
+  if [ -d conformance ]; then cases=$(count_cases conformance); fi
   unset "$DB_URL_VAR"
-  say "+ cargo test --locked -p ryo-conform --test suite -- --root $ROOT/conformance --rules $ROOT/spec/rules.json"
+  say "+ cargo test --locked -p ryo-conform --test suite -- --root $ROOT/conformance --rules $ROOT/spec/rules.json ${asked[*]}"
   out=$(cargo test --locked -p ryo-conform --test suite -- \
-    --root "$ROOT/conformance" --rules "$ROOT/spec/rules.json" 2>&1) || status=$?
+    --root "$ROOT/conformance" --rules "$ROOT/spec/rules.json" "${asked[@]}" 2>&1) || status=$?
   printf '%s\n' "$out"
-  [ "$status" -eq 0 ] ||
-    die "the conformance suite did not validate (exit status $status); the case errors are above"
   loaded=$(printf '%s\n' "$out" | sed -n 's/^cases: \([0-9][0-9]*\) loaded, 0 with errors;.*/\1/p')
+  if [ "$status" -ne 0 ]; then
+    [ -n "$loaded" ] ||
+      die "the conformance suite did not validate (exit status $status); the errors are above"
+    die "the conformance suite failed (exit status $status); the cases and the modes are above"
+  fi
   [ -n "$loaded" ] || die "the suite command printed no 'cases: N loaded, 0 with errors' line"
   [ "$loaded" -eq "$cases" ] ||
     die "$cases case.toml file(s) under conformance/, but the suite loaded $loaded case(s)"
   for m in $modes; do
-    note "mode $m: $loaded conformance case(s) loaded and validated, 0 executed: no case runs in any mode until ryo-conform's driver adapter (T-TL-01, T-TL-03) exists. The ryo.toml cases (conformance/25-config) are also run by ryo-driver's own harness in the test job, not per mode."
+    executed=$(printf '%s\n' "$out" | sed -n "s/^mode $m: \([0-9][0-9]*\) cases executed: holds\$/\1/p")
+    [ -n "$executed" ] || die "the suite command printed no 'mode $m: N cases executed: holds' line"
+    [ "$executed" -gt 0 ] || die "mode $m: no conformance case was executed in it"
+    note "mode $m: $executed of $loaded conformance case(s) executed, and none failed; the report above says what the others wait for."
   done
 }
 

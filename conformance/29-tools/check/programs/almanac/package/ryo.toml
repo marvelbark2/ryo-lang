@@ -1,0 +1,4 @@
+[package]
+name = "almanac"
+kind = "lib"
+edition = "1"

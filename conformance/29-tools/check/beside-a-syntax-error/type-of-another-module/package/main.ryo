@@ -1,0 +1,3 @@
+use cellar.{ Cask }
+
+fn heavier(a: Cask, b: cellar.Cask, first: bool) -> Cask { if first { a } else { b } }

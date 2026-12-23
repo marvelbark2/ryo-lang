@@ -1,0 +1,21 @@
+test "a tool is lent to one person at a time" {
+  let saw = sample_tool("saw-1", .good)
+  let first = sample_person("first")
+  let second = sample_person("second")
+  expect_eq(request.post("/tools/{saw.code}/loans", body: { days: 7 }, as: first).status, 303)
+  expect_eq(request.post("/tools/{saw.code}/loans", body: { days: 7 }, as: second).status, 409)
+  expect_eq(saw.loans.count(), 1)
+  expect_eq(jobs.waiting(remind), 1)
+}
+
+test "a broken tool stays" {
+  let drill = sample_tool("drill-4", .broken)
+  let r = request.post("/tools/{drill.code}/loans", body: { days: 7 }, as: sample_person("first"))
+  expect_eq(r.status, 422)
+}
+
+test "days late are never below zero" {
+  let due = make_date(2026, 5, 10)
+  expect_eq(days_late(due, make_date(2026, 5, 13)), 3)
+  expect_eq(days_late(due, make_date(2026, 5, 1)), 0)
+}

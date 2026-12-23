@@ -1,0 +1,1 @@
+fn into(cask: cellar.Cask, litres: int) -> int { litres + spilled }

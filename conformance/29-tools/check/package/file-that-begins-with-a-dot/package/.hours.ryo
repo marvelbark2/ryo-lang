@@ -1,0 +1,1 @@
+fn open_for(days: int) -> int { days * hours_a_day }

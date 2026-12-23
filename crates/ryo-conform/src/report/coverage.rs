@@ -8,7 +8,7 @@ use serde::Serialize;
 use super::registry::RuleRegistry;
 use crate::case::load::Suite;
 use crate::case::mode::{Mode, ModeSet};
-use crate::case::model::{Case, CaseBody};
+use crate::case::model::{Case, CaseBody, Kind};
 use crate::case::run::{CaseResult, Outcome};
 
 /// The value of [`Report::format`].
@@ -59,6 +59,8 @@ pub struct Report {
     /// The checks of the cases that do not execute (counts are zero unless
     /// executed, apart from [`CheckSummary::cases`]).
     pub static_cases: CheckSummary,
+    /// The parts of the suite (empty unless executed).
+    pub parts: Vec<PartEntry>,
     /// The cases that could not be loaded, or that name a rule the registry
     /// does not hold.
     pub case_errors: Vec<CaseErrorEntry>,
@@ -96,6 +98,32 @@ pub struct ModeSummary {
     pub unsupported: usize,
     /// [`Outcome::DriverFailed`].
     pub driver_failed: usize,
+    /// [`Outcome::NotYet`].
+    pub not_yet: usize,
+}
+
+/// The cases of one part of the suite: those below one directory, by the
+/// first two names of a case's id (the first alone, if the case is right in
+/// it). Every case is counted once, in the first of these that is true in any
+/// mode of the run: failed, unsupported, not yet, passed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct PartEntry {
+    /// The part.
+    pub part: String,
+    /// Its cases that were run.
+    pub cases: usize,
+    /// Those that passed.
+    pub passed: usize,
+    /// Those that wait for a stage ([`Outcome::NotYet`]).
+    pub not_yet: usize,
+    /// Of those that wait, the reject cases whose refusal is there already.
+    pub already_refused: usize,
+    /// Those that this driver, in this environment, cannot answer, and those
+    /// to which no mode of the run applied.
+    pub unsupported: usize,
+    /// Those that failed, diverged, or broke the driver.
+    pub failed: usize,
 }
 
 /// The checks of the cases that do not execute: reject cases and accept
@@ -117,6 +145,10 @@ pub struct CheckSummary {
     pub unsupported: usize,
     /// [`Outcome::DriverFailed`].
     pub driver_failed: usize,
+    /// [`Outcome::NotYet`].
+    pub not_yet: usize,
+    /// Of those, the reject cases whose refusal is there already.
+    pub already_refused: usize,
 }
 
 /// A case error, in the report.
@@ -281,6 +313,53 @@ fn rules_named(case: &Case) -> Vec<&str> {
     all
 }
 
+/// What a case comes to, over its check and all modes of the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    Failed,
+    Unsupported,
+    NotYet,
+    Passed,
+}
+
+fn standing(result: &CaseResult) -> Standing {
+    let modes = result.modes.iter().map(|one| &one.outcome);
+    let all: Vec<&Outcome> = modes.chain([&result.check]).collect();
+    if result.divergence.is_some() || all.iter().any(|one| one.is_failure()) {
+        Standing::Failed
+    } else if result.modes.is_empty() {
+        Standing::Unsupported
+    } else if all.iter().all(|one| one.is_pass()) {
+        Standing::Passed
+    } else if all.iter().all(|one| matches!(one, Outcome::NotYet { .. })) {
+        Standing::NotYet
+    } else {
+        Standing::Unsupported
+    }
+}
+
+/// Whether a reject case waits although its program gets the refusal that it
+/// wants.
+fn already_refused(result: &CaseResult) -> bool {
+    let answered = matches!(&result.check, Outcome::NotYet { answer, .. } if answer.is_pass());
+    result.kind == Kind::Reject && answered
+}
+
+/// Why a case has no verdict: the detail of its outcome, for one that waits
+/// the task alone.
+fn reason(outcome: &OutcomeEntry) -> &str {
+    let detail = outcome.detail.as_str();
+    detail.split_once(';').map_or(detail, |(task, _)| task)
+}
+
+/// The part that a case is counted in ([`PartEntry`]).
+fn part_of(case: &str) -> &str {
+    let mut ends = case.match_indices('/').map(|(at, _)| at);
+    let first = ends.next();
+    let end = ends.next().or(first);
+    end.map_or(case, |end| &case[..end])
+}
+
 impl Report {
     /// Builds the report of `suite` against `registry`, with the outcomes of
     /// `results` (one per case of `suite`, as [`crate::case::run_suite`]
@@ -345,6 +424,10 @@ impl Report {
                         Outcome::Failed(_) => static_cases.failed += 1,
                         Outcome::NeedUnavailable(_) => static_cases.need_unavailable += 1,
                         Outcome::Unsupported { .. } => static_cases.unsupported += 1,
+                        Outcome::NotYet { .. } => {
+                            static_cases.not_yet += 1;
+                            static_cases.already_refused += usize::from(already_refused(r));
+                        }
                         // A check is never mode-unavailable; counted with the
                         // driver's failures should a driver produce it.
                         Outcome::ModeUnavailable | Outcome::DriverFailed { .. } => {
@@ -413,6 +496,7 @@ impl Report {
                                 Outcome::NeedUnavailable(_) => s.need_unavailable += 1,
                                 Outcome::Unsupported { .. } => s.unsupported += 1,
                                 Outcome::DriverFailed { .. } => s.driver_failed += 1,
+                                Outcome::NotYet { .. } => s.not_yet += 1,
                             }
                         }
                     }
@@ -422,6 +506,24 @@ impl Report {
         } else {
             Vec::new()
         };
+
+        let mut parts: BTreeMap<&str, PartEntry> = BTreeMap::new();
+        for (id, result) in by_id.iter().filter(|(id, _)| kept.contains(*id)) {
+            let part = parts.entry(part_of(id)).or_default();
+            part.cases += 1;
+            match standing(result) {
+                Standing::Failed => part.failed += 1,
+                Standing::Unsupported => part.unsupported += 1,
+                Standing::NotYet => part.not_yet += 1,
+                Standing::Passed => part.passed += 1,
+            }
+            part.already_refused += usize::from(already_refused(result));
+        }
+        let named = |(part, entry): (&str, PartEntry)| PartEntry {
+            part: part.to_owned(),
+            ..entry
+        };
+        let parts = parts.into_iter().map(named).collect();
 
         let rules: Vec<RuleEntry> = registry
             .rules()
@@ -512,6 +614,7 @@ impl Report {
             modes: modes.iter().map(|m| m.name().to_owned()).collect(),
             summary,
             static_cases,
+            parts,
             case_errors,
             cases,
             sections,
@@ -576,6 +679,63 @@ impl Report {
         any
     }
 
+    /// Whether nothing speaks against the implementation in any mode of the
+    /// run: [`Report::holds_in`] each of them, and there is one.
+    ///
+    /// This is weaker than [`Report::passed`]. It is the verdict on a language
+    /// that is being built: what waits for a stage, and what the driver cannot
+    /// do yet, is counted and shown, and only what is there has to be right.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        let mut modes = Mode::ALL.iter().filter(|one| self.asked(**one)).peekable();
+        modes.peek().is_some() && modes.all(|&one| self.holds_in(one))
+    }
+
+    /// Whether nothing speaks against the implementation in `mode`: the run
+    /// asked for the mode, the suite is [valid](Report::valid), no check and
+    /// no run in the mode failed or broke the driver, no case diverged, and at
+    /// least one case was executed there.
+    ///
+    /// A case is executed in a mode if the implementation gave an answer that
+    /// a case could judge, whether it was judged or waits for a stage. The
+    /// answer of a check is one in every mode (§29.1(1)). A mode in which
+    /// everything is unavailable or unsupported does not hold, for it has
+    /// shown nothing.
+    #[must_use]
+    pub fn holds_in(&self, mode: Mode) -> bool {
+        let outcome_in = |one: &CaseEntry| {
+            let mut modes = one.modes.iter();
+            let found = modes.find(|one| one.mode == mode.name());
+            found.map(|one| one.outcome.outcome.clone())
+        };
+        let failed = |outcome: &str| ["failed", "driver-failed"].contains(&outcome);
+        self.executed
+            && self.valid()
+            && self.asked(mode)
+            && self.cases.iter().all(|one| {
+                let check = one.check.as_ref();
+                check.is_some_and(|check| !failed(&check.outcome))
+                    && !outcome_in(one).is_some_and(|outcome| failed(&outcome))
+                    && one.divergence.is_none()
+            })
+            && self.executed_in(mode) > 0
+    }
+
+    /// How many cases were executed in a mode, as [`Report::holds_in`] counts
+    /// them.
+    #[must_use]
+    pub fn executed_in(&self, mode: Mode) -> usize {
+        let mut summary = self.summary.iter();
+        let found = summary.find(|one| one.mode == mode.name());
+        found.map_or(0, |one| {
+            one.passed + one.diverged + one.failed + one.not_yet
+        })
+    }
+
+    fn asked(&self, mode: Mode) -> bool {
+        self.modes.iter().any(|one| one == mode.name())
+    }
+
     /// The report as JSON, with a final newline.
     #[must_use]
     pub fn to_json(&self) -> String {
@@ -610,7 +770,7 @@ impl Report {
             for s in &self.summary {
                 let _ = writeln!(
                     out,
-                    "  {:<9} {} run: {} passed, {} diverged, {} failed, {} mode unavailable, {} need unavailable, {} unsupported, {} driver failed",
+                    "  {:<9} {} run: {} passed, {} diverged, {} failed, {} mode unavailable, {} need unavailable, {} unsupported, {} driver failed, {} not yet",
                     s.mode,
                     s.applicable,
                     s.passed,
@@ -619,15 +779,37 @@ impl Report {
                     s.mode_unavailable,
                     s.need_unavailable,
                     s.unsupported,
-                    s.driver_failed
+                    s.driver_failed,
+                    s.not_yet
                 );
             }
             let c = &self.static_cases;
             let _ = writeln!(
                 out,
-                "  static cases (decided by the check, in every mode): {} passed of {}, {} failed, {} need unavailable, {} unsupported, {} driver failed",
-                c.passed, c.cases, c.failed, c.need_unavailable, c.unsupported, c.driver_failed
+                "  static cases (decided by the check, in every mode): {} passed of {}, {} failed, {} need unavailable, {} unsupported, {} driver failed, {} not yet ({} already refused)",
+                c.passed,
+                c.cases,
+                c.failed,
+                c.need_unavailable,
+                c.unsupported,
+                c.driver_failed,
+                c.not_yet,
+                c.already_refused
             );
+            let _ = writeln!(out, "parts:");
+            for p in &self.parts {
+                let _ = writeln!(
+                    out,
+                    "  {:<28} {:>4} cases: {:>4} passed, {:>4} not yet ({} already refused), {:>4} unsupported, {:>4} failed",
+                    p.part,
+                    p.cases,
+                    p.passed,
+                    p.not_yet,
+                    p.already_refused,
+                    p.unsupported,
+                    p.failed
+                );
+            }
         } else {
             let _ = writeln!(
                 out,
@@ -641,6 +823,7 @@ impl Report {
             }
         }
         let mut problems = Vec::new();
+        let mut waiting: BTreeSet<(&str, &str, &str)> = BTreeSet::new();
         for c in &self.cases {
             if let Some(check) = &c.check
                 && check.outcome != "passed"
@@ -662,12 +845,25 @@ impl Report {
                     )
                 });
             }
-            for m in &c.modes {
-                if m.outcome.outcome != "passed" {
-                    problems.push(format!(
-                        "  {} [{}]: {}: {}",
-                        c.id, m.mode, m.outcome.outcome, m.outcome.detail
-                    ));
+            // Modes that say the same share a line.
+            for same in c.modes.chunk_by(|a, b| a.outcome == b.outcome) {
+                let outcome = &same[0].outcome;
+                match outcome.outcome.as_str() {
+                    "passed" => {}
+                    // There can be thousands of these, so they are counted.
+                    "unsupported" | "need-unavailable" | "not-yet" => {
+                        waiting.insert((&outcome.outcome, reason(outcome), &c.id));
+                    }
+                    _ => {
+                        let modes: Vec<&str> = same.iter().map(|m| m.mode.as_str()).collect();
+                        problems.push(format!(
+                            "  {} [{}]: {}: {}",
+                            c.id,
+                            modes.join(", "),
+                            outcome.outcome,
+                            outcome.detail
+                        ));
+                    }
                 }
             }
             if let Some(d) = &c.divergence {
@@ -681,6 +877,18 @@ impl Report {
             let _ = writeln!(out, "\nnot passed:");
             for p in problems {
                 let _ = writeln!(out, "{p}");
+            }
+        }
+        if !waiting.is_empty() {
+            let _ = writeln!(out, "\nneither passed nor failed:");
+            let waiting: Vec<_> = waiting.into_iter().collect();
+            for same in waiting.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+                let (outcome, reason, first) = same[0];
+                let _ = writeln!(
+                    out,
+                    "  {outcome}: {reason}: {} cases, the first {first}",
+                    same.len()
+                );
             }
         }
         let _ = writeln!(

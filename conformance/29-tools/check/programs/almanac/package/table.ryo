@@ -1,0 +1,32 @@
+fn label(turn: Turn) -> str {
+  match turn {
+    .high => "High water"
+    .low => "Low water"
+  }
+}
+
+fn in_metres(height: Height) -> str { "{(height / 100).fixed(2)} m" }
+
+pub fn TideTable(readings: [Reading], children: html) -> html {
+  <table class="tides">
+    <caption>{children}</caption>
+    <tbody>
+      {for r in readings {
+        <tr>
+          <td>{r.at.format("HH:mm")}</td>
+          <td>{label(r.turn)}</td>
+          <td>{in_metres(r.height)}</td>
+        </tr>
+      }}
+    </tbody>
+  </table>
+}
+
+pub fn Outlook(day: date) -> html {
+  <p>
+    {match moon.phase(day) {
+      .new | .full => "The tides are strong"
+      .first_quarter | .last_quarter => "The tides are weak"
+    }} on {day}.
+  </p>
+}

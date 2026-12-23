@@ -1,0 +1,9 @@
+# The mistake is at main.ryo:1:39: the name threshold.
+# The let in limits.ryo has the name of a function of the library.
+kind = "reject"
+title = "a warning and an error in one check"
+rules = ["R-29.1-3", "R-4.4-1", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]
+warnings = ["R-4.4-1"]

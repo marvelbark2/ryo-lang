@@ -249,11 +249,16 @@ fn a_byte_order_mark_does_not_shift_spans() {
 }
 
 #[test]
-fn every_code_names_a_rule_of_section_25_or_2() {
+fn every_code_names_a_rule_of_section_25_or_4_1() {
     for code in ryo_base::Code::all().filter(|c| c.id().starts_with("CFG")) {
         assert_eq!(code.registry_file(), "cfg.toml");
+        // That there is a `ryo.toml` at all is what makes a package (§4.1(1)).
+        let section = match code.id() {
+            "CFG0009" => "R-4.1-",
+            _ => "R-25.",
+        };
         assert!(
-            code.rule().starts_with("R-25."),
+            code.rule().starts_with(section),
             "{} names {}",
             code.id(),
             code.rule()

@@ -1,0 +1,1 @@
+fn bake(minutes: int) -> int { minutes + cooling }

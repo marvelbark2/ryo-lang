@@ -1,0 +1,10 @@
+[package]
+name = "bakery"
+edition = "1"
+
+[app]
+origin = "https://bakery.example"
+secret = "env:APP_SECRET"
+
+[server]
+port = 8080

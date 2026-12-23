@@ -28,12 +28,14 @@
 //!   [`case::Instance`] for one started program;
 //! * **the runner** ([`case::run`]) with the modes `vm`, `vm-shadow`, `jit`
 //!   and `built` ([`case::Mode`]). For a case that executes, a mode the
-//!   driver does not offer is reported as "mode unavailable", a missing need
-//!   as "need unavailable", an operation the driver lacks as "unsupported":
-//!   none of them is a pass. Nor is the absence of a result: a case that
-//!   names only modes the run did not ask for, or a run of no case, shows
-//!   nothing and does not pass (§29.8(3)). A case that does not execute is
-//!   decided by its check in every mode (below);
+//!   driver does not offer is reported as "mode unavailable", and, once its
+//!   program is accepted, a missing need as "need unavailable" and an
+//!   operation the driver lacks as "unsupported": none of them is a pass. Nor
+//!   is the absence of a result: a case that names only modes the run did not
+//!   ask for, or a run of no case, shows nothing and does not pass
+//!   (§29.8(3)). A case that does not execute is decided by its check in every
+//!   mode (below), with a missing need too, unless it is about what only a
+//!   database can answer ([`case::run`]);
 //! * **response comparison** per §1.3, ignoring implementation-defined
 //!   fields and comparing HTTP messages rather than wire bytes (see
 //!   [`case::run`]);
@@ -43,12 +45,14 @@
 //!
 //! # Consumers
 //!
-//! * The driver lane (T-TL-01) implements [`case::Driver`] over `ryo-driver`
-//!   in an adapter; T-TL-03 provides the driver-side mode selection that the
-//!   adapter uses. Suites run through this crate's own command (today
-//!   `cargo test -p ryo-conform --test suite`), not through `ryo test`: the
+//! * The [adapter](driver) implements [`case::Driver`] over `ryo-driver`: the
+//!   check (T-TL-01), and, once they are filled, what runs a program (T-TL-03
+//!   and others). Suites run through this crate's own command
+//!   (`cargo test -p ryo-conform --test suite`), not through `ryo test`: the
 //!   layering lets `ryo-cli` depend only on `ryo-driver`, never on this
-//!   crate.
+//!   crate. The command and CI judge a run by [`report::Report::holds`], for
+//!   which cases that wait for a task ([`case::NotYet`]) decide
+//!   nothing.
 //! * The corpus (T-CF-02) writes accept, vectors and script cases; its
 //!   programs paired with the output they must give are accept cases with
 //!   tests, and vectors.
@@ -64,8 +68,8 @@
 //!   so a mode's gate (the JIT's, for example) must also require at least
 //!   one case that executes in that mode ([`report::CaseEntry::executes`]).
 //!   The release (T-RL-01) reads the report and its rules without cases.
-//! * The M1 gate's static pass rate, and T-TL-01's first adapter (which can
-//!   only check), read [`report::Report::static_cases`] and the per-section
+//! * The M1 gate's static pass rate, and whoever judges a driver that can
+//!   only check, read [`report::Report::static_cases`] and the per-section
 //!   [`report::SectionEntry::static_cases`].
 //!
 //! # Decisions, and the alternatives rejected
@@ -102,8 +106,8 @@
 //!   or an accept case without tests names no mode, and one front end
 //!   decides it identically in every mode (§29.1). Its outcome in each
 //!   requested mode is its check's, whatever modes the driver offers, so an
-//!   honest driver that can only check (it offers no mode, obligation 5 of
-//!   [`case::driver`]) passes those cases, and the report counts them apart.
+//!   honest driver that can only check (obligation 5 of [`case::driver`])
+//!   passes those cases, and the report counts them apart.
 //!   The level-4 rule "a case that names a mode the implementation does not
 //!   offer is mode unavailable" applies to the cases that execute, the only
 //!   ones that can name a mode.
@@ -257,6 +261,7 @@
 #![warn(missing_docs)]
 
 pub mod case;
+pub mod driver;
 pub mod fuzz;
 pub mod http;
 pub mod measure;

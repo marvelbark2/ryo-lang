@@ -1,0 +1,10 @@
+[package]
+name = "depot"
+edition = "1"
+
+[app]
+origin = "https://depot.example"
+secret = "env:APP_SECRET"
+
+[assets]
+dir = "static"

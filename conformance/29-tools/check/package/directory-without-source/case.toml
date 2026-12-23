@@ -1,0 +1,7 @@
+# The mistake is at main.ryo:1:11: the name yard.
+kind = "reject"
+title = "a directory that holds no source file is no module"
+rules = ["R-4.1-1", "R-4.5-2"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

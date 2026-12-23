@@ -1,0 +1,3 @@
+let sheds = 3
+
+fn doors() -> int { sheds * 2 }

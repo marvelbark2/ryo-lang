@@ -1,0 +1,4 @@
+fn focus(mirror: Mirror, steps: int) -> int {
+  let steps = 4
+  steps * 2
+}

@@ -1,0 +1,11 @@
+# The mistakes, by module, file and place:
+# - R-25.2-T1-12 in ryo.toml: no database.url, which the table in cask.ryo
+#   needs.
+# - R-4.4-2 at main.ryo:1:43: the name bottles_a_litre.
+kind = "reject"
+title = "a setting that the program needs and an unknown name"
+rules = ["R-29.1-3", "R-4.4-2", "R-25.2-T1-12"]
+issues = ["SF-20"]
+
+[expect]
+rejected_by = ["R-4.4-2", "R-25.2-T1-12"]

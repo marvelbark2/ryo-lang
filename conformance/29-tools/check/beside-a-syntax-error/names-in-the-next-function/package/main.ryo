@@ -1,0 +1,6 @@
+fn ferment(days: int) -> int {
+  let 5 = days
+  days
+}
+
+fn bottles(litres: int) -> int { litres * bottles_a_litre }

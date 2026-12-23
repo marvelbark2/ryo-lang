@@ -1,0 +1,11 @@
+[package]
+name = "bakery"
+edition = "1"
+
+[app]
+origin = "https://bakery.example"
+secret = "env:APP_SECRET"
+debug_errors = "yes"
+
+[database]
+pool = "10"

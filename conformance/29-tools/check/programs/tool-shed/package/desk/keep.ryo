@@ -1,0 +1,32 @@
+type NewTool = Tool.{ code, name, shelf, deposit }
+
+type ToolChange = Tool.{ name?, shelf?, condition?, deposit? }
+
+type Quote { code: str, price: decimal(scale: 2) }
+
+client prices with { base: env("PRICES_URL"), timeout: 4s } {
+  fn quote(code: str) -> Quote? = get "/quotes/{code}" with { retries: 1 }
+}
+
+job look_up_price(tool: id<Tool>) with { transaction: false, retries: 2 } {
+  let code = Tool.get(tool).code
+  let quote = prices.quote(code)
+  if quote != null { Tool.where(t => t.code == code).update({ deposit: quote.price }) }
+}
+
+group "/desk" {
+  require person.level == .keeper else Forbidden("this is for keepers")
+
+  post "/shelves" (input: Shelf.{ label }) { created(Shelf.insert(input).{ id, label }) }
+
+  post "/tools" (input: NewTool) { created(Tool.insert(input).{ code, name }) }
+
+  patch "/tools/{tool}" (tool: Tool, change: ToolChange) {
+    tool.update(change).{ code, name, condition, deposit }
+  }
+
+  post "/tools/{tool}/price" (tool: Tool) {
+    look_up_price.enqueue(tool.id)
+    redirect("/tools/{tool.code}")
+  }
+}

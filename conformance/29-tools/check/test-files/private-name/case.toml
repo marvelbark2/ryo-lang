@@ -1,0 +1,8 @@
+# The mistake is at tests.ryo:3:26: the name knots.
+kind = "reject"
+title = "a file of tests cannot name what another file keeps private"
+rules = ["R-4.3-T1-1", "R-4.1-2", "R-4.3-3"]
+issues = ["SFI-221"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

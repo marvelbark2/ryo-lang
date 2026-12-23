@@ -1,0 +1,9 @@
+# The mistake is at depot/gate.ryo:1:39: the name posts_a_gate.
+# The manifest in depot lacks an edition, has a key that means nothing and
+# gives a name that no package may have.
+kind = "reject"
+title = "a manifest further down is not read and keeps nothing out of the package"
+rules = ["R-4.1-1", "R-25.1-T1-1", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

@@ -1,0 +1,5 @@
+test "shades" {
+  let shades_seen = shades
+  let shades_seen = 8
+  expect_eq(shades_seen, 7)
+}

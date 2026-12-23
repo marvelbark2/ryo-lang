@@ -1,0 +1,5 @@
+fn label(litres: int) -> str {
+  let bottles = litres * bottles_a_litre
+  let size: str = litres
+  "{size}, {bottles} bottles"
+}

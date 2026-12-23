@@ -1,0 +1,8 @@
+type Kiln { bricks: int, lining: Lining }
+
+fn capacity(kiln: Kiln) -> int { kiln.bricks * 2 }
+
+fn load(kiln: Kiln, pots: int) -> int {
+  let pots = capacity(kiln)
+  pots
+}

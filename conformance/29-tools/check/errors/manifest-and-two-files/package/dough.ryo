@@ -1,0 +1,4 @@
+fn rise(hours: int) -> int {
+  let 5 = hours
+  hours
+}

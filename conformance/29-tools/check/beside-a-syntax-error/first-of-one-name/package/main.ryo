@@ -1,0 +1,6 @@
+fn casks(litres: int) -> int {
+  let 5 = litres
+  litres
+}
+
+let casks = 4

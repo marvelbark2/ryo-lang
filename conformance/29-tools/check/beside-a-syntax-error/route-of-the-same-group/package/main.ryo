@@ -1,0 +1,8 @@
+group "/cellar" with { public: true } {
+  get "/casks" {
+    let 5 = 2
+    12
+  }
+
+  get "/bottles" { bottles_left + 1 }
+}

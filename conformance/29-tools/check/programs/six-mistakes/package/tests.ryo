@@ -1,0 +1,15 @@
+fn programme(title: str, hour: int, slot: Slot) -> Programme {
+  { title, start: make_date(2026, 3, 2).at(hour: hour), slot }
+}
+
+test "the last one begun is on air" {
+  let day = [programme("Morning", 6, .news), programme("Noon", 12, .music(genre: "brass"))]
+  let at = make_date(2026, 3, 2).at(hour: 9)
+  expect(on_air(day, at)?.title == "Morning")
+  let day = day.len()
+}
+
+test "slots have names" {
+  let slot: Slot = .talk(guest: "a baker", minutes: 20)
+  expect_eq(slot_name(slot), "In talk with a baker")
+}

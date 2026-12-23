@@ -1,0 +1,16 @@
+pub enum Voice { soprano, alto, tenor, bass }
+
+pub type Singer { name: str(1..80), voice: Voice, since: int }
+
+pub type Piece { title: str, minutes: int(1..120), parts: [Voice] }
+
+pub fn count_by_voice(singers: [Singer]) -> map<Voice, int> {
+  singers.group_by(s => s.voice).map_values(those => those.len())
+}
+
+pub fn can_sing(piece: Piece, singers: [Singer]) -> bool {
+  let present = count_by_voice(singers)
+  piece.parts.every(v => present.get(v, 0) >= 2)
+}
+
+pub let choir_name = "The Lower Town Choir"

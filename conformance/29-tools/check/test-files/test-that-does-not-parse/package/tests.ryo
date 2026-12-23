@@ -1,0 +1,6 @@
+test "a short day" {
+  let 5 = 5
+  expect_eq(hours(1), std.short_day)
+}
+
+test "a long day" { expect_eq(hours(9), long_day) }

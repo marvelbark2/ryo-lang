@@ -1,0 +1,20 @@
+pub enum Phase { new, first_quarter, full, last_quarter }
+
+let cycle = 29.530588
+
+let known_new = make_date(2000, 1, 6)
+
+/// The days since the last new moon.
+pub fn age(day: date) -> decimal {
+  let rest = decimal(known_new.days_until(day)) % cycle
+  if rest < 0 { rest + cycle } else { rest }
+}
+
+pub fn phase(day: date) -> Phase {
+  match int((age(day) / cycle * 4).floor()) {
+    0 => .new
+    1 => .first_quarter
+    2 => .full
+    _ => .last_quarter
+  }
+}

@@ -1,0 +1,15 @@
+fn crates(litres: int) -> int {
+  let bottles = litres * bottles_a_litre
+  let full = bottles.div(12)
+  if full > 40 { return 40 }
+  let rest: int = bottles - full * 12
+  [full, rest].max() ?? 0
+}
+
+fn weight(crate: Crate) -> int {
+  let wood = crate.wood
+  for bottle in crate.bottles { log.info("{bottle.year}") }
+  wood + crate.bottles.len()
+}
+
+test "nothing to carry" { expect_eq(crates(0) + 1, 1) }

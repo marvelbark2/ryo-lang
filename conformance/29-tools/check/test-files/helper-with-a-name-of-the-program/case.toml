@@ -1,0 +1,7 @@
+# The mistake is at tests.ryo:1:4: the name knots.
+kind = "reject"
+title = "a helper in a file of tests shares the names of its module"
+rules = ["R-4.1-2", "R-4.2-2", "R-4.6-4"]
+
+[expect]
+rejected_by = ["R-4.6-4"]

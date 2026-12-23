@@ -1,0 +1,46 @@
+type Borrow { days: int(1..28) = 14 }
+
+type LoanStarted { loan: id<Loan>, tool: id<Tool> }
+
+fn days_late(due: date, day: date) -> int { max(0, due.days_until(day)) }
+
+fn LoanRow(name: str, due: date, late: int) -> html {
+  <tr>
+    <td>{name}</td>
+    <td>{due.format("DD MMM")}</td>
+    <td>{if late > 0 { "{late} days late" } else { "in time" }}</td>
+  </tr>
+}
+
+get "/loans" {
+  let day = today()
+  let open = Loan.where(l => l.borrower == person && l.returned_at == null)
+                 .order_by(l => l.due)
+                 .{ due, tool.{ name } }
+                 .all()
+  <Frame title="My loans">
+    {if open.is_empty() { <p>You have nothing on loan.</p> }}
+    <table>
+      {for line in open {
+        <LoanRow name={line.tool.name} due={line.due} late={days_late(line.due, day)} />
+      }}
+    </table>
+  </Frame>
+}
+
+post "/tools/{tool}/loans" (tool: Tool, input: Borrow) {
+  require tool.condition != .broken else "this tool is being mended"
+  let away = tool.loans.where(l => l.returned_at == null).exists()
+  require !away else Conflict(message: "somebody else has this tool")
+
+  let loan = Loan.insert({ tool, borrower: person, due: today().add_days(input.days) })
+  remind.enqueue_at(loan.due.at(hour: 8), loan.id)
+  emit(LoanStarted(loan: loan.id, tool: tool.id))
+  redirect("/loans")
+}
+
+post "/loans/{loan}/return" (loan: Loan in Loan.where(borrower: person)) {
+  require loan.returned_at == null else "this tool is back already"
+  loan.update({ returned_at: now() })
+  redirect("/loans")
+}

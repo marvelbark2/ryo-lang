@@ -1,0 +1,6 @@
+fn label(days: int) -> str {
+  let rest = 1h30m
+  let ripe = 20 < days < 90
+  let mark = "aged \q long"
+  mark
+}

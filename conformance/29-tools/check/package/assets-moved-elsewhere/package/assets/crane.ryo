@@ -1,0 +1,1 @@
+fn lifted(loads: int) -> int { loads * tonnes }

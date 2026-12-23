@@ -1,0 +1,11 @@
+# The mistakes, by module, file and place:
+# - R-4.2-3 at main.ryo:3:5: the name looms.
+# - R-4.5-1 at tests.ryo:1:30: the name tints.
+# - R-4.4-2 at dyes/colour.ryo:3:39: the name bath_size.
+# - R-4.4-4 at dyes/tests.ryo:3:7: the name shades_seen.
+kind = "reject"
+title = "mistakes in the program do not hide those in its tests"
+rules = ["R-29.1-3", "R-11.1-1", "R-29.2-T1-1", "R-4.2-3", "R-4.4-2", "R-4.4-4", "R-4.5-1"]
+
+[expect]
+rejected_by = ["R-4.2-3", "R-4.4-2", "R-4.4-4", "R-4.5-1"]

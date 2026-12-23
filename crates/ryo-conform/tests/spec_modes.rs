@@ -240,9 +240,9 @@ fn a_need_that_is_not_provided_is_unavailable_never_passed() {
             able(ModeSet::ALL),
         ),
         (
-            "reject (its check needs the database)",
-            needing(REJECT),
-            Stub::rejecting(&[(codes::SRC0001, "e")]),
+            "reject (by a rule that asks the database)",
+            needing(REJECT).replace("[\"R-2.1-1\"]", "[\"R-20.4-1\"]"),
+            Stub::default(),
         ),
     ] {
         let r = run_toml(&case, &[], &stub);

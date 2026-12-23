@@ -58,6 +58,12 @@ severity = "error"
 title = "a section of ryo.toml is not a table"
 
 [[code]]
+id = "CFG0009"
+rule = "R-4.1-1"
+severity = "error"
+title = "there is no ryo.toml"
+
+[[code]]
 id = "CFG0101"
 rule = "R-25.2-T1-1"
 severity = "error"

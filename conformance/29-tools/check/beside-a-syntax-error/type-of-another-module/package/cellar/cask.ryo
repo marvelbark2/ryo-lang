@@ -1,0 +1,1 @@
+pub type Cask { litres: int, oak bool }

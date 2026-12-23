@@ -1,0 +1,4 @@
+fn ferment(cask: Barrel, days: int) -> int {
+  let 5 = days
+  days
+}

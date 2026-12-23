@@ -2,7 +2,8 @@
 //!
 //! `ryo-driver` cannot be named here as an implementation of the runner's
 //! needs without this crate defining them, so the trait lives here and an
-//! adapter over `ryo-driver` implements it (in this crate, by a later task).
+//! adapter over `ryo-driver` implements it, also in this crate
+//! ([`crate::driver`]).
 //! Its types are neutral: plain data and [`ryo_base::Diagnostic`].
 //!
 //! The types the runner builds and a driver only reads ([`HttpRequest`],
@@ -83,7 +84,8 @@ pub trait Driver: Sync {
     }
 
     /// Whether this environment provides `need`. A case with a need that is
-    /// not provided is reported as "need unavailable".
+    /// not provided is still checked, without it, and reported as "need
+    /// unavailable" if the check does not decide it.
     fn provides(&self, need: Need) -> bool {
         let _ = need;
         false

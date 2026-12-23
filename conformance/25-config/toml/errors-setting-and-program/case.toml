@@ -1,9 +1,9 @@
 # §29.1(3): an error in one setting does not stop the rest of the check. mail.from is a string
 # (§25.2 row 19), and the application declares a table without database.url (§25.2 row 12): both
-# are reported in one run. This case needs the checker: package/app.ryo is the program. Until the
-# driver runs it (T-TL-01), crates/ryo-driver/tests/config.rs passes what the source declares,
-# from expect/config.toml [program], to the configuration's checks. SF-20: its interim behaviour
-# keeps database.url required; option (b) would start a server for ryo dev and ryo test.
+# are reported in one run. This case needs the checker: package/app.ryo is the program. The
+# configuration reader does not see it, so crates/ryo-driver/tests/config.rs passes what the source
+# declares, from expect/config.toml [program], to the configuration's checks. SF-20: its interim
+# behaviour keeps database.url required; option (b) would start a server for ryo dev and ryo test.
 kind = "reject"
 title = "a bad setting does not hide a missing database.url"
 rules = ["R-29.1-3", "R-25.2-T1-12", "R-25.2-T1-19"]

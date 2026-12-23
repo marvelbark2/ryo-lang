@@ -1,0 +1,3 @@
+fn bottles(litres: int) -> int { litres * bottles_a_litre }
+
+fn labels(litres: int) -> int { litres * std.labels_a_litre }

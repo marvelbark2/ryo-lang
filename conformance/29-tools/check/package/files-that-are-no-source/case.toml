@@ -1,0 +1,6 @@
+# Every file but main.ryo holds text that a reader of source files would
+# refuse. The directory sheets.ryo holds no source file, so its name does not
+# matter.
+kind = "accept"
+title = "files whose names do not end like those of source files"
+rules = ["R-2.1-1", "R-4.1-1"]

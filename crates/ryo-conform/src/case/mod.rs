@@ -12,6 +12,7 @@ pub mod driver;
 pub mod load;
 pub mod mode;
 pub mod model;
+pub mod not_yet;
 pub mod program;
 pub mod run;
 pub mod template;
@@ -26,6 +27,7 @@ pub use driver::{
 pub use load::{CASE_FORMAT, CaseError, Suite, load_case};
 pub use mode::{Mode, ModeSet, Need};
 pub use model::{Case, Kind};
+pub use not_yet::{NotYet, NotYetError};
 pub use program::{DEFAULT_MANIFEST, DEFAULT_MANIFEST_DATABASE, Program};
 pub use run::{
     CaseResult, Divergence, Mismatch, ModeResult, Outcome, RunOptions, Transcript,

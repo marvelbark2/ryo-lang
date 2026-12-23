@@ -1,0 +1,34 @@
+let sessions = auth.sessions(Person, ttl: 30d)
+
+pub context visitor: Person? { sessions.current() }
+
+pub context person: Person { visitor ?? throw Unauthorized(login: "/door") }
+
+type Key { address: str(..200), phrase: secret }
+
+fn Door(form: Form<Key>) -> html {
+  <Frame title="The door of the shed">
+    <p>Whoever borrows a tool leaves a name.</p>
+    <form method="post" action="/door">
+      <Field form={form} name="address" label="Where we write to you" type="email" />
+      <Field form={form} name="phrase" label="Your phrase" type="password" />
+      <button>Come in</button>
+    </form>
+  </Frame>
+}
+
+get "/door" with { public: true } { Door(Form.empty(Key)) }
+
+post "/door" (key: Key) with { public: true, invalid: Door } {
+  let known = Person.where(address: key.address).first()
+  require known != null else invalid("nobody here has this address", "address")
+  require known.phrase.verify(key.phrase) else invalid("the phrase is another one", "phrase")
+  sessions.login(known)
+  redirect("/loans")
+}
+
+post "/leave" with { public: true } {
+  log.info("somebody left")
+  sessions.logout()
+  redirect("/")
+}

@@ -1,0 +1,10 @@
+pub type Report { wind: int(0..400), rain: decimal, warning: str? }
+
+fn stormy(report: Report) -> bool { report.wind >= 75 || report.rain > 30mm }
+
+pub fn spoken(report: Report) -> str {
+  let wind = if report.wind < 10 { "calm" } else { "wind of {report.wind} kilometres an hour" }
+  "{wind}. {report.warning ?? "No warnings."}"
+}
+
+let spoken = "none"

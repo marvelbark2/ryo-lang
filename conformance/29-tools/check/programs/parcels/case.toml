@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a file of rules and sums with the tests that belong to it"
+rules = ["R-29.1-3", "R-29.2-T1-1"]

@@ -51,7 +51,8 @@
 #
 # Scenarios (default: all):
 #   clean-fmt clean-clippy clean-modes clean-secrets planted-fmt
-#   planted-clippy planted-case planted-secret planted-secret-git
+#   planted-clippy planted-case planted-failing-case planted-no-case
+#   planted-case-groups planted-secret planted-secret-git
 #   planted-secret-legacy planted-secret-allowlisted-file pg-elsewhere
 
 # The expected messages quote code in backticks, literally (no expansion meant).
@@ -78,7 +79,8 @@ git -C "$REPO" rev-parse --verify HEAD >/dev/null 2>&1 ||
   die "$REPO is not a git checkout with a HEAD commit"
 
 ALL="clean-fmt clean-clippy clean-modes clean-secrets planted-fmt
-planted-clippy planted-case planted-secret planted-secret-git
+planted-clippy planted-case planted-failing-case planted-no-case
+planted-case-groups planted-secret planted-secret-git
 planted-secret-legacy planted-secret-allowlisted-file pg-elsewhere"
 SCENARIOS=${*:-$ALL}
 for s in $SCENARIOS; do
@@ -368,13 +370,12 @@ run_scenario() {
       record_clippy_units "$D"
       ;;
     clean-modes)
-      # Whatever the number of cases at HEAD, each mode reports them validated
-      # and none executed (decision D-29) until the driver adapter exists.
+      # Whatever the number of cases at HEAD, some are executed in each mode.
       clean && check "$s" "$D" modes pass '^cases: [0-9]+ loaded, 0 with errors;' \
-        '^mode vm: [0-9]+ conformance case\(s\) loaded and validated, 0 executed' \
-        '^mode vm-shadow: [0-9]+ conformance case\(s\) loaded and validated, 0 executed' \
-        '^mode jit: [0-9]+ conformance case\(s\) loaded and validated, 0 executed' \
-        '^mode built: [0-9]+ conformance case\(s\) loaded and validated, 0 executed'
+        '^mode vm: [1-9][0-9]* of [0-9]+ conformance case\(s\) executed, and none failed' \
+        '^mode vm-shadow: [1-9][0-9]* of [0-9]+ conformance case\(s\) executed, and none failed' \
+        '^mode jit: [1-9][0-9]* of [0-9]+ conformance case\(s\) executed, and none failed' \
+        '^mode built: [1-9][0-9]* of [0-9]+ conformance case\(s\) executed, and none failed'
       ;;
     clean-secrets) clean && check "$s" "$D" secrets pass 'gitleaks found nothing' ;;
     planted-fmt)
@@ -404,6 +405,47 @@ run_scenario() {
       check "$s" "$d" "modes vm" fail \
         '02-lexical/accept/gate-selftest: rules: `R-0-0` is not a rule of spec/rules.json' \
         'the conformance suite did not validate'
+      ;;
+    planted-failing-case)
+      # A case that validates and then fails must fail its mode: this one wants
+      # an ordinary function to be refused. It is in a part of its own, which
+      # conformance/not-yet.toml does not list.
+      provable "$s" modes clean-modes || return 0
+      copy "$s" && d=$D
+      mkdir -p "$d/conformance/02-lexical/gate-selftest/reject/package"
+      printf 'kind = "reject"\ntitle = "planted by gate-selftest"\nrules = ["R-2.1-1"]\n\n[expect]\nrejected_by = ["R-2.1-1"]\n' \
+        >"$d/conformance/02-lexical/gate-selftest/reject/case.toml"
+      printf 'fn main() {}\n' >"$d/conformance/02-lexical/gate-selftest/reject/package/main.ryo"
+      check "$s" "$d" "modes jit" fail \
+        '02-lexical/gate-selftest/reject.*: failed: ' \
+        '^mode jit: [1-9][0-9]* cases executed: FAILS$' \
+        'the conformance suite failed'
+      ;;
+    planted-no-case)
+      # A suite in which nothing is executed must fail its mode, here one
+      # without any case.
+      provable "$s" modes clean-modes || return 0
+      copy "$s" && d=$D
+      rm -rf "$d/conformance"
+      mkdir "$d/conformance"
+      check "$s" "$d" "modes built" fail \
+        '^mode built: 0 cases executed: FAILS: no case was executed in it$'
+      ;;
+    planted-case-groups)
+      # The job counts the cases that the loader finds: one in a group that is
+      # called package/, and one whose program holds a case.toml of its own,
+      # which is a file like any other.
+      provable "$s" modes clean-modes || return 0
+      copy "$s" && d=$D
+      rm -rf "$d/conformance"
+      mkdir -p "$d/conformance/02-lexical/package/gate-selftest/package/package"
+      printf 'kind = "accept"\ntitle = "planted by gate-selftest"\nrules = ["R-2.1-1"]\n' \
+        >"$d/conformance/02-lexical/package/gate-selftest/case.toml"
+      printf 'fn main() {}\n' >"$d/conformance/02-lexical/package/gate-selftest/package/main.ryo"
+      printf 'not a case\n' >"$d/conformance/02-lexical/package/gate-selftest/package/case.toml"
+      printf 'not a case\n' >"$d/conformance/02-lexical/package/gate-selftest/package/package/case.toml"
+      check "$s" "$d" "modes vm" pass \
+        '^mode vm: 1 of 1 conformance case\(s\) executed, and none failed'
       ;;
     planted-secret)
       provable "$s" secrets clean-secrets || return 0

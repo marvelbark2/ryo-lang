@@ -1,0 +1,9 @@
+pub let looms = 3
+
+pub fn wool(rows: int) -> int { (rows * 2).div(5) }
+
+private fn ends(width: int) -> int { width * 4 }
+
+fn warp(width: int, rows: int) -> int { ends(width) * rows }
+
+fn widest() -> int { sample_rows.max() ?? 0 }

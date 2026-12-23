@@ -1,0 +1,4 @@
+fn shelves(casks: int) -> int {
+  let casks = 3
+  casks
+}

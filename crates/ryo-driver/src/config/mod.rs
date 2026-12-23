@@ -75,7 +75,8 @@
 //!
 //! **Diagnostics** carry codes of the area `CFG` (`crates/ryo-base/codes/cfg.toml`),
 //! each naming the rule that rejects: `CFG0001` not TOML, `CFG0002` an
-//! unknown key, `CFG0008` a section that is not a table, `CFG0003` a bad
+//! unknown key, `CFG0008` a section that is not a table, `CFG0009` no file at
+//! all (reported by [`check`](crate::check::check)), `CFG0003` a bad
 //! duration, `CFG0004`–`CFG0007` `env:` values, `CFG01nn` a bad value of
 //! row *nn* of §25.2, `CFG02nn` a missing one, `CFG0301` `[app]` in a
 //! library. A message never quotes a value read from the environment, and
@@ -233,6 +234,7 @@ pub use model::{
 };
 pub use need::{DatabaseUse, Need, POSTGRES_CONTAINER_COMMAND, POSTGRES_CONTAINER_URL};
 
+use crate::check::View;
 use ryo_base::{Diagnostic, FileId, SourceDb};
 
 /// Reads and checks `ryo.toml`, which `file` of `db` holds, as `ryo check`
@@ -266,3 +268,12 @@ pub fn read(db: &SourceDb, file: FileId) -> Result<Config, Vec<Diagnostic>> {
     let reading = reader::read(db, file);
     reading.config.ok_or(reading.diagnostics)
 }
+
+/// The pass over the places in which `env` stands (§25.3(2)). Nothing is
+/// looked at yet.
+pub fn check_env(_view: &View<'_>, _found: &mut Vec<Diagnostic>) {}
+
+/// The pass that collects what a program needs of `ryo.toml` and asks
+/// [`Outline::check_database`], [`Outline::check_mail`] and
+/// [`Outline::check_job_queue`]. Nothing is looked at yet.
+pub fn check_needs(_view: &View<'_>, _found: &mut Vec<Diagnostic>) {}

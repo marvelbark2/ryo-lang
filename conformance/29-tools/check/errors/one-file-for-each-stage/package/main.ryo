@@ -1,0 +1,1 @@
+fn bottles(litres: int) -> int { litres * bottles_a_litre }

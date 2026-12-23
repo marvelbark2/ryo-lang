@@ -1,0 +1,2 @@
+fn heat(bricks: int) -> int {
+  bricks * 2

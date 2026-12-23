@@ -17,6 +17,6 @@ mod registry;
 
 pub use coverage::{
     CaseEntry, CaseErrorEntry, CheckSummary, DivergenceEntry, ModeOutcomeEntry, ModeSummary,
-    OutcomeEntry, PassCount, REPORT_FORMAT, Report, RuleEntry, SectionEntry,
+    OutcomeEntry, PartEntry, PassCount, REPORT_FORMAT, Report, RuleEntry, SectionEntry,
 };
 pub use registry::{RegistryError, Rule, RuleKind, RuleRegistry};

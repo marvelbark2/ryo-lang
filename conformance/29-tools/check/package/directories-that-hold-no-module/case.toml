@@ -1,0 +1,6 @@
+# The files in these directories do not parse, or are no text, and no module
+# may be called Build-1, Icon-Set, std or 2026-02.
+kind = "accept"
+title = "nothing below assets, migrations and names with a dot in front is read"
+rules = ["R-4.1-1", "R-4.1-3", "R-25.1-P1", "R-25.1-T1-3", "R-25.1-T1-4"]
+issues = ["SFI-31"]

@@ -1,0 +1,6 @@
+let barrels = 8
+
+fn bottles(litres: int) -> int {
+  for litres in 1..3 { log.info("litre {litres}") }
+  litres * 2
+}

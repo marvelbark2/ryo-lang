@@ -1,0 +1,44 @@
+/// The height of the water above the lowest tide, in centimetres.
+pub type Height = int(0..2000)
+
+pub enum Turn { high, low }
+
+pub type Reading { at: time, height: Height, turn: Turn }
+
+pub error NoReading(day: date) -> 404
+
+/// The readings of one day. A day without any is an error.
+pub fn readings_on(readings: [Reading], day: date) -> [Reading] {
+  let found = readings.filter(r => r.at.date() == day)
+  require !found.is_empty() else NoReading(day)
+  found
+}
+
+pub fn by_day(readings: [Reading]) -> map<date, [Reading]> {
+  readings.group_by(r => r.at.date())
+}
+
+pub fn highest(readings: [Reading]) -> Reading? { readings.max_by(r => r.height) }
+
+pub fn next_turn(readings: [Reading], after: time, turn: Turn) -> Reading? {
+  readings.sorted_by(r => r.at).find(r => r.turn == turn && r.at > after)
+}
+
+/// The difference between the highest and the lowest water.
+pub fn swing(readings: [Reading]) -> int {
+  let heights = readings.map(r => r.height)
+  let top = heights.max() ?? 0
+  let bottom = heights.min() ?? 0
+  top - bottom
+}
+
+pub fn neighbours<T>(items: [T]) -> [{ left: T, right: T }] { items.zip(items.skip(1)) }
+
+/// The heights at every full step between two readings, both included.
+pub fn steps(start: int, end: int, count: int(1..100)) -> [decimal] {
+  var heights: [decimal] = []
+  for step in 0..count {
+    heights.push(start + (end - start) * decimal(step) / count)
+  }
+  heights
+}

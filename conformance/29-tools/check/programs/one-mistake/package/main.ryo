@@ -1,0 +1,19 @@
+fn SeasonPage(title: str, children: html) -> html {
+  <html lang="en">
+    <head><title>{title} | {choir_name}</title></head>
+    <body>
+      <h1>{title}</h1>
+      {children}
+    </body>
+  </html>
+}
+
+get "/" with { public: true } {
+  <SeasonPage title="This season">
+    <ol>
+      {for concert in season.concerts() { <li>{season.letters.line(concert)}</li> }}
+    </ol>
+  </SeasonPage>
+}
+
+test "the season has three concerts" { expect_eq(season.concerts().len(), 3) }

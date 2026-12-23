@@ -1,0 +1,10 @@
+# The mistakes, by module, file and place:
+# - G-program at cellar/cask.ryo:1:34: the type that no colon precedes.
+# - R-4.4-2 at press/must.ryo:1:59: the name spilled.
+kind = "reject"
+title = "a type that does not parse is still pub in the eyes of other modules"
+rules = ["R-29.1-3", "R-1.3-1", "R-4.3-T1-3", "G-program", "R-4.4-2"]
+issues = ["SFI-303"]
+
+[expect]
+rejected_by = ["G-program", "R-4.4-2"]

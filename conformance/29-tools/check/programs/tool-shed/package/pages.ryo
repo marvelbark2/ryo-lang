@@ -1,0 +1,52 @@
+type ToolLine = Tool.{ code, name, condition }
+
+type ShelfView = Shelf.{ label, tools.{ code, name, condition } }
+
+pub fn Frame(title: str, children: html) -> html {
+  <html lang="en">
+    <head><title>{title}</title></head>
+    <body>
+      <nav><a href="/">Shelves</a> <a href="/loans">My loans</a></nav>
+      <main>
+        <h1>{title}</h1>
+        {children}
+      </main>
+    </body>
+  </html>
+}
+
+fn ToolItem(tool: ToolLine) -> html {
+  <li class={if tool.condition == .broken { "away" } else { "here" }}>
+    <a href="/tools/{tool.code}">{tool.name}</a>
+  </li>
+}
+
+fn ShelfCard(shelf: ShelfView) -> html {
+  <section>
+    <h2>{shelf.label}</h2>
+    {if shelf.tools.is_empty() { <p>Nothing on this shelf.</p> }}
+    <ul>{for tool in shelf.tools { <ToolItem tool={tool} /> }}</ul>
+  </section>
+}
+
+get "/" with { public: true } {
+  let shelves = Shelf.order_by(s => s.label)
+                     .{ label, tools.order_by(t => t.name).{ code, name, condition } }
+                     .all()
+  <Frame title="The tool shed">
+    {for shelf in shelves { <ShelfCard shelf={shelf} /> }}
+  </Frame>
+}
+
+get "/tools/{tool}" (tool: Tool) with { public: true } {
+  let away = tool.loans.where(l => l.returned_at == null).first()
+  <Frame title={tool.name}>
+    <p>The deposit is {tool.deposit}.</p>
+    {if away != null { <p>It comes back on {away.due}.</p> } else { <p>It is on its shelf.</p> }}
+    <form method="post" action="/tools/{tool.code}/loans">
+      <label for="days">Days</label>
+      <input id="days" name="days" type="number" value="14">
+      <button>Borrow it</button>
+    </form>
+  </Frame>
+}

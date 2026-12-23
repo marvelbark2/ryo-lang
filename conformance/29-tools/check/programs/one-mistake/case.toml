@@ -1,0 +1,7 @@
+# The mistake is at season/letters/letter.ryo:8:63: the name minutes_left.
+kind = "reject"
+title = "one unknown name, deep in a program of four files, is all that is reported"
+rules = ["R-29.1-3", "R-1.3-1", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

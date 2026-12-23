@@ -1,0 +1,43 @@
+// What the shed keeps: shelves of tools, the people who borrow them, and loans.
+
+pub enum Level { helper, keeper }
+
+pub enum Condition { good, worn, broken }
+
+pub type Address = str(re"[^@ ]+@[^@ ]+", 3..200)
+
+pub table Person {
+  address: Address unique
+  name: str(1..80)
+  phrase: Password
+  level: Level = .helper
+  joined_at: time = now()
+  loans: [Loan]
+}
+
+pub table Shelf {
+  label: str(1..40) unique
+  tools: [Tool]
+}
+
+pub table Tool {
+  code: str(re"[a-z]+-[0-9]+", 3..20) key
+  name: str(1..80)
+  shelf: Shelf
+  condition: Condition = .good
+  deposit: decimal(scale: 2) = 0.00
+  loans: [Loan]
+
+  index(shelf, name)
+  require deposit >= 0 else "a deposit is not below zero"
+}
+
+pub table Loan {
+  tool: Tool
+  borrower: Person cascade
+  due: date
+  taken_at: time = now()
+  returned_at: time?
+
+  index(due)
+}

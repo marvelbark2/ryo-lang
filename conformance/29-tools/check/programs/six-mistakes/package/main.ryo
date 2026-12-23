@@ -1,0 +1,54 @@
+use archive.{ Recording, between }
+
+enum Slot { news, music(genre: str), talk(guest: str, minutes: int) }
+
+type Programme { title: str(1..60), start: time, slot: Slot }
+
+let day_length = 24h
+
+fn slot_name(slot: Slot) -> str {
+  match slot {
+    .news => "News"
+    .music(genre) => "Music: {genre}"
+    .talk(guest) => "In talk with {guest}"
+  }
+}
+
+fn on_air(programmes: [Programme], at: time) -> Programme? {
+  let begun = programmes.filter(p => p.start <= at)
+  begun.max_by(p => p.start)
+}
+
+fn talk_minutes(slot: Slot, otherwise: int) -> int {
+  match slot {
+    .talk(minutes) => minutes
+    _ => fallback
+  }
+}
+
+fn fill(gap: duration, recordings: [Recording]) -> [Recording] {
+  var left = gap.seconds()
+  var chosen: [Recording] = []
+  for recording in between(recordings, 1950, 2000) {
+    if recording.seconds <= left {
+      chosen.push(recording)
+      left -= recording.seconds
+    }
+  }
+  chosen
+}
+
+fn Listing(programmes: [Programme]) -> html {
+  <dl>
+    {for p in programmes {
+      <>
+        <dt>{p.start.format("HH:mm")}</dt>
+        <dd>{p.title}, {slot_name(p.slot)}</dt>
+      </>
+    }}
+  </dl>
+}
+
+get "/now" with { public: true } {
+  { station: "Harbour Radio", hours: day_length.hours() }
+}

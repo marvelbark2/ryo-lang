@@ -1,0 +1,1 @@
+fn posts(gates: int) -> int { gates * posts_a_gate }

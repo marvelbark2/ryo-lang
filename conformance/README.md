@@ -16,13 +16,19 @@ cargo test -p ryo-conform --test suite
 cargo test -p ryo-conform --test suite -- --only 24-codecs --json report.json
 ```
 
-This loads every case, checks it against `spec/rules.json`, and prints the
-coverage report: every section, the rules with cases, and the rules without
-any. It exits with status 1 if a case cannot be loaded. Relative paths are
-taken from the workspace root. `--only` loads part of the suite; its cases
+This loads every case, checks it against `spec/rules.json`, runs it through
+`ryo-driver` in every mode, and prints the report: the counts by mode and by
+part of the suite, every case that failed and why, then every section, the
+rules with cases, and the rules without any. Its last lines say for each mode
+how many cases were executed and whether the mode holds.
+
+It exits with status 0 only if every case loads, none fails, and at least one
+was executed in each mode ("Outcomes" says what counts). Relative paths are
+taken from the workspace root. `--only` runs part of the suite; its cases
 keep the ids (and so the seeds) they have in the whole suite. A part named
 with `--only`, or a `--root` inside `conformance/` (read as a part), must
-exist: a misspelt part is an error (status 1), not a run of no case.
+exist: a misspelt part is an error (status 1), not a run of no case. `--mode`
+runs the cases in one mode; it can be given several times.
 
 The parser alone is run over the cases of `02-lexical` and `03-grammar`, and
 its rules are compared with theirs, by
@@ -35,11 +41,48 @@ The same test runs the formatter over the cases of `29-tools/fmt`. Each of them
 holds its program twice, as somebody wrote it and as it is to be laid out; the
 [README](29-tools/fmt/README.md) there describes the layout.
 
-Executing the cases needs the driver adapter (T-TL-01), which uses the
-driver-side mode selection of T-TL-03. Suites run through this command, the
-`ryo-conform` crate's own, rather than through `ryo test`: the `ryo` command
-line depends only on `ryo-driver`. Until the adapter exists, the command
-above validates only, and says so.
+The suite command asks only whether the program of such a case is accepted.
+That `ryo fmt` rewrites its files as the case wants is tested by
+
+```text
+cargo test -p ryo-driver --test fmt_cases
+```
+
+Suites run through the `ryo-conform` crate's own command rather than through
+`ryo test`: the `ryo` command line depends only on `ryo-driver`. The adapter
+between the runner and `ryo-driver` is `crates/ryo-conform/src/driver/`. So far
+it can check a program (T-TL-01). Running tests, calling functions and sending
+requests is not there yet (T-TL-03 and later tasks), so a case that asks for
+it is reported as `unsupported` once its program is accepted, and as `failed`
+if it is not. There is no database either, so a case that needs one for its
+execution is reported as `need-unavailable` in the same way.
+
+## Cases that wait
+
+While stages of the implementation are missing, an answer can be worth
+nothing. If nobody looks at types, a program about types is accepted without
+having shown anything, and one that ought to be refused is not, which is no
+news. Such cases are entered in `not-yet.toml`, beside the task they wait for:
+
+```text
+"06-values/numbers" = "T-SE-04"
+"25-config/toml/errors-setting-and-program" = "T-TL-06"
+```
+
+- The key is the path of a directory from here: one case, or a group of them.
+  Of two lines about the same case the one with the longer path counts. The
+  directory has to be there and the value has to look like a task; otherwise
+  the command says so and runs nothing.
+- A case that waits is run all the same. In place of `passed` or `failed` its
+  outcome is `not-yet`, with the task and with what was answered. The report
+  shows how many of the waiting reject cases already get the refusal they want.
+- All other cases are held to what they say.
+- Name as little as possible. A disagreement between a case and the
+  implementation does not belong here: look up which of them is wrong, and
+  correct that one.
+- Lines go when their task lands, in its own commit. New lines come only with
+  new cases, for those that cannot pass yet and for those that would pass only
+  because nothing looks at them.
 
 ## Where cases go
 
@@ -53,7 +96,8 @@ and then as the chapter suggests; one case asserts one behaviour.
   inside a case", since the search for cases stops at the outer one and
   the inner case would silently drop out of the suite. A `case.toml` inside
   `package/` is a file of the program. The search skips directories whose
-  names begin with `.`.
+  names begin with `.`. A group of cases may have any other name, `package`
+  included: only the one beside a `case.toml` holds a program.
 - The id fixes the seed an execution derives its random values from (see
   "Determinism"): renaming or moving a case changes them, while running a
   part of the suite (`--only`) does not.
@@ -96,7 +140,7 @@ expect_table = { table = "note", rows = [{ id = "{{id}}", title = "Hi" }] }
 | `rules` | Required and not empty: ids from `spec/rules.json`, each once. An id the registry does not hold is an error. These are the rules the report counts as covered by the case. |
 | `issues` | Optional: the specification issues the case depends on, each once: `SF-NN` for an issue of plan ch. 19 (two digits or more, `SF-07`), `SFI-NN` for an issue found during implementation, numbered as in the implementation's issue ledger (`SFI-6`, `SFI-32`). Any other form is an error. A case that relies on an interim reading must name it. |
 | `modes` | Optional: `vm`, `vm-shadow`, `jit`, `built`. Only for a case that executes the program (an accept case with tests, vectors, script). Leave it out unless a mode cannot apply. |
-| `needs` | Optional: `database`, for a private database of the reference engine. For the check it enables the checks that need a database; for an execution the driver sets `DATABASE_URL`. |
+| `needs` | Optional: `database`, for a private database of the reference engine. For the check it enables the checks that ask a database (§20.3, §20.4); for an execution the driver sets `DATABASE_URL`. Where there is no database the program is checked all the same ("Outcomes"). |
 | `[setup]` | Optional, for a case that executes: `clock`, an offset date-time, microseconds at most, default `2026-01-01T00:00:00Z`; `env`, a table of strings (`DATABASE_URL` belongs to the driver); `start_fails` (script only). |
 
 Every table refuses keys it does not know, so a misspelt key is an error,
@@ -477,9 +521,18 @@ transcript too.
 
 For each case and each mode: `passed`, `failed` (with every mismatch),
 `mode-unavailable` (the case executes and the driver does not offer the
-mode), `need-unavailable` (no database here), `unsupported` (the driver
-lacks an operation the case uses) or `driver-failed`. Only `passed` is a
+mode), `need-unavailable` (what is left to show needs a database, and there is
+none here), `unsupported` (the driver lacks an operation the case uses),
+`driver-failed`, or `not-yet` (see "Cases that wait"). Only `passed` is a
 pass, and a case whose modes diverged has not passed in any of them.
+
+A database that is missing excuses nothing that a check can tell without one.
+The program of every case is checked, and the case fails if it is refused or
+accepted wrongly. `need-unavailable` is what comes after that: the execution of
+an accepted program, and the answers of `ryo check --db`. The latter are the
+rules of §20.3 and §20.4: a reject case waits for a database if such a rule is
+all that is missing from its refusal, and an accept case without `tests` if it
+names one in `rules`.
 
 A case that does not execute (a reject case, an accept case without
 `tests`) names no mode: one front end decides it the same way in every
@@ -500,8 +553,18 @@ For each section the report gives its rule coverage and, per mode, the rules
 passed and the pass rate (cases passed of the cases with a result there;
 plan ch. 6.1), with the static cases also counted apart. Static cases count
 in every mode, so a mode's figures show an execution only through cases
-that execute. A mode's gate (the JIT's, for example) must therefore require
-at least one case that executes in that mode, besides the mode's verdict.
+that execute.
+
+Two verdicts are made of this. A suite has *passed* when every case has, in
+every mode it applies to; that is what conformance means. As long as the
+implementation is being built, the suite command and CI ask for less: a mode
+*holds* when no case failed, diverged or broke the driver in it, and at least
+one was executed there. `need-unavailable`, `unsupported` and `not-yet` are
+counted and shown, and fail nothing. A case counts as executed in a mode when
+there was an answer that it could judge (`passed`, `failed`, `not-yet`, or
+diverged), and the check of a static case is such an answer in every mode. The
+task that gives a mode its backend (the JIT's, for example) must therefore
+require in its own gate at least one case that executes in that mode.
 
 ## Checklist
 

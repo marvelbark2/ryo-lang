@@ -21,5 +21,10 @@ ryo-rt = { workspace = true }
 ryo-vm = { workspace = true }
 ryo-std = { workspace = true }
 ryo-codec = { workspace = true }
+ryo-pg = { workspace = true }
+ryo-data = { workspace = true }
 serde = { workspace = true }
 toml = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

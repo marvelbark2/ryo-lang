@@ -278,7 +278,9 @@ fn a_need_that_is_not_provided_is_unavailable_not_passed() {
     };
     let results = run_suite(&suite, &driver, &RunOptions::default());
     let script = result_of(&results, "script-notes");
-    assert_eq!(script.check, Outcome::NeedUnavailable(Need::Database));
+    // The check needs none, and shows that the program is accepted.
+    assert_eq!(script.check, Outcome::Passed);
+    assert!(!script.passed());
     assert!(
         script
             .modes

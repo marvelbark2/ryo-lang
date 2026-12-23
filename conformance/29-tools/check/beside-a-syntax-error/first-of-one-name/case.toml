@@ -1,0 +1,10 @@
+# The mistakes, by module, file and place:
+# - G-program at 2:7: the number.
+# - R-4.2-3 at 6:5: the name casks.
+kind = "reject"
+title = "the first declaration of a name does not parse and the second does"
+rules = ["R-29.1-3", "R-1.3-1", "G-program", "R-4.2-3"]
+issues = ["SFI-303"]
+
+[expect]
+rejected_by = ["G-program", "R-4.2-3"]

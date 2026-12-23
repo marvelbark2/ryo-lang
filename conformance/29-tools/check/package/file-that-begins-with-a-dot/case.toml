@@ -1,0 +1,8 @@
+# The mistake is at .hours.ryo:1:40: the name hours_a_day.
+kind = "reject"
+title = "a dot in front leaves out directories and not files"
+rules = ["R-4.1-1", "R-4.1-2", "R-4.4-2"]
+issues = ["SFI-311"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

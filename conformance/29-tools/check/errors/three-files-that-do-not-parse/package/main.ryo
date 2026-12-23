@@ -1,0 +1,6 @@
+type Tile { width: int, height: int }
+
+fn square(width: int) -> Tile {
+  let tile = Tile { width: width, height: width }
+  tile
+}

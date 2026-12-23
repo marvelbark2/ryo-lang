@@ -1,11 +1,13 @@
-//! The conformance cases of `ryo.toml` (`conformance/25-config/toml/`),
-//! checked against the configuration reader until the suite's runner can
-//! drive them (it needs the driver adapter of T-TL-01, which retires this
-//! test).
+//! The conformance cases of `ryo.toml` (`conformance/25-config/toml/`)
+//! against the configuration reader alone.
+//!
+//! The suite's runner has the same cases checked as whole packages. It sees
+//! which rules refuse one, and nothing of the values that are read or of what
+//! a start does with the environment, which is what this test compares.
 //!
 //! The cases were written from §25.2, §25.6 and §2.6, not from the reader.
 //! For each case this test reads `package/ryo.toml` with
-//! [`config::read_for_check`], as `ryo check` will, and checks, by kind:
+//! [`config::read_for_check`], as `ryo check` does, and checks, by kind:
 //!
 //! - **accept**: the file reads with no error, and every value of
 //!   `expect/config.toml` `[values]` is the value the reader gives
@@ -19,8 +21,8 @@
 //! The errors are those of the reading and those of the checks that need
 //! the program, which run on the reading's [`Outline`] whatever else the
 //! file holds (§29.1(3)). A case whose program has sources
-//! (`package/*.ryo`) depends on what they declare. Nothing parses them yet,
-//! so `expect/config.toml` `[program]` states it by hand and this test
+//! (`package/*.ryo`) depends on what they declare. The reader does not see
+//! them, so `expect/config.toml` `[program]` states it by hand and this test
 //! passes it to those checks ([`Outline::check_database`],
 //! [`Outline::check_job_queue`], [`Outline::check_mail`]). Those cases are
 //! listed as such in the output.
@@ -32,6 +34,7 @@ mod expect;
 
 use case::{Case, Kind};
 use ryo_base::{Diagnostic, FileId, SourceDb, Span};
+use ryo_driver::check::MemoryLayer;
 use ryo_driver::config::{self, DatabaseUse, MapEnvironment, Need, Outline};
 use std::collections::BTreeSet;
 use std::fs;
@@ -212,6 +215,78 @@ fn every_case_holds() {
         cases.len(),
         failures.join("\n")
     );
+}
+
+/// The file `ryo.toml` of a case without one of its keys, such as
+/// `database.url`.
+fn without(case: &Case, key: &str) -> String {
+    let mut manifest: toml::Table = case.manifest.parse().expect("the file is TOML");
+    let (sections, last) = key.rsplit_once('.').expect("a key in a section");
+    let mut section = &mut manifest;
+    for name in sections.split('.') {
+        let inner = section.get_mut(name).and_then(toml::Value::as_table_mut);
+        section = inner.unwrap_or_else(|| panic!("{}: no section `{name}`", case.id));
+    }
+    let gone = section.remove(last);
+    assert!(gone.is_some(), "{}: `{key}` is not written", case.id);
+    manifest.to_string()
+}
+
+/// That a program is accepted because `ryo.toml` has a setting shows something
+/// only if the program would be refused without the setting. As long as
+/// `ryo check` does not refuse it, the case has to wait
+/// (`conformance/not-yet.toml`); once it does, the case must not wait.
+#[test]
+fn a_case_waits_as_long_as_nobody_looks_at_its_setting() {
+    let list = case::workspace().join("conformance/not-yet.toml");
+    let list = fs::read_to_string(list).expect("conformance/not-yet.toml is readable");
+    let list: toml::Table = list.parse().expect("conformance/not-yet.toml is TOML");
+    // A line may name the case or a directory above it.
+    let waits = |id: &str| {
+        let parts: Vec<&str> = id.split('/').collect();
+        (1..=parts.len()).any(|many| list.contains_key(&parts[..many].join("/")))
+    };
+    let mut settings = 0;
+    for case in case::all() {
+        if case.kind != Kind::Accept || case.lane.program.is_empty() {
+            continue;
+        }
+        for (key, _) in &case.lane.values {
+            let row = expect::row_of(key).expect("a key of the table");
+            let rule = format!("R-25.2-T1-{row}");
+            if !case.rules.contains(&rule) {
+                continue;
+            }
+            settings += 1;
+            let sources = case.sources.iter().cloned();
+            let mut package: MemoryLayer = sources.collect();
+            package.insert("ryo.toml", without(&case, key));
+            let checked = ryo_driver::check(&package).expect("the package can be read");
+            let refused = error_rules(&checked.diagnostics).contains(&rule);
+            assert_eq!(
+                waits(&case.id),
+                !refused,
+                "{}: without `{key}` the check refuses the program by {rule}: {refused}",
+                case.id
+            );
+        }
+    }
+    assert!(settings >= 3, "only {settings} settings looked at");
+}
+
+/// The suite's runner parses the program of every case and resolves its names,
+/// so no case may say that nobody has read its program. The comments are
+/// compared as running text, since a sentence can go over the end of a line.
+#[test]
+fn no_case_says_that_its_program_is_unread() {
+    let suite = case::workspace().join("conformance");
+    for case in case::all() {
+        let text = fs::read_to_string(suite.join(&case.id).join("case.toml"));
+        let text = text.unwrap_or_else(|e| panic!("{}: {e}", case.id));
+        let words: Vec<&str> = text.split_whitespace().filter(|w| *w != "#").collect();
+        let says_so = words.join(" ").contains("not yet been parsed");
+        assert!(!says_so, "{}: its program is parsed by the suite", case.id);
+    }
 }
 
 /// The gaps in the task's conditions on the suite that are known and cannot

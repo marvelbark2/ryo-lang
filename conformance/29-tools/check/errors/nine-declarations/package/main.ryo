@@ -1,0 +1,21 @@
+use matinee.{ seats }
+
+let std = 14
+
+type row { seats: int }
+
+enum Part { lead, chorus, match }
+
+fn revenue(price: decimal, sold: int) -> decimal { price * sold * discount }
+
+context curtain: str { "half past seven" }
+
+fn curtain() -> str { "eight" }
+
+get "/programme/" with { public: true } { "tonight" }
+
+private group "/stalls" with { public: true } {
+  get "/" { 40 }
+}
+
+test "row {1 + 1}" { expect_eq(1 + 1, 2) }

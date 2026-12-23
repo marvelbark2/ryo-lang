@@ -1,0 +1,13 @@
+# The mistakes, by module, file and place:
+# - G-program at cellar.ryo:2:7: the number.
+# - R-4.4-2 at main.ryo:1:43: the name bottles_a_litre.
+# - R-4.5-1 at main.ryo:3:46: the name labels_a_litre.
+# The second let in cellar.ryo has the name of the parameter. It stands in the
+# function that does not parse.
+kind = "reject"
+title = "a file that does not parse leaves the names of the next file checked"
+rules = ["R-29.1-3", "R-1.3-1", "G-program", "R-4.4-2", "R-4.5-1"]
+issues = ["SFI-303"]
+
+[expect]
+rejected_by = ["G-program", "R-4.4-2", "R-4.5-1"]

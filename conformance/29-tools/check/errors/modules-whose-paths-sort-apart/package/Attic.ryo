@@ -1,0 +1,1 @@
+fn boxes(shelves: int) -> int { shelves * boxes_a_shelf }

@@ -1,0 +1,8 @@
+fn all_shades() -> [Shade] { Shade.cases() }
+
+test "a deeper shade stays in longer" {
+  let hours = all_shades().map(s => hours_in_the_bath(s))
+  expect_eq(hours, hours.sorted())
+}
+
+test "the wool of a rug" { expect_eq(wool(rows: 100), 40) }

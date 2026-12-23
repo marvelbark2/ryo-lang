@@ -1,0 +1,3 @@
+pub let shades = 7
+
+fn baths(wool: int) -> int { wool.div(bath_size) }

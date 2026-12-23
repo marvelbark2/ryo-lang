@@ -1,0 +1,23 @@
+pub type Concert { day: date, hall: str, pieces: [Piece] }
+
+let evening: Piece = { title: "Evening", minutes: 12, parts: [.soprano, .alto] }
+
+let harvest: Piece = { title: "Harvest", minutes: 45, parts: [.alto, .tenor, .bass] }
+
+let winter: Piece = { title: "Winter", minutes: 50, parts: [.soprano, .alto, .tenor, .bass] }
+
+pub fn concerts() -> [Concert] {
+  [
+    { day: make_date(2026, 5, 9), hall: "Town hall", pieces: [evening] },
+    { day: make_date(2026, 9, 26), hall: "Old barn", pieces: [evening, harvest] },
+    { day: make_date(2026, 12, 19), hall: "Town hall", pieces: [winter, evening, harvest] },
+  ]
+}
+
+pub fn lasts(concert: Concert) -> int { concert.pieces.sum_of(p => p.minutes) }
+
+fn possible(singers: [Singer]) -> [Concert] {
+  concerts().filter(c => c.pieces.every(p => can_sing(p, singers)))
+}
+
+test "nobody sings alone" { expect(possible([]).is_empty()) }

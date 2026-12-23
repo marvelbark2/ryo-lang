@@ -1,0 +1,11 @@
+# The mistakes, by module, file and place:
+# - R-4.4-2 at a_steps.ryo, in each of the 120 lines: a name that begins with
+#   missing_.
+# - R-4.4-4 at main.ryo:2:7: the name count.
+# - R-2.6-6 at stairs/landing.ryo:1:14: the number with two units.
+kind = "reject"
+title = "mistakes after the first hundred are reported as well"
+rules = ["R-29.1-3", "R-11.1-1", "R-2.6-6", "R-4.4-2", "R-4.4-4"]
+
+[expect]
+rejected_by = ["R-2.6-6", "R-4.4-2", "R-4.4-4"]

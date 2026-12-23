@@ -1,0 +1,83 @@
+use weather.{ cloud_cover }
+
+/// The sizes of the domes, in metres.
+let domes: map<str, decimal> = ["north": 4.5, "south": 6.0, "old": 3.2]
+
+enum Filter { none, red, green, blue, narrow(line: str) }
+
+enum Quality { poor, fair, good }
+
+type Star { name: str(1..40), brightness: decimal, height: int(0..90) }
+
+type Exposure { star: str, seconds: int(1..3600), filter: Filter = .none }
+
+type Night { day: date, exposures: [Exposure], quality: Quality = .fair }
+
+error DomeClosed(dome: str) -> 503
+
+error TooLow(star: str, height: int) -> 422
+
+fn dome_size(dome: str) -> decimal { domes[dome] ?? throw NotFound("dome") }
+
+fn visible(star: Star, limit: decimal) -> bool { star.brightness <= limit && star.height >= 20 }
+
+fn filter_name(filter: Filter) -> str {
+  match filter {
+    .none => "no filter"
+    .narrow(line) => "narrow at {line}"
+    .red | .green | .blue => "a colour"
+  }
+}
+
+fn seconds_for(star: Star, filter: Filter) -> int {
+  let base = if star.brightness < 5.0 { 10 } else { 60 }
+  match filter {
+    .none => base
+    .narrow => base * 12
+    _ => base * 3
+  }
+}
+
+fn expose(star: Star, filter: Filter) -> Exposure {
+  require star.height >= 20 else TooLow(star: star.name, height: star.height)
+  { star: star.name, seconds: seconds_for(star, filter), filter }
+}
+
+fn plan(stars: [Star], limit: decimal) -> [Exposure] {
+  stars.filter(s => visible(s, limit))
+       .sorted_by(s => s.brightness)
+       .map(s => expose(s, .red))
+}
+
+fn dark_time(night: Night) -> duration {
+  var total = 0s
+  for exposure in night.exposures { total += exposure.seconds * 1s }
+  total
+}
+
+fn better(nights: [Night], than: Quality) -> [date] {
+  nights.filter(n => n.quality > than).map(n => n.day)
+}
+
+fn NightCard(night: Night) -> html {
+  <section>
+    <h2>{night.day}</h2>
+    <ol>
+      {for e in night.exposures { <li>{e.star}: {e.seconds} s, {filter_name(e.filter)}</li> }}
+    </ol>
+  </section>
+}
+
+get "/domes/{dome}" (dome: str) with { public: true } {
+  { dome, metres: dome_size(dome) }
+}
+
+test "a low star is not planned" {
+  let low: Star = { name: "low", brightness: 2.5, height: 5 }
+  expect(plan([low], 6.0).is_empty())
+}
+
+test "a narrow filter takes longest" {
+  let star: Star = { name: "bright", brightness: 1.0, height: 50 }
+  expect_eq(seconds_for(star, .narrow(line: "alpha")), longest)
+}

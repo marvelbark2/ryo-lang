@@ -1,0 +1,11 @@
+pub enum Shade { pale, middling, deep }
+
+pub let baths_a_day = 6
+
+fn hours_in_the_bath(shade: Shade) -> int {
+  match shade {
+    .pale => 1
+    .middling => 3
+    .deep => 8
+  }
+}

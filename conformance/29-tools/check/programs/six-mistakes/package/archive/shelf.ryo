@@ -1,0 +1,9 @@
+pub type Recording { title: str, seconds: int(1..7200), year: int }
+
+pub fn between(recordings: [Recording], from: int, to: int) -> [Recording] {
+  recordings.filter(r => r.year in from..to)
+}
+
+pub fn length(recordings: [Recording]) { recordings.sum_of(r => r.seconds) }
+
+fn oldest(recordings: [Recording]) -> int { recordings.map(r => r.year).min() ?? 1900 }

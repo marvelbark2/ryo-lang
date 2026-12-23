@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a directory whose one source file is empty is a module all the same"
+rules = ["R-4.1-1", "R-4.5-2"]

@@ -1,0 +1,3 @@
+pub let rows = 12
+
+fn picked(baskets: int) -> int { baskets * basket_weight }

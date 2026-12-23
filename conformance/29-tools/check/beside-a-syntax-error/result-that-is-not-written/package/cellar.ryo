@@ -1,0 +1,4 @@
+fn casks(litres: int) {
+  let 5 = litres
+  litres.div(200)
+}

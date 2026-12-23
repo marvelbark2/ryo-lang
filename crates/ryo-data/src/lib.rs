@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod check;
 pub mod exec;
 pub mod held;
 pub mod migrate;

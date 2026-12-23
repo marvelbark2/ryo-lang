@@ -1,10 +1,9 @@
-# This case needs the checker: package/app.ryo is the program. Until the driver runs it (T-TL-01),
-# crates/ryo-driver/tests/config.rs passes what the source declares, from expect/config.toml
-# [program], to the configuration's checks.
+# This case needs the checker: package/app.ryo is the program. The configuration reader does not
+# see it, so crates/ryo-driver/tests/config.rs passes what the source declares, from
+# expect/config.toml [program], to the configuration's checks.
 # Open point: the call to mail.send is in a function that nothing calls. The case reads row 18 as
 # counting a sending call written in the source, reachable or not; a checker that counted only
-# reachable calls would decide this case the other way. The fixture has not yet been parsed or
-# checked (T-FE, T-SE).
+# reachable calls would decide this case the other way.
 kind = "reject"
 title = "mail.url is required when the application sends mail"
 rules = ["R-25.2-T1-18"]

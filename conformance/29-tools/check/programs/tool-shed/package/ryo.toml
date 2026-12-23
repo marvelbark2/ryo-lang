@@ -1,0 +1,14 @@
+[package]
+name = "toolshed"
+edition = "1"
+
+[app]
+origin = "https://shed.example"
+secret = "env:APP_SECRET"
+
+[database]
+url = "env:DATABASE_URL"
+
+[mail]
+url = "env:SMTP_URL"
+from = "Tool shed <desk@shed.example>"

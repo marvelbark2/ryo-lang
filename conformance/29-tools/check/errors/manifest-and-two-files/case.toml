@@ -1,0 +1,10 @@
+# The mistakes, by module, file and place:
+# - R-25.2-2 at ryo.toml:10:1: the key port.
+# - G-program at dough.ryo:2:7: the number.
+# - R-4.4-2 at main.ryo:1:42: the name cooling.
+kind = "reject"
+title = "an unknown setting, a line that is no statement and an unknown name"
+rules = ["R-29.1-3", "G-program", "R-4.4-2", "R-25.2-2"]
+
+[expect]
+rejected_by = ["G-program", "R-4.4-2", "R-25.2-2"]

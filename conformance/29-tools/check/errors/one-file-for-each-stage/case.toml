@@ -1,0 +1,12 @@
+# The mistakes, by module, file and place:
+# - R-2.6-6 at clock.ryo:1:13: the number with two units.
+# - R-5.11-P1 at label.ryo:1:32: the number that is returned as text.
+# - R-4.4-2 at main.ryo:1:43: the name bottles_a_litre.
+# - R-12.10-1 at shop.ryo:1:1: the route, which has no guard and is not
+#   public.
+kind = "reject"
+title = "mistakes of form, of names, of types and of routes in one check"
+rules = ["R-29.1-3", "R-11.1-1", "R-2.6-6", "R-4.4-2", "R-5.11-P1", "R-12.10-1"]
+
+[expect]
+rejected_by = ["R-2.6-6", "R-4.4-2", "R-5.11-P1", "R-12.10-1"]

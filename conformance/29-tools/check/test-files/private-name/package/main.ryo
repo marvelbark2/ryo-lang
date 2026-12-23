@@ -1,0 +1,3 @@
+private fn knots(rows: int) -> int { rows * 80 }
+
+fn hours(rows: int) -> int { knots(rows).div(2_000) }

@@ -1,0 +1,4 @@
+fn coats(pots: int) -> int {
+  let pots = 2
+  pots
+}

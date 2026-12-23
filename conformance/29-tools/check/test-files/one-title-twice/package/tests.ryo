@@ -1,0 +1,3 @@
+test "it holds" { expect(1 < 2) }
+
+test "it holds" { expect_eq("warp" + "weft", "warpweft") }

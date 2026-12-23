@@ -1,0 +1,1 @@
+fn takings(price: decimal) -> decimal { price * loaves_sold }

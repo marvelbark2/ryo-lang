@@ -1,5 +1,5 @@
 # Expectations of crates/ryo-driver/tests/config.rs, which reads package/ryo.toml with the
-# configuration reader until the suite's runner drives this case (T-TL-01). The runner ignores
+# configuration reader alone and compares the values that it gives. The suite's runner ignores
 # this file.
 
 [program]

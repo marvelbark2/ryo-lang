@@ -2081,7 +2081,9 @@ dependencies = [
 name = "ryo-cli"
 version = "0.2.0-dev"
 dependencies = [
+ "clap",
  "ryo-driver",
+ "tempfile",
 ]
 
 [[package]]
@@ -2180,7 +2182,9 @@ version = "0.2.0-dev"
 dependencies = [
  "ryo-base",
  "ryo-codec",
+ "ryo-data",
  "ryo-ir",
+ "ryo-pg",
  "ryo-plan",
  "ryo-rt",
  "ryo-sema",
@@ -2189,6 +2193,7 @@ dependencies = [
  "ryo-syntax",
  "ryo-vm",
  "serde",
+ "tempfile",
  "toml",
 ]
 

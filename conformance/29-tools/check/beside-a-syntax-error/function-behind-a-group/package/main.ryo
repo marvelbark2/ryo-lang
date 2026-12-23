@@ -1,0 +1,10 @@
+group "/cellar" with { public: true } {
+  get "/casks" {
+    let 5 = 2
+    "twelve"
+  }
+
+  get "/bottles" { "none" }
+}
+
+fn bottles(litres: int) -> int { litres * bottles_a_litre }

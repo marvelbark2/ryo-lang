@@ -7,8 +7,8 @@
 //! here, so that the list cannot keep a case that the parser has come to
 //! refuse. The program of a case of any other kind must parse without an
 //! error. Of what else a case expects (warnings, results, responses) nothing
-//! is looked at: the suite command of `ryo-conform` runs whole cases once
-//! `ryo-driver` can check a program.
+//! is looked at here: the suite command of `ryo-conform` has `ryo-driver`
+//! check whole cases.
 //!
 //! The cases of `conformance/29-tools/fmt` are here too, against the formatter
 //! alone, since each holds the files of its program as they are to be laid out

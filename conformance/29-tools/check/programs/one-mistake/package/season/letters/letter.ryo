@@ -1,0 +1,17 @@
+pub fn line(concert: Concert) -> str {
+  let pieces = concert.pieces.map(p => "{p.title} ({p.minutes} min)").join(", ")
+  "{concert.day.format("DD MMM")}, {concert.hall}: {pieces}"
+}
+
+fn letter(singer: Singer, concerts: [Concert]) -> str {
+  let lines = concerts.map(c => {
+    let length = if lasts(c) > 90 { "with a break" } else { "{minutes_left} minutes" }
+    "- {line(c)}, {length}"
+  })
+  "To {singer.name}\n\n{lines.join("\n")}\n\n{choir_name}"
+}
+
+test "a letter names the singer" {
+  let singer: Singer = { name: "first alto", voice: .alto, since: 2019 }
+  expect(letter(singer, concerts()).starts_with("To first alto"))
+}

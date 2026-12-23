@@ -4,13 +4,12 @@
 //! `case.toml`, the program in `package/` (here always with its own
 //! `ryo.toml`), and, for this test only, `expect/config.toml`, which the
 //! suite's runner ignores. That file holds what the format has no place for
-//! while the runner cannot drive the case (it needs the driver adapter of
-//! T-TL-01):
+//! because the runner looks only at what a program does:
 //!
 //! - `[values]`: the typed values the reader must give, keyed as in the
 //!   table of §25.2 (see `expect.rs` for the vocabulary);
 //! - `[program]`: what the package's sources declare that needs a setting,
-//!   given by hand because nothing parses the sources yet;
+//!   given by hand because the reader does not see the sources;
 //! - `[startup]` and `[startup.values]`: what reading the environment at
 //!   startup gives, with the variables of `case.toml`'s `[setup] env`.
 //!

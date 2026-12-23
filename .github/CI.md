@@ -42,7 +42,7 @@ green without it. Neither writes to the repository.
 | Script | Proves |
 |---|---|
 | `.github/selftest/planted.sh <repo-root>` | the clean copy passes test, layering and unsafe-audit; a planted failing test, the illegal edges `ryo-rt -> ryo-syntax` and `ryo-http -> ryo-rt`, and `unsafe` in `ryo-syntax` turn them red (and `unsafe` in the four crates of plan ch. 4.5 does not); with the copy's database tests withheld (`withhold-database-tests.sh` renames their `needs_database` modules), the postgres job is red when no test connects and green when one planted database test connects to its database, which it then drops |
-| `.github/scripts/gate-selftest.sh <repo-root>` | fmt, clippy, the mode matrix (a `case.toml` with no runner turns it red), the secret scan (a planted key is found outside `legacy/` and inside it, and the one allow-listed value hides no other secret in its file), and a postgres job whose only selected test connects to another database (red) |
+| `.github/scripts/gate-selftest.sh <repo-root>` | fmt, clippy, the mode matrix (a case that does not validate, one that fails, and a suite without any case turn it red; a case in a group called `package` is counted), the secret scan (a planted key is found outside `legacy/` and inside it, and the one allow-listed value hides no other secret in its file), and a postgres job whose only selected test connects to another database (red) |
 
 With `CARGO_TARGET_DIR` set (a shared target directory), both scripts build
 the copies' workspace crates with a profile override written above the copies
@@ -88,9 +88,12 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
 - Two guards are proved by local runs only, not by a self-test scenario CI
   repeats: Miri failing when `ryo-rt` contains `unsafe` but no test ran under
   Miri, and the release-profile job failing when the budget test ran no test.
-- **modes** reports "0 conformance cases run" for each mode: no runner exists
-  until T-CF-01. Once a `case.toml` exists while no runner is wired into
-  `gate.sh`, the job fails.
+- **modes** passes although parts of the language are missing. It fails on a
+  case that does not validate or that fails, and in a mode in which no case was
+  executed. A case that cannot be right before another piece of the compiler
+  exists stands in `conformance/not-yet.toml` beside the task that writes the
+  piece; it is run, and its answer decides nothing. No program is run yet, so
+  the four modes show the same: the answers of the check.
 
 ## What the release-profile job costs
 
@@ -98,14 +101,18 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
 --all-targets -- -D warnings` and `cargo test --release -p ryo-base --test
 bb_render_budget` (T-G-06's bound: 10,000 diagnostics rendered in at most
 50 ms by each renderer; the test compiles only with debug assertions off, so
-neither debug clippy nor the test job sees it). It is a job of its own in
-`gate.yml`, running beside the debug builds, so it adds no time to the gate
-as long as it finishes before clippy and test do. Measured on an 8-core
-workstation: 46 s from an empty target directory (85 crates compiled in the
-release profile), 9 s with a warm one; the three medians were 13.5, 14.6 and
-10.0 ms. A hosted runner has fewer and slower cores, so expect a few minutes
-on a cache miss. The bound is a timing test on a shared machine: if it ever
-fails there while passing on a quiet one, that is noise to report to T-G-06's
+neither debug clippy nor the test job sees it), then the tests `overhead` of
+`ryo-conform` (T-CF-01) and `start` of `ryo-cli` (T-TL-01: at most 30 ms from
+the start of `ryo check` to its first diagnostic), which debug builds ignore.
+It is a job of its own in `gate.yml`, running beside the debug builds, so it
+adds no time to the gate as long as it finishes before clippy and test do.
+Measured on an 8-core workstation for `ryo-base` alone: 46 s from an empty
+target directory (85 crates compiled in the release profile), 9 s with a warm
+one; the three medians were 13.5, 14.6 and 10.0 ms. The two other tests build
+the front end in the release profile, which takes a few minutes more from an
+empty directory. A hosted runner has fewer and slower cores, so expect longer
+on a cache miss. The bounds are timing tests on a shared machine: if one ever
+fails there while passing on a quiet one, that is noise to report to its
 owner, not a reason to loosen the gate here.
 
 ## Benchmarks: what is not implemented yet

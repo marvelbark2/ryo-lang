@@ -1,0 +1,5 @@
+fn label(days: int) -> str {
+  let 5 = days
+  let age: str = days
+  days
+}

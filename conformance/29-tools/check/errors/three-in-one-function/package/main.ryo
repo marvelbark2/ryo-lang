@@ -1,0 +1,8 @@
+enum Sky { clear, cloudy(cover: int) }
+
+fn exposure(sky: Sky, seconds: int) -> int {
+  let dark = dark_current * seconds
+  let seconds = 30
+  if !(sky is .cloudy(cover)) { return dark }
+  seconds
+}

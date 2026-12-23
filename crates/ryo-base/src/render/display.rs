@@ -19,6 +19,7 @@
 //! everything else one. Layout of terminal output is implementation-defined
 //! (§1.3), so an approximation that is right for common text is enough.
 
+use std::borrow::Cow;
 use std::fmt::{self, Write};
 
 /// How a character is shown.
@@ -121,6 +122,21 @@ fn escape_width(c: char) -> usize {
     digits.max(4) + 4
 }
 
+/// `text` as [`render_terminal`](super::render_terminal) shows a message: a
+/// character that a terminal would act on becomes one that can be seen. What a
+/// command writes beside its diagnostics goes through here, for the name of a
+/// file can hold every character but `/` and NUL. The result has no line feed.
+#[must_use]
+pub fn visible(text: &str) -> Cow<'_, str> {
+    if plain(text) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    // Writing to a string does not fail.
+    let _ = write_shown(&mut out, text);
+    Cow::Owned(out)
+}
+
 /// Writes `s` as it is shown.
 pub(super) fn write_shown<W: Write + ?Sized>(out: &mut W, s: &str) -> fmt::Result {
     if plain(s) {
@@ -183,6 +199,13 @@ mod tests {
         assert_eq!(show("\u{0}\u{7F}\r"), "\u{2400}\u{2421}\u{240D}");
         assert_eq!(show("x\u{202E}y"), "x\\u{202E}y");
         assert_eq!(show("\u{85}"), "\\u{0085}");
+    }
+
+    #[test]
+    fn a_name_is_visible_on_one_line() {
+        assert!(matches!(visible("a/b.ryo"), Cow::Borrowed("a/b.ryo")));
+        assert_eq!(visible("a\nb"), "a\u{240A}b");
+        assert_eq!(visible("\u{1B}[31mé.ryo"), "\u{241B}[31mé.ryo");
     }
 
     #[test]

@@ -1,0 +1,1 @@
+fn in_stock() -> int { orchard.cellar.barrels + 1 }

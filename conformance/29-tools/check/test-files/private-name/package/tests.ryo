@@ -1,0 +1,3 @@
+test "hours" { expect_eq(hours(50), 2) }
+
+test "knots" { expect_eq(knots(2), 160) }

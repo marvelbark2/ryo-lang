@@ -1,0 +1,5 @@
+fn sacks(loaves: int) -> int {
+  let grams = loaves * 500
+  let loaves = grams.div(25_000)
+  loaves
+}

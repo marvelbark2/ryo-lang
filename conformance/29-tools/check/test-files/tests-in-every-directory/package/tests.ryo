@@ -1,0 +1,11 @@
+pub let sample_rows = [10, 40, 25]
+
+private fn ends(widths: [int]) -> int { widths.sum() }
+
+test "a rug" {
+  expect_eq(warp(2, 10), 80)
+  expect_eq(widest(), 40)
+  expect_eq(ends(sample_rows), 75)
+}
+
+test "shades from below" { expect(dyes.Shade.pale < dyes.Shade.deep) }

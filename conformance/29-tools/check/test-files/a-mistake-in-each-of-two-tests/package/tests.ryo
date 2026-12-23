@@ -1,0 +1,10 @@
+test "a small rug" {
+  expect_eq(knots(4, 5), small_rug)
+}
+
+test "a wide rug" {
+  let rows = 10
+  for rows in 1..3 { expect(knots(rows, 1) == rows) }
+}
+
+test "no rug" { expect_eq(knots(0, 5), 0) }
