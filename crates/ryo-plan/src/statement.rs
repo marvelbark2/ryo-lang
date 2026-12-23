@@ -28,6 +28,11 @@
 //! one that is used again keeps its number. One that no kept fragment uses is
 //! not sent, and a [`Value::Computed`] that is not sent is not computed.
 //!
+//! The parameters of the parts that are spliced in are numbered together with
+//! those of the statement. `Parameter(0)` of a part, of a step of its
+//! `select` and of the statement are three parameters. A part that gives
+//! several clauses, or one clause twice, sends each of its own once.
+//!
 //! ## Rows
 //!
 //! [`Step::rows`] says how a row of the answer becomes a value: a list of
@@ -56,7 +61,9 @@
 //!
 //! A `for` over a query value needs no plan of a statement. It sends the
 //! clauses from [`Clause::Select`] to [`Clause::Offset`] in the order of the
-//! enum, with the keywords between them. Inside a transaction it reads row by
+//! enum, with the keywords between them. [`Clause::Past`] has no keyword: from
+//! the second batch on it belongs to the condition, in parentheses and after an
+//! `and`, and before that it is not sent. Inside a transaction it reads row by
 //! row, and otherwise in batches.
 //!
 //! ## Aliases
@@ -135,7 +142,8 @@ pub struct PartPlan {
     /// The tables. All but the first one of a chain begin with their own blank
     /// or comma.
     pub from: Box<[Fragment]>,
-    /// Conditions, all of which have to hold.
+    /// Conditions, all of which have to hold. Each fragment is one of them, and
+    /// not a piece of one.
     pub filter: Box<[Fragment]>,
     /// By what the rows are ordered. The keys of a chain stand in the order of
     /// its parts, but the key of the table, which the first part has, goes to
@@ -144,7 +152,7 @@ pub struct PartPlan {
     /// For each row of another table that a condition or a key reads and that
     /// has to be there: whether this caller may read it. A row for which one
     /// is false is not filtered out. It is an error, or the row would be
-    /// missing without a word.
+    /// missing without a word. Each fragment is one of these questions.
     pub needs: Box<[Fragment]>,
     /// The operand that says how many rows there are at most.
     pub limit: Option<u32>,
@@ -241,27 +249,38 @@ pub enum Piece {
 }
 
 /// What a splice puts in of a chain of parts, without a keyword.
+///
+/// The chain is gone through from its first part to its last, and of each part
+/// the fragments that are kept.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Clause {
     /// The text of the last `select`, then for a page or for batches the
-    /// values of the keys, then what [`Clause::Needs`] gives. If the last
-    /// column of a row is false, the statement ends with `Forbidden`.
+    /// values of the keys in the order of [`Clause::Order`], then what
+    /// [`Clause::Needs`] gives, with commas between them. If the last column
+    /// of a row is false, the statement ends with `Forbidden`.
     Select,
-    /// Every `from`, one after the other.
+    /// Every fragment of `from`, one after the other, with nothing between them.
     From,
-    /// Every `filter`, each in parentheses, with `and` between them; `true` if
-    /// there is none.
+    /// Every fragment of `filter`, each in parentheses of its own, with `and`
+    /// between them, whether they are of one part or of several; `true` if
+    /// none is kept.
     Where,
     /// That a row comes after the position. For one key that is its `past`. For
     /// more it is the `past` of the first or, where the `same` of the first
-    /// holds, what this says of the others.
+    /// holds, what this says of the others. Each `past` and `same` stands in
+    /// parentheses, and so does what is said of the others. What this gives
+    /// has an `or` outside of them, so the text around it has parentheses too.
+    /// Without a position there is nothing to put in, so it stands in a
+    /// fragment that is sent [`When::Past`].
     Past,
-    /// The `order` of every key, that of the table last.
+    /// The `order` of every key, that of the table last, with commas between
+    /// them.
     Order,
-    /// The limit; `null` without one. For a later batch it is what the ones
-    /// before have left of it.
+    /// The limit, sent as a `bigint`; `null` without one. For a later batch it
+    /// is what the ones before have left of it.
     Limit,
-    /// The offset; `null` without one, and for every batch but the first.
+    /// The offset, sent as a `bigint`; `null` without one, and for every batch
+    /// but the first.
     Offset,
     /// Every `needs`, put together as [`Clause::Where`] does. A statement
     /// without a [`Clause::Select`] has it in an aggregate, and a [`Refusal`]
@@ -490,7 +509,8 @@ pub enum Answer {
 pub struct Order {
     /// The keys: the column of the answer that holds each, and its type.
     pub keys: Box<[(u32, Stored)]>,
-    /// The names of the keys, for the signature of a cursor.
+    /// The names of the keys, for the signature of a cursor. Batches have
+    /// no cursor, and may leave them out.
     pub text: Box<str>,
 }
 

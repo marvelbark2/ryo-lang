@@ -47,7 +47,7 @@ p4 statement model.ryo:24:11
   answer rows
   statements 1
   tables tb0, tb6
-  indexes "tree_pkey"
+  indexes "tree_pkey", "bed_pkey"
 p7 statement api.ryo:28:5
   (t14, t0, t13?, t0, t18?, t4?, t1) -> (t31), waits
   step 0
@@ -139,7 +139,7 @@ p31 statement reports.ryo:21:3
   answer rows
   statements 2
   tables tb0, tb1, tb6
-  indexes "growers_pkey", "tree_bed_id_label_key"
+  indexes "growers_pkey", "tree_bed_id_label_key", "bed_pkey"
 p32 statement reports.ryo:24:38
   (t19, t3) -> (), waits
   step 0

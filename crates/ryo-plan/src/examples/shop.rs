@@ -35,7 +35,7 @@
 //!   fn track(search: Search) -> stream<Progress> = get "/parcels"
 //! }
 //!
-//! post "/orders" (wish: Wish) with { public: true, transaction: false, idempotent: true, rate_limit: rate(10, 1m) } {
+//! post "/orders" (wish: Wish) with { rate_limit: rate(10, 1m), idempotent: true, public: true, transaction: false } {
 //!   for line in wish.lines { require line.count < 40 else SoldOut(line.species) }
 //!   let quote = carrier.quote(wish.postcode, wish.lines.sum_of(l => l.count) * 2.5)
 //!   if quote == null { return respond({ reason: "Nobody drives there" }, status: 202) }
@@ -87,7 +87,13 @@ pub(super) struct Shop {
 }
 
 pub(super) fn add(plans: &mut Plans, model: &Model, text: CodecId) -> Shop {
-    let price = Node::leaf(TypeId::DECIMAL).with([Check::Limit(Limit::Scale(2))]);
+    let from_0 = Limit::Range {
+        low: Some(Number::Decimal(0)),
+        high: None,
+        below: false,
+    };
+    let price = Node::leaf(TypeId::DECIMAL);
+    let price = price.with([Check::Limit(from_0), Check::Limit(Limit::Scale(2))]);
     let quoted = plans.add(small_record(
         types::QUOTE,
         [("price", price), ("days", Node::leaf(TypeId::INT))],

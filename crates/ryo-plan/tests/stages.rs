@@ -73,6 +73,96 @@ fn a_stage_is_there_if_it_has_work() {
     assert_eq!(steps(&transaction), with(11));
 }
 
+/// Every method with every choice of what brings a stage or leaves one out,
+/// of routes and of socket routes.
+#[test]
+fn the_stages_of_every_choice() {
+    let n = nursery();
+    // It has each of these things.
+    let full = n.plans.route(n.rename).unwrap();
+    let limit = n.plans.route(n.trees).unwrap().endpoint.rate_limit.clone();
+    let ids = n.plans.route(n.trees).unwrap().endpoint.ids.clone();
+    let verbs = [Verb::Get, Verb::Post, Verb::Put, Verb::Patch, Verb::Delete];
+    for (choice, verb) in (0u32..1 << 9).flat_map(|c| verbs.map(|v| (c, v))) {
+        let has = |bit: u32| choice >> bit & 1 == 1;
+        let (guards, inputs, ids_too, uses) = (has(0), has(1), has(2), has(3));
+        let (limited, keyed) = (has(4), has(5));
+        let (safe, transaction, idempotent) = (has(6), has(7), has(8));
+        let mut route = full.clone();
+        route.verb = verb;
+        (route.safe, route.transaction, route.idempotent) = (safe, transaction, idempotent);
+        let e = &mut route.endpoint;
+        if !guards {
+            e.guards = [].into();
+        }
+        if !inputs {
+            e.inputs = [].into();
+        }
+        e.ids = if ids_too { ids.clone() } else { [].into() };
+        e.rate_limit = limit.clone().filter(|_| limited);
+        if let Some(limit) = &mut e.rate_limit {
+            limit.keyed = keyed;
+        }
+        if !uses {
+            route.middleware = [].into();
+        }
+
+        let mut expected = vec![1, 2, 3];
+        let mut when = |is: bool, step: u32| expected.extend(is.then_some(step));
+        when(verb != Verb::Get, 4);
+        when(guards || limited && keyed, 5);
+        when(uses, 6);
+        when(inputs || ids_too, 7);
+        when(idempotent, 0);
+        when(true, 8);
+        when(true, 9);
+        when(uses, 10);
+        when(transaction || safe, 11);
+        expected.extend([12, 13, 14]);
+        assert_eq!(steps(&route), expected, "{verb:?}, {choice:#b}");
+
+        let mut socket = n.plans.socket(n.live).unwrap().clone();
+        socket.endpoint = route.endpoint.clone();
+        let of_socket = socket.stages().map(|s| s.step().unwrap());
+        let mut before: Vec<u32> = expected
+            .into_iter()
+            .take_while(|s| (1..8).contains(s))
+            .collect();
+        before.retain(|s| *s != 6);
+        if verb == Verb::Get {
+            before.insert(3, 4);
+        }
+        assert_eq!(of_socket.collect::<Vec<_>>(), before, "{choice:#b}");
+
+        // Each has what belongs to it.
+        for stage in route.stages() {
+            match stage {
+                Stage::Admit { rate_limit, .. } => {
+                    assert_eq!(rate_limit.is_some(), limited && !keyed);
+                }
+                Stage::Origin { cors } => assert_eq!(cors, route.endpoint.cors),
+                Stage::Guards {
+                    guards: all,
+                    rate_limit,
+                } => {
+                    assert_eq!(all, &*route.endpoint.guards);
+                    assert_eq!(rate_limit.is_some(), limited && keyed);
+                }
+                Stage::Result { results, cache } => {
+                    assert_eq!((results, cache), (&*route.results, route.cache));
+                }
+                Stage::Commit {
+                    transaction: is,
+                    isolation,
+                } => {
+                    assert_eq!((is, isolation), (transaction, route.isolation));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The key of a limit can need what a guard found, so such a limit comes after
 /// them. One without a key comes first.
 #[test]

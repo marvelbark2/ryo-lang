@@ -338,7 +338,8 @@ pub enum Stage<'p> {
     /// (10) The functions of `use` finish, from the last of these to the
     /// first.
     MiddlewareOut(&'p [FuncId]),
-    /// (11) The transaction ends, or the snapshot that a safe route read.
+    /// (11) The transaction ends, or the snapshot that a safe route read. If
+    /// the transaction has to run again (§19.3), the stages from (5) on do.
     Commit {
         /// Whether there is a transaction.
         transaction: bool,

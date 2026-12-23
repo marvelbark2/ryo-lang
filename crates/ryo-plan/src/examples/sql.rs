@@ -1,9 +1,9 @@
 //! A notation for the texts of statements, since in Rust they come apart into
 //! more pieces than anybody wants to read.
 //!
-//! It is that of the text form: `$1` is the first parameter, `{a0}` alias 0,
-//! and `{%0 where}` the clause `where` of the query that is operand 0. What is
-//! none of these stays as it is.
+//! It is that of the text form without its escapes: `$1` is the first
+//! parameter, `{a0}` alias 0, and `{%0 where}` the clause `where` of the query
+//! that is operand 0. What is none of these stays as it is.
 
 use crate::statement::{Clause, Fragment, Piece, When};
 

@@ -333,9 +333,10 @@ impl Dice<'_> {
         }
     }
 
-    fn source(&mut self) -> Source {
+    /// Only a socket route has a connection.
+    fn source(&mut self, is_socket: bool) -> Source {
         match self.below(11) {
-            0 => Source::Connection,
+            0 if is_socket || self.slip() => Source::Connection,
             1 => Source::Path(self.codec()),
             2 => Source::PathRest,
             3 => Source::PathRow(self.lookup()),
@@ -349,15 +350,23 @@ impl Dice<'_> {
         }
     }
 
-    fn endpoint(&mut self) -> Endpoint {
-        let inputs = self.list(4, |d| Input {
-            name: d.name(),
-            ty: d.ty(),
-            source: d.source(),
-            default: d.maybe(Self::default),
+    fn endpoint(&mut self, is_socket: bool) -> Endpoint {
+        let mut has_rest = false;
+        let inputs = self.list(4, |d| {
+            let mut source = d.source(is_socket);
+            // A path ends once.
+            if source == Source::PathRest && std::mem::replace(&mut has_rest, true) {
+                source = Source::RawBody;
+            }
+            Input {
+                name: d.name(),
+                ty: d.ty(),
+                source,
+                default: d.maybe(Self::default),
+            }
         });
         // Those that come from the path stand in it, between other segments.
-        let mut path = Vec::new();
+        let (mut path, mut rest) = (Vec::new(), None);
         for (n, input) in (0..).zip(&inputs) {
             if self.flag() {
                 path.push(Segment::Literal(self.name()));
@@ -365,10 +374,12 @@ impl Dice<'_> {
             match input.source {
                 _ if self.slip() => path.push(Segment::Param(self.index(4))),
                 Source::Path(_) | Source::PathRow(_) => path.push(Segment::Param(n)),
-                Source::PathRest => path.push(Segment::Rest(n)),
+                Source::PathRest if self.slip() => path.push(Segment::Rest(n)),
+                Source::PathRest => rest = Some(Segment::Rest(n)),
                 _ => {}
             }
         }
+        path.extend(rest);
         Endpoint {
             path: path.into(),
             host: self.maybe(|d| d.setting(Self::name)),
@@ -397,7 +408,7 @@ impl Dice<'_> {
     }
 
     fn route_plan(&mut self) -> RoutePlan {
-        let endpoint = self.endpoint();
+        let endpoint = self.endpoint(false);
         let count = endpoint.inputs.len() as u32;
         RoutePlan {
             verb: self.verb(),
@@ -421,7 +432,7 @@ impl Dice<'_> {
 
     fn socket_plan(&mut self) -> SocketPlan {
         SocketPlan {
-            endpoint: self.endpoint(),
+            endpoint: self.endpoint(true),
             body: self.func(),
             incoming: self.content(),
             outgoing: self.content(),
@@ -502,7 +513,8 @@ impl Dice<'_> {
         });
         let sent: Box<[Sent]> = sent.collect();
         let named = (0..).zip(&sent).filter(|(_, s)| s.to == SentAs::Path);
-        let mut path: Vec<_> = named.map(|(n, _)| Segment::Param(n)).collect();
+        let sorts = [Segment::Param, Segment::Rest];
+        let mut path: Vec<_> = named.map(|(n, _)| self.of(&sorts)(n)).collect();
         path.push(Segment::Literal(self.name()));
         ClientPlan {
             client: self.name(),
@@ -534,6 +546,11 @@ struct Scope {
     keys: u32,
     has_position: bool,
     is_page: bool,
+    /// Whether a query gives the rows and what else the statement would have.
+    takes_over: bool,
+    /// Whether a select list may be put in: where it brings rows with it, and
+    /// in a part, which has its own beside them.
+    may_select: bool,
     /// How many columns the first step has.
     columns: u32,
     own: u32,
@@ -559,24 +576,32 @@ impl Dice<'_> {
     }
 
     fn stored(&mut self) -> Stored {
+        let column = self.column_type();
+        let has_codec = column == ColumnType::Jsonb || self.slip();
         Stored {
-            column: self.column_type(),
+            column,
             array: self.flag(),
-            json: self.maybe(Self::codec),
+            json: self.maybe(Self::codec).filter(|_| has_codec),
         }
     }
 
     fn pieces(&mut self, parameters: u32, scope: Scope) -> Box<[Piece]> {
+        let mut if_may = |may: bool, clause: Clause| match may || self.slip() {
+            true => clause,
+            false => Clause::From,
+        };
+        let select = if_may(scope.may_select, Clause::Select);
+        let past = if_may(scope.has_position, Clause::Past);
         self.list(3, |d| match d.below(4) {
             1 if parameters > 0 => Piece::Parameter(d.index(parameters)),
             2 => Piece::Alias(d.u32()),
             3 => Piece::Splice {
                 operand: d.index(scope.operands),
                 clause: d.of(&[
-                    Clause::Select,
+                    select,
                     Clause::From,
                     Clause::Where,
-                    Clause::Past,
+                    past,
                     Clause::Order,
                     Clause::Limit,
                     Clause::Offset,
@@ -629,6 +654,19 @@ impl Dice<'_> {
 
     fn step(&mut self, scope: Scope) -> Step {
         let parameters = self.parameters(scope);
+        if scope.takes_over {
+            let mut fragments = self.fragments(parameters.len() as u32, scope).into_vec();
+            fragments.push(Fragment::always([Piece::Splice {
+                operand: self.index(scope.operands),
+                clause: Clause::Select,
+            }]));
+            return Step {
+                fragments: fragments.into(),
+                parameters,
+                rows: [].into(),
+                refusals: [].into(),
+            };
+        }
         // Something is read by every step, so that any answer fits.
         let mut rows = vec![RowNode::Column {
             column: self.index(scope.columns),
@@ -680,9 +718,18 @@ impl Dice<'_> {
         let literal = self.maybe(|d| SqlId(d.index(LITERALS)));
         // Of a literal only the first column is named: a scalar has one.
         let columns = if literal.is_some() { 1 } else { 9 };
-        let order = |d: &mut Self| Order {
-            keys: d.list(2, |d| (d.index(columns), d.stored())),
-            text: d.words(),
+        let takes_over = self.flag();
+        // Only a page has a cursor, which is signed for the names.
+        let order = |d: &mut Self, is_page: bool| {
+            if takes_over && !d.slip() {
+                return Order::default();
+            }
+            let mut keys = d.list(1, |d| (d.index(columns), d.stored())).into_vec();
+            keys.push((d.index(columns), d.stored()));
+            Order {
+                keys: keys.into(),
+                text: if is_page { d.name() } else { d.words() },
+            }
         };
         let answer = match self.below(8) {
             0 => Answer::Rows,
@@ -694,11 +741,11 @@ impl Dice<'_> {
             6 => Answer::Page {
                 after: self.index(operands),
                 size: self.index(operands),
-                order: order(self),
+                order: order(self, true),
             },
             _ => Answer::Batches {
                 size: self.index(operands),
-                order: order(self),
+                order: order(self, false),
             },
         };
         let (keys, has_position, is_page) = match &answer {
@@ -706,12 +753,14 @@ impl Dice<'_> {
             Answer::Batches { order, .. } => (order.keys.len() as u32, true, false),
             _ => (0, false, false),
         };
-        let steps = 1 + self.below(3);
+        let steps = if takes_over { 1 } else { 1 + self.below(3) };
         let scope = |own| Scope {
             operands,
             keys,
             has_position,
             is_page,
+            takes_over,
+            may_select: takes_over,
             columns,
             own,
             steps,
@@ -731,13 +780,24 @@ impl Dice<'_> {
     fn part_plan(&mut self) -> PartPlan {
         let signature = self.signature(1);
         let operands = signature.params.len() as u32;
-        let keys = self.below(3);
-        let steps = self.below(3);
+        // One that goes on from another has what it wants. A first one has all
+        // that a query needs, or is an `Sql` with its text alone.
+        let base = self.maybe(|d| d.index(operands));
+        let is_first = base.is_none();
+        let is_sql = is_first && self.flag();
+        let at_least = |least: u32, d: &mut Self| match is_sql && !d.slip() {
+            true => 0,
+            false => least + d.below(3 - least),
+        };
+        let least = u32::from(is_first);
+        let (keys, steps) = (at_least(least, self), at_least(least, self));
         let scope = |own| Scope {
             operands,
             keys,
             has_position: true,
             is_page: false,
+            takes_over: false,
+            may_select: true,
             columns: 9,
             own,
             steps,
@@ -752,15 +812,27 @@ impl Dice<'_> {
             past: self.pieces(count, scope(0)),
             same: self.pieces(count, scope(0)),
         });
+        let keys = keys.collect();
+        let mut from = self.fragments(count, scope(0));
+        if is_first && !is_sql && from.is_empty() && !self.slip() {
+            from = [Fragment::always(self.pieces(count, scope(0)))].into();
+        }
+        let has_more = !is_sql || self.slip();
         PartPlan {
-            keys: keys.collect(),
-            base: self.maybe(|d| d.index(operands)),
+            keys,
+            base,
             select: (0..steps).map(|own| self.step(scope(own))).collect(),
-            from: self.fragments(count, scope(0)),
-            filter: self.fragments(count, scope(0)),
-            needs: self.fragments(count, scope(0)),
-            limit: self.maybe(|d| d.index(operands)),
-            offset: self.maybe(|d| d.index(operands)),
+            from,
+            filter: match has_more {
+                true => self.fragments(count, scope(0)),
+                false => [].into(),
+            },
+            needs: match has_more {
+                true => self.fragments(count, scope(0)),
+                false => [].into(),
+            },
+            limit: self.maybe(|d| d.index(operands)).filter(|_| has_more),
+            offset: self.maybe(|d| d.index(operands)).filter(|_| has_more),
             parameters,
             tables: self.accesses(),
             indexes: self.list(2, Self::name),

@@ -25,7 +25,11 @@ struct Scope<'a> {
 
 impl Checker<'_> {
     fn stored(&self, s: &Stored) -> Checked {
-        self.codecs(s.json)
+        self.codecs(s.json)?;
+        rule(
+            s.json.is_none() || s.column == ColumnType::Jsonb,
+            "a codec for a column that is no `jsonb`",
+        )
     }
 
     fn accesses(&self, all: &[Access]) -> Checked {
@@ -36,10 +40,13 @@ impl Checker<'_> {
         all.iter().try_for_each(|p| match p {
             Piece::Sql(_) | Piece::Alias(_) => Ok(()),
             Piece::Parameter(n) => there("parameter", *n, parameters),
-            Piece::Splice {
-                operand: n,
-                clause: _,
-            } => operand(*n, scope.signature),
+            Piece::Splice { operand: n, clause } => {
+                operand(*n, scope.signature)?;
+                rule(
+                    scope.has_position || *clause != Clause::Past,
+                    "a position to go on from in what has no pages",
+                )
+            }
         })
     }
 
@@ -162,7 +169,21 @@ impl Checker<'_> {
         Ok(())
     }
 
-    fn order(&self, o: &Order, scope: &Scope<'_>) -> Checked {
+    /// Checks the order of a page or of batches. It is that of the query if
+    /// one is taken over, and the statement's own otherwise.
+    fn order(&self, o: &Order, takes_over: bool, scope: &Scope<'_>) -> Checked {
+        if takes_over {
+            return rule(
+                *o == Order::default(),
+                "an order beside that of the query that is taken over",
+            );
+        }
+        rule(!o.keys.is_empty(), "a page or batches without an order")?;
+        // No cursor of a batch is signed.
+        rule(
+            !scope.is_page || !o.text.is_empty(),
+            "a page without the names of its order",
+        )?;
         o.keys.iter().try_for_each(|(column, stored)| {
             column_of(0, *column, scope)?;
             self.stored(stored)
@@ -195,27 +216,8 @@ impl Checker<'_> {
         let first = p.steps.first();
         let first = first.ok_or(Problem::Rule("a statement without a step"))?;
         self.steps(&p.steps, &scope)?;
-        let makes_rows = match &p.answer {
-            Answer::Rows | Answer::First | Answer::Value => true,
-            Answer::One(table) => {
-                table.map_or(Ok(()), |t| self.table(t))?;
-                true
-            }
-            Answer::Page { after, size, order } => {
-                operand(*after, &p.signature)?;
-                operand(*size, &p.signature)?;
-                self.order(order, &scope)?;
-                true
-            }
-            Answer::Batches { size, order } => {
-                operand(*size, &p.signature)?;
-                self.order(order, &scope)?;
-                true
-            }
-            Answer::Affected | Answer::Done => false,
-        };
-        let mut pieces = first.fragments.iter().flat_map(|f| &f.pieces);
-        let takes_rows = pieces.any(|p| {
+        let fragments = p.steps.iter().flat_map(|s| &s.fragments);
+        let takes_over = fragments.flat_map(|f| &f.pieces).any(|p| {
             matches!(
                 p,
                 Piece::Splice {
@@ -225,7 +227,31 @@ impl Checker<'_> {
             )
         });
         rule(
-            !makes_rows || takes_rows || !first.rows.is_empty(),
+            !takes_over
+                || (p.steps.len() == 1 && first.rows.is_empty() && first.refusals.is_empty()),
+            "rows, refusals or steps beside those of the query that is taken over",
+        )?;
+        let makes_rows = match &p.answer {
+            Answer::Rows | Answer::First | Answer::Value => true,
+            Answer::One(table) => {
+                table.map_or(Ok(()), |t| self.table(t))?;
+                true
+            }
+            Answer::Page { after, size, order } => {
+                operand(*after, &p.signature)?;
+                operand(*size, &p.signature)?;
+                self.order(order, takes_over, &scope)?;
+                true
+            }
+            Answer::Batches { size, order } => {
+                operand(*size, &p.signature)?;
+                self.order(order, takes_over, &scope)?;
+                true
+            }
+            Answer::Affected | Answer::Done => false,
+        };
+        rule(
+            !makes_rows || takes_over || !first.rows.is_empty(),
             "an answer of rows that are not read",
         )?;
         p.on.map_or(Ok(()), |n| operand(n, &p.signature))?;
@@ -245,7 +271,14 @@ impl Checker<'_> {
         for n in [p.base, p.limit, p.offset].into_iter().flatten() {
             operand(n, &p.signature)?;
         }
+        if p.base.is_none() {
+            first_part(p)?;
+        }
         self.steps(&p.select, &scope)?;
+        rule(
+            p.select.first().is_none_or(|s| !s.rows.is_empty()),
+            "a select that reads nothing",
+        )?;
         let count = p.parameters.len();
         for fragments in [&p.from, &p.filter, &p.needs] {
             self.fragments(fragments, count, &scope)?;
@@ -321,6 +354,23 @@ impl Checker<'_> {
             l.columns.iter().try_for_each(|c| named(&c.name))?;
         }
         l.database.as_ref().map_or(Ok(()), |d| named(d))
+    }
+}
+
+/// Whether a part that goes on from no other has what makes it the first of a
+/// query, or is the one part of an `Sql`.
+fn first_part(p: &PartPlan) -> Checked {
+    let is_sql = p.select.is_empty() && p.keys.is_empty();
+    if is_sql {
+        rule(
+            p.filter.is_empty() && p.needs.is_empty() && p.limit.or(p.offset).is_none(),
+            "an `sql` value that has more than its text",
+        )
+    } else {
+        rule(
+            !p.select.is_empty() && !p.from.is_empty() && !p.keys.is_empty(),
+            "a query without a select list, a table and the key of it",
+        )
     }
 }
 

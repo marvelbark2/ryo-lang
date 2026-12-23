@@ -15,7 +15,7 @@ use ryo_plan::id::{
 use ryo_plan::literal::{SqlLiteral, SqlPiece};
 use ryo_plan::markup::{HoleValue, MarkupPiece};
 use ryo_plan::route::{Guard, Segment, Source};
-use ryo_plan::statement::{Answer, Fragment, Piece, RowError, RowNode, Value, When};
+use ryo_plan::statement::{Answer, Clause, Fragment, Order, Piece, RowError, RowNode, Value, When};
 use ryo_plan::table::{ObjectKind, Table, TableKey};
 use ryo_plan::work::{Cron, Every};
 use ryo_plan::{Counts, Plan, Plans};
@@ -528,6 +528,18 @@ const INDICES: &[Case] = &[
         on(p.n.prunings_since)
     }),
     index("parameter", |p| {
+        plan!(p, Part, p.n.prunings_since).keys[0].same = [Piece::Parameter(NOWHERE)].into();
+        on(p.n.prunings_since)
+    }),
+    index("parameter", |p| {
+        plan!(p, Part, p.n.prunings_since).keys[0].value = [Piece::Parameter(NOWHERE)].into();
+        on(p.n.prunings_since)
+    }),
+    index("parameter", |p| {
+        plan!(p, Part, p.n.prunings_since).keys[0].order = [Piece::Parameter(NOWHERE)].into();
+        on(p.n.prunings_since)
+    }),
+    index("parameter", |p| {
         let needs = Fragment::always([Piece::Parameter(NOWHERE)]);
         plan!(p, Part, p.n.prunings_of_a_bed).needs[0] = needs;
         on(p.n.prunings_of_a_bed)
@@ -542,6 +554,14 @@ const INDICES: &[Case] = &[
             panic!("no column");
         };
         *column = NOWHERE;
+        on(p.n.growth)
+    }),
+    index("column", |p| {
+        let rows = &mut plan!(p, Statement, p.n.growth).steps[0].rows;
+        let RowNode::Record { present, .. } = rows.last_mut().unwrap() else {
+            panic!("no record");
+        };
+        *present = Some(NOWHERE);
         on(p.n.growth)
     }),
     index("column", |p| {
@@ -586,6 +606,10 @@ const INDICES: &[Case] = &[
         on(p.n.prunings_since)
     }),
 ];
+
+const TAKEN_OVER: &str = "rows, refusals or steps beside those of the query that is taken over";
+const FIRST_PART: &str = "a query without a select list, a table and the key of it";
+const ONLY_TEXT: &str = "an `sql` value that has more than its text";
 
 /// The other rules.
 const RULES: &[Case] = &[
@@ -810,6 +834,11 @@ const RULES: &[Case] = &[
         fields[0].node = 3;
         on(p.n.branch)
     }),
+    rule("a plan that is no codec where one is named", |p| {
+        let job = CodecId(p.n.confirm.0);
+        plan!(p, Codec, p.n.branch).nodes[0].shape = Shape::Program(job);
+        on(p.n.branch)
+    }),
     rule("a codec program that is only itself", |p| {
         let node = Node::new(types::BRANCH, Shape::Program(p.n.branch));
         plan!(p, Codec, p.n.branch).nodes = [node].into();
@@ -860,6 +889,18 @@ const RULES: &[Case] = &[
     rule("a value from the path that no segment names", |p| {
         plan!(p, Client, p.n.quote).sent[1].to = SentAs::Path;
         on(p.n.quote)
+    }),
+    rule("a segment after the rest of a path", |p| {
+        let endpoint = &mut plan!(p, Route, p.n.trees).endpoint;
+        endpoint.inputs[0].source = Source::PathRest;
+        // `/api/beds/{bed...}/trees`
+        assert_eq!(endpoint.path.len(), 4);
+        endpoint.path[2] = Segment::Rest(0);
+        on(p.n.trees)
+    }),
+    rule("a connection for what is no socket route", |p| {
+        plan!(p, Route, p.n.order).endpoint.inputs[0].source = Source::Connection;
+        on(p.n.order)
     }),
     rule(
         "a client function that does not send each of its operands",
@@ -929,6 +970,12 @@ const RULES: &[Case] = &[
         steps[0].fragments[1].when = When::Past;
         on(p.n.fell)
     }),
+    rule("a position to go on from in what has no pages", |p| {
+        let steps = &mut plan!(p, Statement, p.n.fell).steps;
+        let clause = Clause::Past;
+        steps[0].fragments[1] = Fragment::always([Piece::Splice { operand: 0, clause }]);
+        on(p.n.fell)
+    }),
     rule("the size of a page in what has no pages", |p| {
         let steps = &mut plan!(p, Statement, p.n.labels).steps;
         steps[0].parameters[3].value = Value::PageSize;
@@ -967,6 +1014,103 @@ const RULES: &[Case] = &[
         plan!(p, Statement, p.n.fell).answer = Answer::Rows;
         on(p.n.fell)
     }),
+    // What a statement has of its own beside a query that it takes over.
+    rule(TAKEN_OVER, |p| {
+        let row = plan!(p, Statement, p.n.fell).steps[0].refusals[1].clone();
+        plan!(p, Statement, p.n.pruning_page).steps[0].refusals = [row].into();
+        on(p.n.pruning_page)
+    }),
+    rule(TAKEN_OVER, |p| {
+        let row = plan!(p, Statement, p.n.forget).steps[0].rows.clone();
+        plan!(p, Statement, p.n.pruning_page).steps[0].rows = row;
+        on(p.n.pruning_page)
+    }),
+    rule(TAKEN_OVER, |p| {
+        let further = plan!(p, Statement, p.n.overview).steps[1].clone();
+        let steps = &mut plan!(p, Statement, p.n.pruning_page).steps;
+        *steps = [steps[0].clone(), further].into();
+        on(p.n.pruning_page)
+    }),
+    rule(
+        "an order beside that of the query that is taken over",
+        |p| {
+            let Answer::Batches { order, .. } = plan!(p, Statement, p.n.labels).answer.clone()
+            else {
+                panic!("no batches");
+            };
+            *order_of(p, p.n.pruning_page) = order;
+            on(p.n.pruning_page)
+        },
+    ),
+    rule(
+        "an order beside that of the query that is taken over",
+        |p| {
+            order_of(p, p.n.pruning_page).text = "id".into();
+            on(p.n.pruning_page)
+        },
+    ),
+    rule("a page or batches without an order", |p| {
+        *order_of(p, p.n.tree_page) = Order::default();
+        let steps = &mut plan!(p, Statement, p.n.tree_page).steps;
+        for parameter in &mut steps[0].parameters {
+            if let Value::Position(_) = parameter.value {
+                parameter.value = Value::PageSize;
+            }
+        }
+        on(p.n.tree_page)
+    }),
+    rule("a page or batches without an order", |p| {
+        *order_of(p, p.n.labels) = Order::default();
+        let steps = &mut plan!(p, Statement, p.n.labels).steps;
+        steps[0].parameters[2].value = Value::Operand(0);
+        on(p.n.labels)
+    }),
+    rule("a page without the names of its order", |p| {
+        order_of(p, p.n.tree_page).text = "".into();
+        on(p.n.tree_page)
+    }),
+    rule("a codec for a column that is no `jsonb`", |p| {
+        let codec = p.codec_of(types::MEASURED);
+        let steps = &mut plan!(p, Statement, p.n.fell).steps;
+        steps[0].parameters[1].stored.json = Some(CodecId(codec.0));
+        on(p.n.fell)
+    }),
+    // Query values: what their first part has, or an `Sql`.
+    rule(FIRST_PART, |p| {
+        plan!(p, Part, p.n.prunings_since).keys = [].into();
+        plan!(p, Part, p.n.prunings_since).parameters = [].into();
+        on(p.n.prunings_since)
+    }),
+    rule(FIRST_PART, |p| {
+        plan!(p, Part, p.n.prunings_since).select = [].into();
+        on(p.n.prunings_since)
+    }),
+    rule(FIRST_PART, |p| {
+        plan!(p, Part, p.n.prunings_since).from = [].into();
+        on(p.n.prunings_since)
+    }),
+    rule("a select that reads nothing", |p| {
+        plan!(p, Part, p.n.prunings_since).select[0].rows = [].into();
+        on(p.n.prunings_since)
+    }),
+    rule(ONLY_TEXT, |p| {
+        plan!(p, Part, p.n.since).limit = Some(0);
+        on(p.n.since)
+    }),
+    rule(ONLY_TEXT, |p| {
+        plan!(p, Part, p.n.since).offset = Some(0);
+        on(p.n.since)
+    }),
+    rule(ONLY_TEXT, |p| {
+        let part = plan!(p, Part, p.n.since);
+        part.filter = part.from.clone();
+        on(p.n.since)
+    }),
+    rule(ONLY_TEXT, |p| {
+        let part = plan!(p, Part, p.n.since);
+        part.needs = part.from.clone();
+        on(p.n.since)
+    }),
     // Tables.
     rule("a table that is not in the order of the names", |p| {
         p.tables.swap(0, 1);
@@ -1003,6 +1147,14 @@ const RULES: &[Case] = &[
     }),
 ];
 
+/// The order of a page or of batches.
+fn order_of(p: &mut Parts, id: StatementId) -> &mut Order {
+    match &mut plan!(p, Statement, id).answer {
+        Answer::Page { order, .. } | Answer::Batches { order, .. } => order,
+        _ => panic!("no order"),
+    }
+}
+
 fn cron(p: &mut Parts, change: fn(&mut Cron)) -> Entry {
     let id = p.n.schedules[1];
     let Every::Cron(cron) = &mut plan!(p, Schedule, id).every else {
@@ -1021,12 +1173,52 @@ fn the_example_keeps_the_rules() {
 
 #[test]
 fn what_breaks_a_rule_is_refused() {
-    for (n, case) in INDICES.iter().chain(RULES).enumerate() {
+    let mut wrong = Vec::new();
+    for case in INDICES.iter().chain(RULES) {
         let mut parts = Parts::new();
         let entry = (case.change)(&mut parts);
-        let error = parts.together().check(&COUNTS).expect_err("a refusal");
-        let expected = (entry, case.problem);
-        assert_eq!((error.entry, error.problem), expected, "case {n}");
+        let error = parts.together().check(&COUNTS).err();
+        let found = error.map(|e| (e.entry, e.problem));
+        if found != Some((entry, case.problem)) {
+            wrong.push(((entry, case.problem), found));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What looks like a fault and is none.
+#[test]
+fn what_keeps_the_rules_is_taken() {
+    let changes: [fn(&mut Parts); 6] = [
+        // A client function can send the end of a path, and one value twice.
+        |p| plan!(p, Client, p.n.quote).path[1] = Segment::Rest(0),
+        |p| {
+            let path = [Segment::Param(0), Segment::Param(0)];
+            plan!(p, Client, p.n.quote).path = path.into();
+        },
+        // Batches have no cursor that would be signed.
+        |p| order_of(p, p.n.labels).text = "".into(),
+        // A change that nobody may be refused reads nothing.
+        |p| {
+            let change = plan!(p, Statement, p.n.fell);
+            change.answer = Answer::Done;
+            change.steps[0].rows = [].into();
+            change.steps[0].refusals = [].into();
+        },
+        // One condition of a query, or none.
+        |p| plan!(p, Part, p.n.prunings_since).filter = [].into(),
+        // An `sql` value of nothing.
+        |p| {
+            plan!(p, Part, p.n.since).from = [].into();
+            plan!(p, Part, p.n.since).parameters = [].into();
+        },
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        let mut parts = Parts::new();
+        change(&mut parts);
+        let plans = parts.together();
+        assert!(plans != nursery().plans, "change {n} changes nothing");
+        assert_eq!(plans.check(&COUNTS), Ok(()), "change {n}");
     }
 }
 

@@ -25,17 +25,28 @@
 //! - *Routes and client functions.* A segment of a path names an input that
 //!   comes from the path, a [`Segment::Rest`](crate::route::Segment::Rest)
 //!   the one that is the rest of it, and each such input is named by a
-//!   segment. A client function sends as many values as it has operands.
+//!   segment. In a route nothing follows the rest. A client function sends as many values
+//!   as it has operands. Those that go into its path are named by segments
+//!   too, of either sort. Only a socket route has a
+//!   [`Source::Connection`](crate::route::Source::Connection).
 //! - *Statements and parts.* There is a step. A piece names a parameter of its
 //!   step or part. The operand of a condition is a `bool`. A row node names
 //!   earlier ones, [`RowNode::Rows`](crate::statement::RowNode::Rows) a later
 //!   step, and [`Value::Keys`](crate::statement::Value::Keys) an earlier one. A
 //!   step after the first reads something, and so does the first if the answer
 //!   is made of rows, unless it splices a select list in. A page or batches are
-//!   what [`When::Past`](crate::statement::When::Past) needs, a page is what
+//!   what [`When::Past`](crate::statement::When::Past) and
+//!   [`Clause::Past`](crate::statement::Clause::Past) need, a page is what
 //!   [`Value::PageSize`](crate::statement::Value::PageSize) needs, and a
 //!   position is that of a key that there is. The columns of the first step of
-//!   an `sql` literal are the literal's.
+//!   an `sql` literal are the literal's. A codec program is for `jsonb`.
+//! - *An order.* A page and batches have the keys of one, and a page has their
+//!   names, for its cursor. If a select list is spliced in, the query that has
+//!   it gives all of this, and the statement has no order, rows, refusals or
+//!   further steps of its own.
+//! - *Query values.* A part that goes on from no other has a select list, a
+//!   table and a key, or it is an `Sql` and has a text and nothing else that a
+//!   clause is made of. A select list reads something.
 //! - *Markup.* A constant is not empty, and does not follow another.
 //! - *The rest.* No two jobs have one name, and no two handlers. The default of
 //!   an `env` is a constant. The sets of a [`Cron`](crate::work::Cron) hold

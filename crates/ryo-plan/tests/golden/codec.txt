@@ -84,6 +84,7 @@ p38 codec office.ryo:5:6
     "name" .0 = n0
 p48 codec shop.ryo:15:6
   n0 t2: leaf
+    range 0d..
     scale 2
   n1 t1: leaf
   n2 t58: record

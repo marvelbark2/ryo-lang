@@ -307,6 +307,26 @@ fn a_statement_with_a_further_step() {
     assert!(rows.any(|r| matches!(r, RowNode::Record { ty, present: Some(_), .. } if ty.nullable)));
 }
 
+/// Whoever sends the policy of a tree looks a bed up by its key, and says so.
+#[test]
+fn indexes_that_a_policy_uses() {
+    let n = nursery();
+    let mut seen = 0;
+    for (id, plan) in n.plans.iter() {
+        let Plan::Statement(p) = plan else {
+            continue;
+        };
+        let pieces = p.steps.iter().flat_map(|s| &s.fragments);
+        let pieces = pieces.filter(|f| f.when == When::Enforced);
+        let mut pieces = pieces.flat_map(|f| &f.pieces);
+        if pieces.any(|p| matches!(p, Piece::Sql(s) if s.contains("from bed "))) {
+            assert!(p.indexes.contains(&"bed_pkey".into()), "{id}");
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 6);
+}
+
 fn clauses(pieces: &[Piece]) -> Vec<Clause> {
     let clauses = pieces.iter().filter_map(|p| match p {
         Piece::Splice { clause, .. } => Some(*clause),
@@ -466,6 +486,18 @@ fn client_functions_and_env() {
         ClientAnswer::Value(Content::Json(_))
     ));
     assert!(quote.signature.results[0].nullable);
+    // What the other side answers is checked, so its bounds are there.
+    let ClientAnswer::Value(Content::Json(answer)) = quote.answer else {
+        panic!("a value");
+    };
+    let from_0 = Limit::Range {
+        low: Some(Number::Decimal(0)),
+        high: None,
+        below: false,
+    };
+    let price = &n.plans.codec(answer).unwrap().nodes[0];
+    let checks = [Check::Limit(from_0), Check::Limit(Limit::Scale(2))];
+    assert_eq!(*price.checks, checks);
     let book = n.plans.client(n.book).unwrap();
     assert!(book.idempotent && book.answer == ClientAnswer::Nothing);
     let track = n.plans.client(n.track).unwrap();

@@ -1,8 +1,9 @@
 //! A stored run has a name, and a worker finds with it what to call.
 
 use ryo_plan::Plans;
-use ryo_plan::examples::nursery;
-use ryo_plan::id::JobId;
+use ryo_plan::check::Entry;
+use ryo_plan::examples::{COUNTS, nursery};
+use ryo_plan::id::{HandlerPlanId, JobId, PlanId};
 
 #[test]
 fn a_job_is_found_by_its_name() {
@@ -75,4 +76,39 @@ fn the_index_follows_the_plans() {
     plans.define(reserved, last);
     let ids = ["a", "b", "c", "d"].map(|name| plans.job(name).unwrap().0);
     assert_eq!(ids, [JobId(1), JobId(2), JobId(0), JobId(3)]);
+}
+
+/// Handlers too are found whatever the order in which they came.
+#[test]
+fn the_index_puts_handlers_in_order() {
+    let n = nursery();
+    let handler = n.plans.handler_plan(n.on_measured).unwrap();
+    let mut plans = Plans::new();
+    for name in ["c", "a", "b"] {
+        let mut handler = handler.clone();
+        handler.name = name.into();
+        plans.add(handler);
+    }
+    let ids = ["a", "b", "c"].map(|name| plans.handler(name).unwrap().0);
+    assert_eq!(ids, [HandlerPlanId(1), HandlerPlanId(2), HandlerPlanId(0)]);
+}
+
+/// Of several names that come twice, the error is about the first plan that
+/// has one of an earlier plan.
+#[test]
+fn the_first_repeated_name_is_told() {
+    let n = nursery();
+    let first = n.plans.len() as u32;
+    let mut jobs = n.plans.clone();
+    for id in [n.tally, n.confirm] {
+        jobs.add(jobs.job_plan(id).unwrap().clone());
+    }
+    let mut handlers = n.plans.clone();
+    for id in [n.tallied, n.on_measured] {
+        handlers.add(handlers.handler_plan(id).unwrap().clone());
+    }
+    for plans in [jobs, handlers] {
+        let error = plans.check(&COUNTS).unwrap_err();
+        assert_eq!(error.entry, Entry::Plan(PlanId(first)), "{error}");
+    }
 }

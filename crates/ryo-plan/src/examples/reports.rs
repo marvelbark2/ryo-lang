@@ -92,7 +92,8 @@ pub(super) fn add(plans: &mut Plans) -> Reports {
     }
 }
 
-/// The literals, in the order of the source.
+/// The literals, each at the place that is its number
+/// ([`names::literals`](super::names::literals)).
 fn literals() -> [SqlLiteral; 6] {
     let of = |stored: Stored| SqlType {
         column: stored.column,
@@ -319,7 +320,9 @@ fn overview() -> StatementPlan {
         ]
         .into(),
         tables: read([tables::BED, tables::GROWER, tables::TREE]),
-        indexes: ["growers_pkey".into(), "tree_bed_id_label_key".into()].into(),
+        indexes: ["growers_pkey", "tree_bed_id_label_key", "bed_pkey"]
+            .map(Into::into)
+            .into(),
         ..statement(
             Answer::Rows,
             Signature::waiting([], [types::BED_LINES.into()]),

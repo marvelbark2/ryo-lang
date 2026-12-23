@@ -3,20 +3,20 @@
 
 use core::fmt::{self, Display, Formatter};
 
-use super::{Lines, by, flags, micros, operand, quoted, setting};
+use super::{Lines, by, flags, micros, operand, quoted, segment, setting};
 use crate::client::{ClientAnswer, ClientPlan, SentAs};
 use crate::common::Isolation;
 use crate::markup::{AttributeKind, Escape, HoleValue, MarkupPiece, MarkupPlan};
 use crate::route::{
-    Endpoint, ErrorPagePlan, Guard, RateLimit, Resolve, ResultPlan, ResultRow, RoutePlan, Segment,
-    SocketPlan, Source, Stage,
+    Endpoint, ErrorPagePlan, Guard, Invalid, RateLimit, Resolve, ResultPlan, ResultRow, RoutePlan,
+    Segment, SocketPlan, Source, Stage,
 };
 
 /// A path, whose holes show the numbers of their values.
 fn path(segments: &[Segment]) -> impl Display + '_ {
     by(move |f| {
         segments.iter().try_for_each(|s| match s {
-            Segment::Literal(text) => write!(f, "/{}", text.escape_debug()),
+            Segment::Literal(text) => write!(f, "/{}", segment(text)),
             Segment::Param(n) => write!(f, "/{{{n}}}"),
             Segment::Rest(n) => write!(f, "/{{{n}...}}"),
         })?;
@@ -51,6 +51,13 @@ impl Display for RateLimit {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let keyed = if self.keyed { " by key" } else { "" };
         write!(f, "{} of {}{keyed}", self.value, quoted(&self.scope))
+    }
+}
+
+impl Display for Invalid {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid {} with", self.page)?;
+        self.inputs.iter().try_for_each(|n| write!(f, " {n}"))
     }
 }
 
@@ -149,10 +156,7 @@ impl Lines<'_, '_> {
                 part(f, "rows", &rows)?;
                 part(f, "request", &others)?;
                 f.write_str(if endpoint.ids.is_empty() { "" } else { " ids" })?;
-                invalid.map_or(Ok(()), |i| {
-                    write!(f, ", invalid {} with", i.page)?;
-                    i.inputs.iter().try_for_each(|n| write!(f, " {n}"))
-                })
+                invalid.map_or(Ok(()), |i| write!(f, ", {i}"))
             }
             Stage::Idempotent => f.write_str("the answer of before, if there is one"),
             Stage::Handler(h) => write!(f, "handler {h}"),
@@ -186,6 +190,10 @@ impl Lines<'_, '_> {
         self.line(format_args!("{} {}", p.verb, path(&p.endpoint.path)))?;
         self.below(|out| p.stages().try_for_each(|s| out.stage(&s)))?;
         self.endpoint(&p.endpoint)?;
+        // Else it stands beside the inputs.
+        if !p.stages().any(|s| matches!(s, Stage::Inputs { .. })) {
+            p.invalid.iter().try_for_each(|i| self.line(i))?;
+        }
         self.maybe("error page", p.error_page)?;
         self.list(
             "is",
@@ -224,7 +232,7 @@ impl Lines<'_, '_> {
         let below = by(|f| {
             f.write_str(if p.path.is_empty() { "/" } else { "" })?;
             let mut segments = p.path.iter();
-            segments.try_for_each(|s| write!(f, "/{}", s.escape_debug()))
+            segments.try_for_each(|s| write!(f, "/{}", segment(s)))
         });
         self.line(format_args!("below {below}"))?;
         self.line(format_args!("page {}", p.page))

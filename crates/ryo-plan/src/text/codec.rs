@@ -21,7 +21,10 @@ impl Display for Number {
                 let point = if digits.is_empty() { "" } else { "." };
                 write!(f, "{sign}{}{point}{digits}d", n / ONE)
             }
-            Number::Float(bits) => write!(f, "{:?}f", f64::from_bits(*bits)),
+            Number::Float(bits) => match f64::from_bits(*bits) {
+                n if n.is_nan() => write!(f, "NaN({bits:#x})f"),
+                n => write!(f, "{n:?}f"),
+            },
             Number::Duration(n) => write!(f, "{n}us"),
         }
     }

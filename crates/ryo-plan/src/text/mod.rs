@@ -7,8 +7,8 @@
 //! an address: equal plans print the same text.
 //!
 //! The text is made to be read and compared, not to be read back. It shows every
-//! field of a value. What it does not show is where a text for the database
-//! comes apart into pieces, and which `NaN` a bound is.
+//! field of a value, and two plans that keep the rules and differ print two
+//! texts.
 //!
 //! # How to read it
 //!
@@ -24,8 +24,13 @@
 //!   which each is sent. In the text, `$1` is the first parameter in the list
 //!   below it, `{a0}` alias 0, and `{%0 where}` the clause `where` of the
 //!   query that is operand 0. The numbers that are sent to the database are
-//!   given after folding, and can be others.
-//! - Texts are in quotes, and escaped as Rust does it.
+//!   given after folding, and can be others. In an `sql` literal, `{sql0}` is
+//!   another literal and `{?}` an `Sql` that is known when the program runs.
+//! - A `$` or a `{` of the text itself stands there twice. `{|}` is where two
+//!   pieces meet that would read as one, and `{}` is a piece without text.
+//! - Texts are in quotes, and escaped as Rust does it. The files of places and
+//!   the segments of paths are escaped without quotes, in a segment also a
+//!   blank, a slash and a brace.
 //!
 //! ## Alternatives rejected
 //!
@@ -113,6 +118,69 @@ fn quoted(s: &str) -> impl Display + '_ {
     by(move |f| write!(f, "{s:?}"))
 }
 
+/// A segment of a path, or of the path of a group.
+fn segment(s: &str) -> impl Display + '_ {
+    by(move |f| {
+        s.chars().try_for_each(|c| match c {
+            ' ' | '/' | '{' => write!(f, "{}", c.escape_unicode()),
+            _ => write!(f, "{}", c.escape_debug()),
+        })
+    })
+}
+
+/// A text for the database, piece by piece. Constant text is told from what
+/// stands in braces or after a `$`.
+#[derive(Default)]
+struct SqlText {
+    text: String,
+    /// What the last piece was.
+    last: LastPiece,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum LastPiece {
+    /// Something that ends by itself, or nothing.
+    #[default]
+    Closed,
+    /// A text.
+    Text,
+    /// A parameter, which more digits would make another one.
+    Parameter,
+}
+
+impl SqlText {
+    fn constant(&mut self, s: &str) {
+        let Some(first) = s.chars().next() else {
+            self.text.push_str("{}");
+            self.last = LastPiece::Closed;
+            return;
+        };
+        let runs_on = match self.last {
+            LastPiece::Closed => false,
+            LastPiece::Text => true,
+            LastPiece::Parameter => first.is_ascii_digit(),
+        };
+        self.text.push_str(if runs_on { "{|}" } else { "" });
+        for c in s.chars() {
+            if matches!(c, '$' | '{') {
+                self.text.push(c);
+            }
+            self.text.push(c);
+        }
+        self.last = LastPiece::Text;
+    }
+
+    fn parameter(&mut self, n: u32) -> fmt::Result {
+        self.last = LastPiece::Parameter;
+        write!(self.text, "${}", u64::from(n) + 1)
+    }
+
+    fn hole(&mut self, what: impl Display) -> fmt::Result {
+        self.last = LastPiece::Closed;
+        write!(self.text, "{{{what}}}")
+    }
+}
+
 /// The name of an operand.
 fn operand(n: u32) -> impl Display {
     by(move |f| write!(f, "%{n}"))
@@ -161,11 +229,12 @@ impl Display for Signature {
     }
 }
 
-/// The file, the line and the column, both from 1.
+/// The file, escaped, and the line and the column, both from 1.
 impl Display for Place {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let (line, column) = (u64::from(self.at.line), u64::from(self.at.column));
-        write!(f, "{}:{}:{}", self.file, line + 1, column + 1)
+        let file = self.file.escape_debug();
+        write!(f, "{file}:{}:{}", line + 1, column + 1)
     }
 }
 

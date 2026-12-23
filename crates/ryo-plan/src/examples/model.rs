@@ -220,7 +220,7 @@ fn find_trees() -> StatementPlan {
         )]
         .into(),
         tables: read([tables::BED, tables::TREE]),
-        indexes: ["tree_pkey".into()].into(),
+        indexes: ["tree_pkey".into(), "bed_pkey".into()].into(),
         ..statement(
             Answer::Rows,
             Signature::waiting([types::TREE_IDS.into()], [types::TREE_IDS.into()]),

@@ -18,6 +18,9 @@ enum InPath {
     One,
     /// The rest.
     Rest,
+    /// Either: a client function says that a value goes into its path, and not
+    /// how much of the path it is.
+    Any,
     /// It comes from elsewhere.
     No,
 }
@@ -41,8 +44,9 @@ fn path(
             Segment::Rest(n) => (*n, InPath::Rest),
         };
         there(what, n, count)?;
+        let is = is(n as usize);
         rule(
-            is(n as usize) == wants,
+            is == wants || is == InPath::Any,
             "a segment of a path for a value that is not one",
         )?;
         named_by[n as usize] = true;
@@ -90,6 +94,11 @@ impl Checker<'_> {
                 _ => InPath::No,
             }
         })?;
+        let rest = e.path.iter().position(|s| matches!(s, Segment::Rest(_)));
+        rule(
+            rest.is_none_or(|n| n + 1 == e.path.len()),
+            "a segment after the rest of a path",
+        )?;
         e.host.as_ref().map_or(Ok(()), |h| self.named_setting(h))?;
         e.guards.iter().try_for_each(|g| match g {
             Guard::Require(f) => self.function(*f),
@@ -115,6 +124,11 @@ impl Checker<'_> {
 
     pub(super) fn route_plan(&self, p: &RoutePlan) -> Checked {
         self.endpoint(&p.endpoint)?;
+        let mut inputs = p.endpoint.inputs.iter();
+        rule(
+            inputs.all(|i| i.source != Source::Connection),
+            "a connection for what is no socket route",
+        )?;
         self.function(p.handler)?;
         p.results.iter().try_for_each(|r| self.result_id(*r))?;
         self.setting(&p.isolation)?;
@@ -203,7 +217,7 @@ impl Checker<'_> {
             "a client function that does not send each of its operands",
         )?;
         path(&p.path, "parameter", p.sent.len(), |n| match p.sent[n].to {
-            SentAs::Path => InPath::One,
+            SentAs::Path => InPath::Any,
             SentAs::Query | SentAs::Fields | SentAs::Body => InPath::No,
         })?;
         p.sent.iter().try_for_each(|s| {

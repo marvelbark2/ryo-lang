@@ -9,6 +9,10 @@ mod image;
 #[path = "plan_small.rs"]
 mod small;
 
+use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Mutex;
+
 use image::Raw;
 use ryo_ir::image::{ImageErrorKind, Section};
 use ryo_ir::plan::{counts, read};
@@ -21,7 +25,7 @@ use ryo_plan::id::{
 use ryo_plan::{Counts, Plans};
 
 /// What was changed: the bytes of a plan, the tables or the literals.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Hash, Debug)]
 enum Part {
     Plan(usize),
     Tables,
@@ -96,9 +100,22 @@ fn assert_ids(value: &str, plans: &Plans, counts: &Counts) {
     }
 }
 
-/// Reads damaged bytes. Values that are taken keep the rules, print, and are
-/// written as they were read.
-fn try_one(raw: &Raw, part: Part, of: &Counts, what: impl Fn() -> String) -> bool {
+/// The hashes of the texts of the values that were taken. Their bytes are of
+/// one form and all differ, so the values do, and no text may come twice.
+#[derive(Default)]
+struct Texts(Mutex<HashSet<u64>>);
+
+impl Texts {
+    fn is_new(&self, part: Part, text: &str) -> bool {
+        let mut hasher = DefaultHasher::new();
+        (part, text).hash(&mut hasher);
+        self.0.lock().unwrap().insert(hasher.finish())
+    }
+}
+
+/// Reads damaged bytes. Values that are taken keep the rules, print a text of
+/// their own, and are written as they were read.
+fn try_one(raw: &Raw, part: Part, of: &Counts, seen: &Texts, what: impl Fn() -> String) -> bool {
     let image = raw.image(of);
     let len = part.bytes(raw).len() as u64;
     let plans = match read(&image) {
@@ -124,15 +141,28 @@ fn try_one(raw: &Raw, part: Part, of: &Counts, what: impl Fn() -> String) -> boo
     };
     let own = counts(&image);
     assert_eq!(plans.check(&own), Ok(()));
-    let value = match part {
+    let print = |entries: Vec<Entry>| -> String {
+        let texts = entries.into_iter().map(|e| plans.entry(e).to_string());
+        texts.collect()
+    };
+    let (value, text) = match part {
         Part::Plan(n) => {
             let id = PlanId(n as u32);
-            assert!(!plans.entry(Entry::Plan(id)).to_string().is_empty());
-            format!("{:?}", plans.get(id).unwrap())
+            let value = format!("{:?}", plans.get(id).unwrap());
+            (value, print(vec![Entry::Plan(id)]))
         }
-        Part::Tables => format!("{:?}", plans.tables()),
-        Part::Literals => format!("{:?}", plans.literals()),
+        Part::Tables => {
+            let all = 0..plans.tables().len() as u32;
+            let text = print(all.map(|n| Entry::Table(TableId(n))).collect());
+            (format!("{:?}", plans.tables()), text)
+        }
+        Part::Literals => {
+            let all = 0..plans.literals().len() as u32;
+            let text = print(all.map(|n| Entry::Literal(SqlId(n))).collect());
+            (format!("{:?}", plans.literals()), text)
+        }
     };
+    assert!(seen.is_new(part, &text), "{}: the text of another", what());
     assert_ids(&value, &plans, &own);
     assert!(Raw::written(&plans, of) == *raw, "{}: another form", what());
     true
@@ -159,8 +189,12 @@ fn change_each(
     which: impl Fn(usize) -> Vec<u8> + Sync,
 ) -> (usize, usize) {
     let raw = Raw::written(plans, of);
+    let seen = Texts::default();
     let mut places = Vec::new();
     for part in Part::all(&raw) {
+        assert!(try_one(&raw, part, of, &seen, || format!(
+            "{part:?} as it is"
+        )));
         places.extend((0..part.bytes(&raw).len()).map(|at| (part, at)));
     }
     let taken = count(&places, |&(part, at)| {
@@ -170,7 +204,7 @@ fn change_each(
         for change in which(at) {
             part.bytes_mut(&mut raw)[at] = good ^ change;
             let what = || format!("{part:?}, byte {at} changed by {change:#04x}");
-            taken += usize::from(try_one(&raw, part, of, what));
+            taken += usize::from(try_one(&raw, part, of, &seen, what));
         }
         taken
     });
@@ -182,6 +216,7 @@ fn change_each(
 /// what is taken.
 fn cut_each(plans: &Plans, of: &Counts) -> usize {
     let raw = Raw::written(plans, of);
+    let seen = Texts::default();
     let mut cuts = Vec::new();
     for part in Part::all(&raw) {
         cuts.extend((0..part.bytes(&raw).len()).map(|n| (part, n)));
@@ -190,7 +225,7 @@ fn cut_each(plans: &Plans, of: &Counts) -> usize {
         let mut raw = raw.clone();
         part.bytes_mut(&mut raw).truncate(n);
         let what = || format!("{n} bytes of {part:?}");
-        usize::from(try_one(&raw, part, of, what))
+        usize::from(try_one(&raw, part, of, &seen, what))
     })
 }
 

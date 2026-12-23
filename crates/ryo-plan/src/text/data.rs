@@ -1,8 +1,8 @@
 //! The text form of statements, parts, tables and `sql` literals.
 
-use core::fmt::{self, Display, Formatter, Write};
+use core::fmt::{self, Display, Formatter};
 
-use super::{Lines, by, flags, operand, quoted};
+use super::{Lines, SqlText, by, flags, operand, quoted};
 use crate::literal::{SqlLiteral, SqlPiece, SqlTerminal, SqlType};
 use crate::statement::{
     Access, Answer, Clause, ColumnType, Fragment, Order, Parameter, PartPlan, Piece, RowError,
@@ -66,18 +66,18 @@ impl Display for SqlType {
 /// The text of pieces, in quotes.
 fn sql(pieces: &[Piece]) -> impl Display + '_ {
     by(move |f| {
-        let mut text = String::new();
+        let mut out = SqlText::default();
         for p in pieces {
             match p {
-                Piece::Sql(s) => text.push_str(s),
-                Piece::Parameter(n) => write!(text, "${}", u64::from(*n) + 1)?,
-                Piece::Alias(n) => write!(text, "{{a{n}}}")?,
+                Piece::Sql(s) => out.constant(s),
+                Piece::Parameter(n) => out.parameter(*n)?,
+                Piece::Alias(n) => out.hole(format_args!("a{n}"))?,
                 Piece::Splice { operand: n, clause } => {
-                    write!(text, "{{{} {clause}}}", operand(*n))?;
+                    out.hole(format_args!("{} {clause}", operand(*n)))?;
                 }
             }
         }
-        write!(f, "{}", quoted(&text))
+        write!(f, "{}", quoted(&out.text))
     })
 }
 
@@ -330,16 +330,16 @@ impl Lines<'_, '_> {
     pub(super) fn literal(&mut self, head: impl Display, l: &SqlLiteral) -> fmt::Result {
         self.line(format_args!("{head}literal {}", l.place))?;
         self.below(|out| {
-            let mut text = String::new();
+            let mut sql = SqlText::default();
             for p in &l.pieces {
                 match p {
-                    SqlPiece::Text(s) => text.push_str(s),
-                    SqlPiece::Parameter(n) => write!(text, "${}", u64::from(*n) + 1)?,
-                    SqlPiece::Splice(Some(s)) => write!(text, "{{{s}}}")?,
-                    SqlPiece::Splice(None) => text.push_str("{?}"),
+                    SqlPiece::Text(s) => sql.constant(s),
+                    SqlPiece::Parameter(n) => sql.parameter(*n)?,
+                    SqlPiece::Splice(Some(s)) => sql.hole(s)?,
+                    SqlPiece::Splice(None) => sql.hole('?')?,
                 }
             }
-            out.line(quoted(&text))?;
+            out.line(quoted(&sql.text))?;
             for (n, t) in l.parameters.iter().enumerate() {
                 out.line(format_args!("${} = {t}", n + 1))?;
             }
