@@ -91,6 +91,27 @@ fn a_path_is_written_as_a_key_is_24_6_1() {
 }
 
 #[test]
+fn a_way_can_be_longer_than_the_native_stack_is_deep() {
+    let run = || {
+        let start = Position::whole(0);
+        let way = |last: u32| {
+            let steps = (0..100_000).map(|i| if i == 99_999 { last } else { i % 2 });
+            steps.fold(start.clone(), |at, i| at.field(i, "f"))
+        };
+        let (a, b) = (way(0), way(1));
+        assert_eq!(a.cmp(&b), Ordering::Less);
+        assert_eq!(a.path().len(), 199_999);
+        // One that another way goes through is kept as long as that is.
+        let longer = a.field(0, "f");
+        drop(a);
+        drop(b);
+        assert_eq!(longer.path().len(), 200_001);
+    };
+    let thread = std::thread::Builder::new().stack_size(256 << 10);
+    thread.spawn(run).unwrap().join().unwrap();
+}
+
+#[test]
 fn what_belongs_to_no_field_has_no_path_24_6_1() {
     let body = Position::whole(0);
     let nested = body.field(1, "address");

@@ -50,8 +50,11 @@
 //! # Cost
 //!
 //! Every part is touched once, but for the search for invariants that a
-//! problem makes necessary, which goes over them once more. There is no
-//! recursion: a value may be nested as deeply as its decoder lets it.
+//! problem makes necessary, which goes over them once more. What is absent,
+//! `null`, `false`, a default or a problem takes four bytes in its record, so
+//! that a long list of records with many fields and little in them stays
+//! small. There is no recursion: a value may be nested as deeply as its
+//! decoder lets it.
 //!
 //! # Alternatives rejected
 //!
@@ -83,6 +86,10 @@ use super::problems::{Code, Detail, Problem, Problems};
 use super::program::{Fields, FieldsId, Image, NodeId, Program, Shape};
 
 /// A part of a [`Draft`], by its number.
+///
+/// Parts that say the same single word can have the same number: every `null`,
+/// `false`, absence, default and problem. Any other part is given to one group
+/// only, and once: an object in it goes to the first that takes it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct PartId(u32);
 
@@ -93,6 +100,12 @@ pub struct Draft<'r> {
     /// Whether invariants are tested.
     tests: bool,
     parts: Vec<Part<'r>>,
+    /// The part that was added last.
+    last: Option<PartId>,
+    /// The parts that say nothing but one word, once each was added. A record
+    /// with many fields has most of them absent, and they need no more room
+    /// than their number.
+    words: [Option<PartId>; 5],
     /// The parts of parts: each has a run of them.
     inner: Vec<PartId>,
     /// Where the records with invariants stand.
@@ -109,12 +122,33 @@ enum Piece<'r> {
     Default,
 }
 
+impl<'r> Piece<'r> {
+    /// Takes the piece out of its part. An object is moved, since it is needed
+    /// once; anything else can stand in many places.
+    fn take(&mut self) -> Piece<'r> {
+        match self {
+            Piece::Scalar(s) => Piece::Scalar(*s),
+            Piece::Object(_) => mem::replace(self, Piece::Absent),
+            Piece::Null => Piece::Null,
+            Piece::Absent => Piece::Absent,
+            Piece::Default => Piece::Default,
+        }
+    }
+}
+
 enum Part<'r> {
     Piece(Piece<'r>),
     /// A value with a problem.
     Bad,
     Group(Group),
 }
+
+/// The places in [`Draft::words`].
+const NULL: usize = 0;
+const ABSENT: usize = 1;
+const DEFAULT: usize = 2;
+const BAD: usize = 3;
+const FALSE: usize = 4;
 
 /// A part that is made of others.
 #[derive(Clone)]
@@ -150,6 +184,8 @@ impl<'r> Draft<'r> {
             program,
             tests: boundary.runs_checks(),
             parts: Vec::with_capacity(fields + 1),
+            last: None,
+            words: [None; 5],
             inner: Vec::with_capacity(fields),
             positions: Vec::new(),
         }
@@ -157,12 +193,30 @@ impl<'r> Draft<'r> {
 
     fn add(&mut self, part: Part<'r>) -> PartId {
         self.parts.push(part);
-        PartId(self.parts.len() as u32 - 1)
+        let id = PartId(self.parts.len() as u32 - 1);
+        self.last = Some(id);
+        id
+    }
+
+    /// Adds a part that says no more than its word, of which one is enough.
+    fn word(&mut self, word: usize, part: Part<'r>) -> PartId {
+        if let Some(id) = self.words[word] {
+            self.last = Some(id);
+            return id;
+        }
+        let id = self.add(part);
+        self.words[word] = Some(id);
+        id
     }
 
     /// Adds a scalar.
     pub fn scalar(&mut self, value: Scalar) -> PartId {
-        self.add(Part::Piece(Piece::Scalar(value)))
+        let part = Part::Piece(Piece::Scalar(value));
+        // Every box of a form that nobody ticked is one.
+        match value {
+            Scalar::Bool(false) => self.word(FALSE, part),
+            _ => self.add(part),
+        }
     }
 
     /// Adds an object that is made already: a text, a file.
@@ -172,23 +226,23 @@ impl<'r> Draft<'r> {
 
     /// Adds a `null`.
     pub fn null(&mut self) -> PartId {
-        self.add(Part::Piece(Piece::Null))
+        self.word(NULL, Part::Piece(Piece::Null))
     }
 
     /// Adds the absence of an optional field.
     pub fn absent(&mut self) -> PartId {
-        self.add(Part::Piece(Piece::Absent))
+        self.word(ABSENT, Part::Piece(Piece::Absent))
     }
 
     /// Adds the default of the field that this part is given to.
     pub fn default(&mut self) -> PartId {
-        self.add(Part::Piece(Piece::Default))
+        self.word(DEFAULT, Part::Piece(Piece::Default))
     }
 
     /// Adds a value of which a problem was told: it is not made, nor is what
     /// it lies in.
     pub fn bad(&mut self) -> PartId {
-        self.add(Part::Bad)
+        self.word(BAD, Part::Bad)
     }
 
     /// Adds a list of these elements. `node` is that of the list. `bad` says
@@ -270,10 +324,16 @@ impl<'r> Draft<'r> {
         image: &dyn Image<'r>,
         problems: Problems<'r>,
     ) -> Step<'r> {
-        let root = self.parts.pop();
+        let root = self.last.and_then(|id| self.parts.get_mut(id.0 as usize));
+        let root = root.map(|part| mem::replace(part, Part::Bad));
+        let fields = match &root {
+            Some(Part::Group(root)) => root.parts.len(),
+            _ => 0,
+        };
         let mut run = Run {
             frames: Vec::new(),
-            values: Vec::with_capacity(self.inner.capacity()),
+            // As many as a record without lists needs.
+            values: Vec::with_capacity(fields),
             record: None,
             held: None,
             sound: problems.is_empty(),
@@ -484,10 +544,7 @@ impl<'r> Run<'r> {
                         let g = g.clone();
                         self.enter(g);
                     }
-                    // Each part lies in one group: it is needed only here.
-                    Part::Piece(p) if made => {
-                        self.values.push(mem::replace(p, Piece::Absent));
-                    }
+                    Part::Piece(p) if made => self.values.push(p.take()),
                     Part::Piece(_) | Part::Bad => {}
                 }
                 continue;

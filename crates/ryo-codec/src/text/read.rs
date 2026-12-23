@@ -44,7 +44,8 @@ pub struct Findings<'r> {
     /// What is wrong with them.
     pub problems: Problems<'r>,
     /// Every `id` that was read from them, whatever is wrong elsewhere, in the
-    /// order of the declaration. One that a default gives is not among them.
+    /// order in which they were read: [`Findings::ids_in_order`] has that of
+    /// the declaration. One that a default gives is not among them.
     pub ids: Vec<ReadId<'r>>,
 }
 
@@ -55,6 +56,14 @@ impl<'r> Findings<'r> {
             problems: Problems::new(),
             ids: Vec::new(),
         }
+    }
+
+    /// Every `id`, in the order of the declaration, whatever the order in which
+    /// the inputs, or the members of one, were read.
+    pub fn ids_in_order(&mut self) -> &[ReadId<'r>] {
+        // Those of one form are so already, and are only looked through.
+        self.ids.sort_by(|a, b| a.position.cmp(&b.position));
+        &self.ids
     }
 }
 

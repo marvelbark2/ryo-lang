@@ -6,7 +6,7 @@
 mod form_support;
 
 use form_support::*;
-use ryo_codec::text::{Findings, Position, read};
+use ryo_codec::text::{Findings, Position, Subject, Unit, read};
 use ryo_plan::codec::{Boundary, Check, Limit, Number};
 use ryo_plan::id::PatternId;
 use ryo_rt::layout::Scalar;
@@ -301,4 +301,42 @@ fn the_subject_of_a_check_is_given_as_it_was_read() {
         got.good(),
         show_value(&ryo_rt::abi::Value::Scalar(Scalar::Float(-0.0)))
     );
+}
+
+#[test]
+fn the_subject_of_a_check_does_not_reach_a_log() {
+    let shown = |s: Subject<'_>| format!("{s:?}");
+    assert_eq!(shown(Subject::Text("hunter2")), "Text(7 bytes)");
+    assert_eq!(shown(Subject::Scalar(Scalar::Int(3))), "Scalar(Int(3))");
+    assert_eq!(shown(Subject::Count(2, Unit::Items)), "Count(2, Items)");
+}
+
+#[test]
+fn ids_come_in_the_order_of_the_declaration_whatever_is_read_first() {
+    let world = World::new(vec![], &[T::IdInt("Year")], vec![]);
+    let program = world.program(world.root(0)).unwrap();
+    within_region_of(&world, &program, |cx, program| {
+        let mut findings = Findings::new();
+        let list = Position::whole(1).field(0, "years");
+        let member = |place, name| Position::whole(1).field(place, name);
+        // The second input before the first, and the members of a record and
+        // the elements of a list as they come.
+        for (position, key) in [
+            (member(2, "last"), "6"),
+            (list.element("10"), "5"),
+            (list.element("9"), "4"),
+            (list.value(1), "3"),
+            (list.value(0), "2"),
+            (Position::named(0, "it"), "1"),
+        ] {
+            let read = read(cx, program, Boundary::Path, key, &position, &mut findings);
+            assert!(read.unwrap().is_some());
+        }
+        let keys: Vec<String> = findings
+            .ids_in_order()
+            .iter()
+            .map(|id| show_value(&id.key))
+            .collect();
+        assert_eq!(keys, ["1", "2", "3", "4", "5", "6"]);
+    });
 }

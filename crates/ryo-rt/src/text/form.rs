@@ -85,13 +85,23 @@ use crate::num::{ParseDecimalError, decimal};
 use crate::time::ParseErrorKind;
 
 /// A value read from its text form.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Read<'t> {
     /// A scalar of the type's kind.
     Scalar(Scalar),
     /// The text of a `str`, of a `secret` or of an `id` whose key is a `str`:
     /// the whole input as it was given.
     Text(&'t str),
+}
+
+/// Without the text: it can be that of a `secret`.
+impl fmt::Debug for Read<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Read::Scalar(s) => write!(f, "Scalar({s:?})"),
+            Read::Text(s) => write!(f, "Text({} bytes)", s.len()),
+        }
+    }
 }
 
 /// Why a text is not the text form of a value of a type.
@@ -265,6 +275,10 @@ fn read_int(text: &str) -> Result<i64, ReadError> {
 }
 
 /// A `float`: a number of JSON, or one of three words.
+///
+/// The parser of `core` takes an exponent above 655,359 for a smaller one. So a
+/// number of still more digits that its exponent takes back, such as a 1 with
+/// 700,000 zeros and `e-700000`, is refused as too large or read as zero.
 fn read_float(text: &str) -> Result<f64, ReadError> {
     match text {
         "NaN" => return Ok(f64::NAN),
@@ -447,6 +461,8 @@ mod tests {
             ("UserID", "user_id"),
             ("V2Item", "v2_item"),
             ("Area51", "area51"),
+            // The letter follows a digit, and nothing follows it.
+            ("Plan9B", "plan9_b"),
             ("ABTest", "ab_test"),
             ("A", "a"),
             ("AB", "ab"),

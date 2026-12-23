@@ -5,11 +5,16 @@
 
 mod form_support;
 
+use std::future::Future;
+use std::task::{Context, Waker};
+
 use form_support::*;
 use ryo_codec::text::{
-    Code, Draft, Findings, NodeId, PartId, Position, Problem, Problems, Program, Shape, Step,
+    Code, Detail, Draft, Findings, Image, NodeId, PartId, Position, Problem, Problems, Program,
+    Shape, Step,
 };
 use ryo_plan::codec::Boundary;
+use ryo_plan::id::FuncId;
 use ryo_rt::abi::{Failure, Value};
 use ryo_rt::layout::{Scalar, Word};
 
@@ -106,6 +111,20 @@ fn every_invariant_of_a_record_is_tested() {
     ];
     assert_eq!(got.problems, expected);
     assert_eq!(got.value, None);
+    // Each problem has the place of its check, which orders them.
+    with_program(&world, world.root(0), |cx, image, _, program| {
+        let finished = complete(cx, image, whole(program), Problems::new()).unwrap();
+        let mut problems = finished.problems;
+        let problem = |check, message| {
+            Problem::new(Position::whole(0), Code::Require)
+                .of_check(check)
+                .with(Detail::Message(message))
+        };
+        assert_eq!(
+            problems.in_order(),
+            [problem(0, "outer"), problem(1, "outer too")]
+        );
+    });
 }
 
 #[test]
@@ -315,6 +334,113 @@ fn what_waits_owns_what_it_holds() {
             panic!("it does not wait")
         };
         drop(finish(pending.wait()));
+    });
+}
+
+#[test]
+fn what_waits_holds_the_function_that_it_called() {
+    let world = nested().answers(5, [Answer::After(1, Box::new(yes()))]);
+    with_program(&world, world.root(0), |cx, image, _, program| {
+        // An image may give a function away with its last count.
+        let counts = || image.function(FuncId(5)).unwrap().val().count();
+        let before = counts();
+        let Step::Waiting(pending) = whole(program).finish(cx, image, Problems::new()) else {
+            panic!("it does not wait")
+        };
+        assert_eq!(counts(), before + 1);
+        let next = finish(pending.wait());
+        assert_eq!(counts(), before + 1);
+        assert!(matches!(next.go_on(cx, image), Step::Done(_)));
+        assert_eq!(counts(), before);
+    });
+}
+
+#[test]
+fn what_waits_can_be_given_up_at_every_wait() {
+    // Every default and every invariant waits once. `with_program` finds what
+    // is not given back.
+    let slow = |answer| [Answer::After(1, Box::new(answer))];
+    let mut world = nested();
+    for (i, n) in [(0, 10), (1, 11), (3, 13), (4, 14)] {
+        world = world.answers(i, slow(int(n)));
+    }
+    for i in [2, 5, 6] {
+        world = world.answers(i, slow(yes()));
+    }
+    // With a problem elsewhere the records are finished for their invariants.
+    for problem in [false, true] {
+        for given_up in 0..7 {
+            for how in 0..3 {
+                with_program(&world, world.root(0), |cx, image, calls, program| {
+                    let mut problems = Problems::new();
+                    if problem {
+                        problems.add(Problem::new(Position::named(1, "id"), Code::Type));
+                    }
+                    let mut step = whole(program).finish(cx, image, problems);
+                    for wait in 0..=given_up {
+                        let Step::Waiting(pending) = step else {
+                            panic!("it does not wait")
+                        };
+                        assert_eq!(calls.borrow().len(), wait + 1);
+                        if wait < given_up {
+                            step = finish(pending.wait()).go_on(cx, image);
+                            continue;
+                        }
+                        match how {
+                            0 => drop(pending),
+                            1 => {
+                                // In the middle of the wait.
+                                let mut wait = Box::pin(pending.wait());
+                                let mut waker = Context::from_waker(Waker::noop());
+                                assert!(wait.as_mut().poll(&mut waker).is_pending());
+                            }
+                            _ => drop(finish(pending.wait())),
+                        }
+                        break;
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn a_part_without_a_value_can_stand_in_many_places() {
+    let r = decl(
+        "R",
+        [
+            req("a", T::Int.null()),
+            opt("b", T::Int.null()),
+            constant("c", T::Int, 0),
+            opt("d", T::Int),
+            req("e", T::Int.null()),
+            computed("f", T::Int, 0),
+            constant("g", T::Int, 1),
+        ],
+    );
+    let roots = [T::rec("R"), T::Int.null()];
+    let world = World::new(vec![r], &roots, vec![(None, T::Int)])
+        .constants([int(1), int(2)])
+        .answers(0, [int(3)]);
+    with_program(&world, world.root(0), |cx, image, _, program| {
+        let mut draft = Draft::new(program, Boundary::Body);
+        let (null, absent, default) = (draft.null(), draft.absent(), draft.default());
+        let parts = [null, null, default, absent, null, default, default];
+        draft.record(program.root(), &parts, false, || Position::whole(0));
+        let finished = complete(cx, image, draft, Problems::new()).unwrap();
+        assert_eq!(
+            outcome(finished).good(),
+            "{a: null, b: null, c: 1, d: absent, e: null, f: 3, g: 2}"
+        );
+    });
+    // The whole is what was added last, also if it is there already.
+    with_program(&world, world.root(1), |cx, image, _, program| {
+        let mut draft = Draft::new(program, Boundary::Body);
+        draft.null();
+        draft.scalar(Scalar::Int(1));
+        draft.null();
+        let finished = complete(cx, image, draft, Problems::new()).unwrap();
+        assert_eq!(outcome(finished).good(), "null");
     });
 }
 

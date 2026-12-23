@@ -24,7 +24,8 @@
 //! A position is made only for a value that has a problem, that is an `id`,
 //! or that is a record with an invariant. It shares the way with all that
 //! begin with it, so its size does not depend on its depth. Comparing two
-//! takes as long as the shorter way is.
+//! goes up both ways to where they meet, so it takes as long as the longer
+//! one is.
 //!
 //! # Alternatives rejected
 //!

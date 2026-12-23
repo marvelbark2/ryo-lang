@@ -117,10 +117,17 @@ impl Location {
 }
 
 /// Text that a [`Location`] accepts.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Checked<'t> {
     location: Location,
     text: &'t str,
+}
+
+/// Without the text: a link can hold what lets its reader in.
+impl fmt::Debug for Checked<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Checked({:?}, {} bytes)", self.location, self.text.len())
+    }
 }
 
 impl<'t> Checked<'t> {

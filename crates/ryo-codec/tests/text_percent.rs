@@ -67,6 +67,15 @@ fn text_that_does_not_change_is_borrowed() {
         decode_lossy("plain é".as_bytes(), Plus::Space),
         Cow::Borrowed("plain é")
     ));
+    // A malformed escape stays, and is no change either.
+    for raw in ["100%", "%zz", "%4", "%%", "5% of 9"] {
+        for plus in [Plus::Space, Plus::Itself] {
+            let text = decode_lossy(raw.as_bytes(), plus);
+            assert!(matches!(text, Cow::Borrowed(t) if t == raw), "{raw}");
+        }
+    }
+    assert_eq!(decode_lossy(b"%zz%41%+", Plus::Itself), "%zzA%+");
+    assert_eq!(decode_lossy(b"%zz%4+%", Plus::Space), "%zz%4 %");
     assert!(matches!(encode("aZ09-._~"), Cow::Borrowed("aZ09-._~")));
     assert!(matches!(encode(""), Cow::Borrowed("")));
 }

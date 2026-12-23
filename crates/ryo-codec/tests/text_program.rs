@@ -127,6 +127,17 @@ fn a_program_that_is_nullable_is_so_in_every_use() {
 }
 
 #[test]
+fn of_two_scales_that_of_the_use_counts() {
+    let price = T::Decimal.with([scale(4), scale(2)]);
+    let world = World::new(vec![], &[price, T::Decimal], vec![]);
+    let of = |n| {
+        let p = world.program(world.root(n)).unwrap();
+        p[p.root()].scale()
+    };
+    assert_eq!((of(0), of(1)), (Some(2), None));
+}
+
+#[test]
 fn a_program_can_use_itself() {
     let tree = decl(
         "Tree",
@@ -279,6 +290,45 @@ fn a_program_for_other_types_is_refused() {
     }
     let good = by_hand(vec![str(), record(vec![Field::required("a", 0, 0)])]);
     assert!(good.program(CodecId(2)).is_ok());
+}
+
+#[test]
+fn a_node_is_of_the_type_that_stands_in_its_place() {
+    // Each value of the one looks like one of the other.
+    let pairs = [
+        (
+            T::Choice(vec!["red", "green"]),
+            T::Choice(vec!["left", "right"]),
+        ),
+        (T::Id("Order"), T::Id("User")),
+        (T::IdInt("Order"), T::Int),
+        (T::IdStr("Order"), T::Str),
+        (T::Int, T::IdInt("Order")),
+    ];
+    for (right, wrong) in pairs {
+        for wrap in [|t: T| t, T::list, |t: T| T::Map(Box::new(t))] {
+            let r = |name, ty: &T| decl(name, [req("a", wrap(ty.clone()))]);
+            let world = World::new(vec![r("R", &right), r("W", &wrong)], &[], vec![]);
+            assert!(world.program(CodecId(0)).is_ok());
+            // The leaf is the node before that of a list, a map or the record.
+            let leaf = |world: &World, i: usize| {
+                let nodes = &world.codecs[i].nodes;
+                let at = nodes.len() - if nodes.len() > 2 { 3 } else { 2 };
+                (at, nodes[at].clone())
+            };
+            let mut world = world;
+            let (at, other) = leaf(&world, 1);
+            world.codecs[0].nodes[at] = other;
+            let refused = refused(&world, CodecId(0));
+            assert!(refused.contains("does not fit"), "{right:?}: {refused}");
+        }
+        // One that another program stands for.
+        let mut world = World::new(vec![], &[right, wrong], vec![]);
+        let mut used = world.codecs[0].nodes[0].clone();
+        used.shape = Shape::Program(CodecId(1));
+        world.codecs[0].nodes[0] = used;
+        assert!(refused(&world, CodecId(0)).contains("stands for one of type"));
+    }
 }
 
 #[test]

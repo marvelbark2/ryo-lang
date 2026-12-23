@@ -8,7 +8,8 @@ mod form_support;
 use std::time::{Duration, Instant};
 
 use form_support::*;
-use ryo_codec::form::{MAX_DEPTH, MAX_PAIRS, Pairs};
+use ryo_codec::form::{self, MAX_DEPTH, MAX_PAIRS, Pairs};
+use ryo_codec::text::Findings;
 
 const MIB: usize = 1 << 20;
 
@@ -261,6 +262,44 @@ fn more_pairs_than_allowed() {
     // Without an end to them either.
     let got = read(&world, FORM, BODY, &"x&".repeat(MIB / 2));
     assert_eq!(got.refused.as_deref(), Some("TooManyPairs"));
+}
+
+/// How many parts the draft of a body has.
+fn parts(world: &World, body: &str) -> String {
+    with_program(world, world.root(0), |cx, _, _, program| {
+        let pairs = Pairs::strict(body.as_bytes()).unwrap();
+        let mut findings = Findings::new();
+        let read = form::read(cx, program, BODY, &pairs, &mut |_| None, &mut findings);
+        format!("{:?}", read.unwrap().unwrap())
+    })
+}
+
+#[test]
+fn fields_that_nobody_gave_are_no_parts() {
+    // Each line names one field of a record with a hundred.
+    let lines: String = (0..1000).map(|i| format!("lines.{i}.f0=1&")).collect();
+    let fields = |make: &dyn Fn(String) -> F| -> Vec<F> {
+        (0..100).map(|i| make(format!("f{i}"))).collect()
+    };
+    let world = |fields: Vec<F>| {
+        let wide = decl("Wide", fields);
+        let form = decl("Form", [req("lines", T::rec("Wide").list())]);
+        World::new(vec![wide, form], &[T::rec("Form")], vec![])
+    };
+    // A value and a record for each line, the list, the whole, and one part
+    // that stands for all that is not there.
+    for make in [
+        &|name| opt(name, T::Int) as F,
+        &|name| req(name, T::Int.null()),
+        &|name| constant(name, T::Int, 0),
+        &|name| req(name, T::Int),
+    ] as [&dyn Fn(String) -> F; 4]
+    {
+        assert_eq!(parts(&world(fields(make)), &lines), "Draft(2003 parts)");
+    }
+    // Neither are the boxes that nobody ticked.
+    let boxes = world(fields(&|name| req(name, T::Bool)));
+    assert_eq!(parts(&boxes, &lines), "Draft(2003 parts)");
 }
 
 #[test]

@@ -11,13 +11,18 @@
 //! It also finds what no value can satisfy. A record that needs a value of
 //! its own type, by way of fields that have to be there, has none. A form that
 //! names it would ask for its fields for ever, so such a program is the fault
-//! `internal`, as is one that does not fit its descriptors.
+//! `internal`, as is one that does not fit its descriptors. Every node has to
+//! be of the very type that the descriptor names in its place: of two ids, or
+//! two enums, each value of one looks like a value of the other, so nobody
+//! would notice later. Whether a `null` or an absence may stand in a place is
+//! seen when an object is made ([`super::Draft::finish`]), by the same fault.
 //!
 //! A `Program` holds numbers and names only. It belongs to the image, like the
 //! table of descriptors: one is prepared for each program as the image is
-//! loaded, and every worker reads by it. Preparing takes time in proportion to
-//! the programs that it reaches, some microseconds for a record of twenty
-//! fields (`benches/form.rs`), and is not meant to be done for each request.
+//! loaded, and every worker reads by it. Preparing takes some microseconds for
+//! a record of twenty fields (`benches/form.rs`), and grows with the programs
+//! that it reaches, times the longest row of records that each need the next.
+//! It is not meant to be done for each request.
 //!
 //! # Alternatives rejected
 //!
@@ -39,7 +44,7 @@ use ryo_plan::codec::{Check, CodecPlan, Limit, Number, Shape as PlanShape};
 use ryo_plan::common::DefaultValue;
 use ryo_plan::id::{CodecId, ConstId, FuncId, PatternId, TableId};
 use ryo_rt::abi::{Fault, FaultKind, Owned, Value};
-use ryo_rt::desc::{DescId, DescTable, IdKey, Kind, OpaqueClass, TypeDesc};
+use ryo_rt::desc::{DescId, DescTable, IdKey, Kind, OpaqueClass, TyRef, TypeDesc};
 
 use super::location::Location;
 use super::problems::Expected;
@@ -330,10 +335,12 @@ struct Plans<'i> {
 }
 
 impl<'i> Plans<'i> {
-    /// The node that the one at `at` calls `i`: an earlier one of its plan.
-    fn child(&self, at: usize, i: u32) -> Option<NodeId> {
+    /// The node that the one at `at` calls `i`: an earlier one of its plan, of
+    /// the type `ty`.
+    fn child(&self, at: usize, i: u32, ty: DescId) -> Option<NodeId> {
         let id = self.nodes[at].1.checked_add(i)?;
-        ((id as usize) < at).then_some(NodeId(id))
+        let fits = (id as usize) < at && self.nodes[id as usize].0.ty.id.0 == ty.0;
+        fits.then_some(NodeId(id))
     }
 
     fn reached_from(image: &'i dyn Image<'_>, id: CodecId) -> Result<Plans<'i>, Fault> {
@@ -390,6 +397,12 @@ impl Making<'_> {
             chain.push(end);
         }
         let ty = nodes[end].0.ty;
+        if let Some(&other) = chain.iter().find(|&&i| nodes[i].0.ty.id != ty.id) {
+            let (used, there) = (nodes[other].0.ty.id.0, ty.id.0);
+            return Err(internal(format!(
+                "a codec of type {there} stands for one of type {used}"
+            )));
+        }
         let desc = self
             .descs
             .get(DescId(ty.id.0))
@@ -435,14 +448,17 @@ impl Making<'_> {
         if let Some(shape) = self.made.get(&at) {
             return Ok(shape.clone());
         }
-        let child = |i: u32| self.plans.child(at, i).ok_or_else(|| unfit(desc));
+        let child = |i: u32, ty: TyRef| {
+            let child = self.plans.child(at, i, ty.desc);
+            child.ok_or_else(|| unfit(desc))
+        };
         let shape = match (&self.plans.nodes[at].0.shape, desc.kind()) {
             (PlanShape::Leaf, _) => leaf(desc).ok_or_else(|| unfit(desc))?,
             (PlanShape::Id(table), Kind::Id { .. }) => Shape::Id(*table),
-            (PlanShape::List(elem), Kind::List { .. }) => Shape::List(child(*elem)?),
-            (PlanShape::Map { key, value }, Kind::Map { .. }) => Shape::Map {
-                key: child(*key)?,
-                value: child(*value)?,
+            (PlanShape::List(elem), Kind::List { elem: ty }) => Shape::List(child(*elem, *ty)?),
+            (PlanShape::Map { key, value }, Kind::Map { key: k, value: v }) => Shape::Map {
+                key: child(*key, *k)?,
+                value: child(*value, *v)?,
             },
             (PlanShape::Record(list), Kind::Record { .. }) => {
                 Shape::Record(self.fields(at, desc, list)?)
@@ -474,11 +490,15 @@ impl Making<'_> {
         desc: &TypeDesc,
         list: &[ryo_plan::codec::Field],
     ) -> Result<FieldsId, Fault> {
-        let mut taken = vec![false; desc.field_decls().len()];
+        let decls = desc.field_decls();
+        let mut taken = vec![false; decls.len()];
         let mut fields = Vec::with_capacity(list.len());
         for f in list {
-            let node = self.plans.child(at, f.node);
-            let free = taken.get_mut(f.field as usize).filter(|taken| !**taken);
+            let slot = f.field as usize;
+            let node = decls
+                .get(slot)
+                .and_then(|d| self.plans.child(at, f.node, d.ty.desc));
+            let free = taken.get_mut(slot).filter(|taken| !**taken);
             let (Some(node), Some(free)) = (node, free) else {
                 return Err(unfit(desc));
             };

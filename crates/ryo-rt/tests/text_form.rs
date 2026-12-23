@@ -415,6 +415,17 @@ fn a_str_and_a_secret_are_read_as_they_are_24_2() {
 }
 
 #[test]
+fn a_text_that_was_read_does_not_reach_a_log_6_9() {
+    let t = types();
+    for ty in [DescId::STR, DescId::SECRET, t.country] {
+        let shown = format!("{:?}", read(&t.descs[ty], "hunter2"));
+        assert_eq!(shown, "Ok(Text(7 bytes))");
+    }
+    let shown = format!("{:?}", read(&t.descs[DescId::INT], "12"));
+    assert_eq!(shown, "Ok(Scalar(Int(12)))");
+}
+
+#[test]
 fn objects_are_written_and_a_secret_never_24_2() {
     let t = types();
     let region = Region::new();

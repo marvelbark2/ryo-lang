@@ -197,10 +197,22 @@ impl<'a> Pairs<'a> {
     }
 }
 
-/// The names only, for the same reason as for [`Given`].
+/// The names, and of what they were given its size, for the same reason as for
+/// [`Given`]. A name without a value may be no name at all, as in `/?k3y`, or
+/// in `/?k3y==` where the text is padded, so of such a one only the size is
+/// shown too.
 impl fmt::Debug for Pairs<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_map().entries(self.iter()).finish()
+        let mut map = f.debug_map();
+        for (name, value) in self.iter() {
+            let nothing = |text: &str| text.bytes().all(|b| b == b'=');
+            match value.text().is_some_and(nothing) {
+                true => map.key(&format_args!("{} bytes", name.len())),
+                false => map.key(&name),
+            };
+            map.value(value);
+        }
+        map.finish()
     }
 }
 

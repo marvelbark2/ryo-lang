@@ -28,6 +28,7 @@
 //!   surrounds it.
 
 use std::cmp::Ordering;
+use std::fmt;
 
 use ryo_plan::codec::{Limit, Number};
 use ryo_rt::abi::{Fault, FaultKind, NativeCx};
@@ -39,7 +40,7 @@ use super::problems::{Code, Detail, Unit};
 use super::program::{Condition, Node};
 
 /// What of a value its checks look at.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Subject<'v> {
     /// A scalar.
     Scalar(Scalar),
@@ -47,6 +48,17 @@ pub enum Subject<'v> {
     Text(&'v str),
     /// So many bytes, elements or entries.
     Count(usize, Unit),
+}
+
+/// Without the text: it can be a password.
+impl fmt::Debug for Subject<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Subject::Scalar(s) => write!(f, "Scalar({s:?})"),
+            Subject::Text(s) => write!(f, "Text({} bytes)", s.len()),
+            Subject::Count(n, unit) => write!(f, "Count({n}, {unit:?})"),
+        }
+    }
 }
 
 /// A check that failed: its code, its place among the checks of the node, and

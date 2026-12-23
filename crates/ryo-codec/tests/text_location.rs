@@ -230,6 +230,12 @@ fn an_object_gives_its_text() {
 }
 
 #[test]
+fn checked_text_does_not_reach_a_log() {
+    let link = Location::Url.check("https://a.example/k3y").unwrap();
+    assert_eq!(format!("{link:?}"), "Checked(Url, 21 bytes)");
+}
+
+#[test]
 fn objects_are_equal_by_their_text() {
     let world = World::new(vec![], &[T::Path, T::Url], vec![]);
     let region = Region::new();
@@ -248,13 +254,20 @@ fn objects_are_equal_by_their_text() {
     assert!(equal(&b));
     assert!(!equal(&c));
     let state = RandomState::new();
-    let hash = |v: &Owned<'_>| {
+    let hash_all = |values: &[&Owned<'_>]| {
         let mut h = state.build_hasher();
-        ryo_rt::cmp::hash(&OwnerBodies, Item::Obj(v.val()), &mut h).unwrap();
+        for v in values {
+            ryo_rt::cmp::hash(&OwnerBodies, Item::Obj(v.val()), &mut h).unwrap();
+        }
         std::hash::Hasher::finish(&h)
     };
+    let hash = |v: &Owned<'_>| hash_all(&[v]);
     assert_eq!(hash(&a), hash(&b));
     assert_ne!(hash(&a), hash(&c));
+    // Not by their length alone, and two in a row not by their letters alone.
+    let (d, e) = (path("/b"), path("/b/a"));
+    assert_ne!(hash(&a), hash(&d));
+    assert_ne!(hash_all(&[&d, &c]), hash_all(&[&e, &path("/")]));
 }
 
 #[test]

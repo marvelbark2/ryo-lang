@@ -24,8 +24,8 @@
 //!
 //! # Cost
 //!
-//! Text without escapes is borrowed, and costs one look at each byte. Other
-//! text takes one buffer.
+//! Text that does not change is borrowed, and costs one look at each byte.
+//! Other text takes one buffer.
 //!
 //! # Alternatives rejected
 //!
@@ -83,7 +83,14 @@ pub fn decode(raw: &str, plus: Plus) -> Result<Cow<'_, str>, Malformed> {
 /// Decodes `raw` and keeps what is not well formed as this module's notes
 /// say. For text that fills no parameter.
 pub fn decode_lossy(raw: &[u8], plus: Plus) -> Cow<'_, str> {
-    match first_change(raw, plus) {
+    // A malformed escape is no change: it stays.
+    let changes = |at: &usize| match raw[*at..] {
+        [b'%', high, low, ..] => byte(high, low).is_some(),
+        [b'+', ..] => plus == Plus::Space,
+        _ => false,
+    };
+    let first = first_change(raw, plus).and_then(|from| (from..raw.len()).find(changes));
+    match first {
         None => String::from_utf8_lossy(raw),
         Some(at) => {
             let mut out = Vec::with_capacity(raw.len());
@@ -97,7 +104,7 @@ pub fn decode_lossy(raw: &[u8], plus: Plus) -> Cow<'_, str> {
     }
 }
 
-/// Where the first byte stands that decoding may change.
+/// Where the first byte stands that decoding may change, or refuse.
 fn first_change(raw: &[u8], plus: Plus) -> Option<usize> {
     raw.iter()
         .position(|&b| b == b'%' || b == b'+' && plus == Plus::Space)

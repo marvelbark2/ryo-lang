@@ -148,6 +148,14 @@ fn what_was_submitted_does_not_reach_a_log() {
     let shown = format!("{pairs:?}");
     assert!(shown.contains("password") && shown.contains("photo"));
     assert!(!shown.contains("hunter2"));
+    // A text that was sent without a name stands where a name does, and so
+    // does the end of one whose `&` was not escaped.
+    for raw in ["hunter2", "hunter2=", "hunter2==", "password=me&hunter2"] {
+        let pairs = Pairs::strict(raw.as_bytes()).unwrap();
+        let shown = format!("{pairs:?}");
+        assert!(shown.contains("7 bytes"), "{shown}");
+        assert!(!shown.contains("hunter2"), "{shown}");
+    }
 }
 
 #[test]

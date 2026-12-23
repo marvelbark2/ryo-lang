@@ -253,6 +253,28 @@ fn a_value_has_the_name_of_its_input() {
 }
 
 #[test]
+fn a_default_that_breaks_its_own_refinement_does_not_come_back() {
+    // It is not checked when it is taken, but it is when it is read.
+    let fields = [
+        constant("count", T::Int.with([within(1, 9)]), 0),
+        constant("price", T::Decimal.with([scale(2)]), 1),
+    ];
+    let world = World::new(vec![decl("R", fields)], &[T::rec("R")], vec![]).constants([
+        int(0),
+        Answer::Scalar(Scalar::Decimal(Decimal(1_239_000_000_000_000_000))),
+    ]);
+    let pairs = Pairs::strict(b"").unwrap();
+    let mut text = String::new();
+    let got = read_and(&world, world.root(0), QUERY, &pairs, |program, finished| {
+        text = back(&world, program, None, finished.value.as_ref().unwrap());
+    });
+    assert_eq!(got.good(), "{count: 0, price: 1239000000000000000e-18}");
+    assert_eq!(text, "count=0&price=1.24");
+    let got = read(&world, 0, QUERY, &text);
+    assert_eq!(got.codes(), [("count", "range")]);
+}
+
+#[test]
 fn a_value_of_another_type_is_a_fault() {
     let world = World::new(
         vec![decl("R", [req("a", T::Int)])],

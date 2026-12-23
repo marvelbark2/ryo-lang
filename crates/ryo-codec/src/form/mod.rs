@@ -64,12 +64,14 @@
 //!
 //! Reading takes O(n log n) for n bytes: every comparison of two indices ends
 //! with the shorter one, and names are compared with the program's own only.
-//! Memory is linear in the bytes, but for the fields of each element that was
-//! named, which are there whether they were given or not. There is no
-//! recursion and no hash. Text without escapes is not copied until it becomes
-//! an object of the region. For a record without lists the decoder allocates
-//! the pairs, a table of the fields and the draft, and then the objects;
-//! twenty fields take less than 3 µs (`benches/form.rs`).
+//! Memory is linear in the bytes. Beside that, each record that a key leads
+//! into costs its fields, whether they were given or not: a few bytes for each
+//! while it is read, and then the object, or a problem for each that has to
+//! be there. A key can lead into [`MAX_DEPTH`] records. There is no recursion
+//! and no hash. Text without escapes is not copied until it becomes an object
+//! of the region. For a record without lists the decoder allocates the pairs,
+//! a table of the fields and the draft, and then the objects; twenty fields
+//! take less than 3 µs (`benches/form.rs`).
 //!
 //! # What does not come back
 //!
@@ -86,6 +88,9 @@
 //!   written.
 //! - Blanks around an `id` whose key is a `str`, and such an `id` that is
 //!   empty.
+//! - A value that does not fulfil what its own type demands, as a default may,
+//!   which is not checked: it is refused when it is read, and a `decimal` with
+//!   more places than its scale is rounded before that.
 //! - A `float` that is `-0.0`, which becomes `0.0`, and the bits of a NaN.
 //! - A value of more than [`MAX_PAIRS`] pairs or deeper than [`MAX_DEPTH`].
 //!
