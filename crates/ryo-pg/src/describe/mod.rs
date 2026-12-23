@@ -52,9 +52,9 @@
 //!
 //! Many statements go in one round trip. They are not all put into memory
 //! at once: a batch ends after [`BATCH_STATEMENTS`] or [`BATCH_BYTES`] of
-//! text, and the next one is sent when the answers have been read. Within a
-//! batch the client writes while it reads, or the two sides could end up
-//! waiting for each other.
+//! text and declared types, and the next one is sent when the answers have
+//! been read. Within a batch the client writes while it reads, or the two sides
+//! could end up waiting for each other.
 //!
 //! # Alternatives rejected
 //!
@@ -94,16 +94,18 @@ pub use types::{TypeName, type_names};
 /// The most statements that are sent before their answers are read.
 pub const BATCH_STATEMENTS: usize = 1_000;
 
-/// The most bytes of text that are sent before the answers are read, unless
-/// one statement alone has more.
+/// The most bytes of text and of declared parameter types that are sent before
+/// the answers are read, unless one statement alone has more.
 pub const BATCH_BYTES: usize = 256 * 1024;
 
 /// Describes statements without running them. The answers have the order of
 /// `statements`.
 ///
-/// `conn` must owe nobody a reply ([`Conn::replies_awaited`] is 0). It stays
-/// as it was, unless the call fails or its future is dropped, after which it
-/// is closed. Only a deadline that had passed at the call leaves it open.
+/// `conn` must owe nobody a reply ([`Conn::replies_awaited`] is 0) and be in no
+/// transaction: in one, the first refusal fails it, and every statement after
+/// that one is refused with it (25P02). The connection stays as it was, unless
+/// the call fails or its future is dropped, after which it is closed. Only a
+/// deadline that had passed at the call leaves it open.
 ///
 /// The error is a [`ConnectionLost`](crate::api::ErrorKind::ConnectionLost), or
 /// a [`Cancelled`](crate::api::ErrorKind::Cancelled) if `deadline` passed.
@@ -224,7 +226,9 @@ fn batches<S: Borrow<Statement>>(statements: &[S]) -> impl Iterator<Item = &[S]>
     std::iter::from_fn(move || {
         let mut bytes = 0;
         let fits = |statement: &S| {
-            bytes += statement.borrow().text().len();
+            let statement = statement.borrow();
+            // A short text can declare as many types as the protocol counts.
+            bytes += statement.text().len() + size_of_val(statement.param_types());
             bytes <= BATCH_BYTES
         };
         let count = rest.iter().take(BATCH_STATEMENTS).take_while({
@@ -328,5 +332,13 @@ mod tests {
         let half = BATCH_BYTES / 2;
         let long = [half, half, 1, BATCH_BYTES + 1, BATCH_BYTES + 1, half].map(of);
         assert_eq!(sizes(&long), [2, 1, 1, 1, 1]);
+        // So do the types that are declared.
+        let types = |count: usize| {
+            let types = vec![TypeOid::INT8; count];
+            Statement::new("x", types).unwrap()
+        };
+        let most = BATCH_BYTES / 4 - 1;
+        assert_eq!(sizes(&vec![types(most); 3]), [1, 1, 1]);
+        assert_eq!(sizes(&vec![types(most / 2); 3]), [2, 1]);
     }
 }

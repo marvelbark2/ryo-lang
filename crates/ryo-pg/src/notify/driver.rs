@@ -115,7 +115,7 @@ impl Driver {
         let mut since = None;
         // When the last message came, or the last question was sent.
         let mut last = Instant::now();
-        let mut timer = pin!(tokio::time::sleep_until(last + options.silence));
+        let mut timer = pin!(tokio::time::sleep_until(after(last, options.silence)));
         let error = loop {
             if !self.take_changes() {
                 return End::Stopped;
@@ -135,12 +135,10 @@ impl Driver {
                 }
             }
             let awaited = conn.replies_awaited() > 0;
-            let due = last
-                + if awaited {
-                    options.answer
-                } else {
-                    options.silence
-                };
+            let due = match awaited {
+                true => after(last, options.answer),
+                false => after(last, options.silence),
+            };
             // A timer that ends too early is set again when it does, not at
             // every message.
             if due < timer.deadline() || timer.is_elapsed() {
@@ -231,6 +229,13 @@ fn flight(statements: &[String]) -> Result<Flight, FlightError> {
     Ok(flight)
 }
 
+/// `time` after `start`. A time that no clock holds, with which an option may
+/// say never, is as good as thirty years.
+fn after(start: Instant, time: Duration) -> Instant {
+    const NEVER: Duration = Duration::from_secs(30 * 365 * 24 * 60 * 60);
+    start + time.min(NEVER)
+}
+
 /// How long to wait before each attempt to connect.
 struct Pauses {
     first: Duration,
@@ -282,7 +287,7 @@ impl Pauses {
 /// Cuts from nothing to a half off `pause`, by a number of 64 random bits.
 fn cut(pause: Duration, random: u64) -> Duration {
     let part = random as f64 / u64::MAX as f64;
-    pause.mul_f64(1.0 - part / 2.0)
+    pause - pause.mul_f64(part / 2.0)
 }
 
 #[cfg(test)]
@@ -317,6 +322,8 @@ mod tests {
         assert_eq!(cut(pause, 0), pause);
         assert_eq!(cut(pause, u64::MAX), pause / 2);
         assert_eq!(cut(Duration::ZERO, 17), Duration::ZERO);
+        assert_eq!(cut(Duration::MAX, 0), Duration::MAX);
+        assert!(cut(Duration::MAX, u64::MAX) >= Duration::MAX / 2);
     }
 
     /// Two processes that lose the same server do not come back in step.

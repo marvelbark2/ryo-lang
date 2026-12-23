@@ -68,6 +68,11 @@
 //!   all that has changed since the one before. After a loss that is every
 //!   channel, and since a flight is one transaction, all of them take effect or
 //!   none.
+//! - The server takes a time for such a flight that grows with the square of
+//!   the channels: 0.7 s for 20,000 and 2.7 s for 40,000 have been measured.
+//!   Who has more of them than that gives [`Options::answer`] a longer time, or
+//!   puts several into one channel. A flight that takes too long is a loss, and
+//!   the next one is no shorter.
 //! - A server that refuses a `LISTEN`, as a standby does, is no better than one
 //!   that is gone: the connection is given up and the next attempt follows.
 //! - The first attempt to connect is made at once, the second after
@@ -168,6 +173,8 @@
 mod channels;
 mod driver;
 mod mailbox;
+#[cfg(test)]
+mod model;
 
 use std::fmt;
 use std::future::{Future, poll_fn};
@@ -183,7 +190,8 @@ use driver::Driver;
 use mailbox::{Mailbox, lock};
 
 /// The numbers a [`Listener`] works with. The defaults are for production
-/// (and interim); a test takes smaller ones.
+/// (and interim); a test takes smaller ones. A time that is not to end is
+/// [`Duration::MAX`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Options {

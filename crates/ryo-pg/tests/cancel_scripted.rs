@@ -145,6 +145,35 @@ async fn a_request_goes_over_tls_where_the_connection_does() {
     }
 }
 
+/// Over the same socket, not to a port of the host.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_request_goes_to_a_unix_socket_where_the_connection_does() {
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join(".s.PGSQL.5432");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let closed = Arc::new(AtomicBool::new(false));
+    let set = Arc::clone(&closed);
+    let server = std::thread::spawn(move || {
+        let accept = || {
+            let (stream, _) = listener.accept().unwrap();
+            Peer { stream }
+        };
+        let mut session = accept();
+        session.log_in();
+        session.until_sync();
+        let mut request = accept();
+        cancel_request(&mut request);
+        std::thread::sleep(TAKEN);
+        set.store(true, Ordering::SeqCst);
+        drop(request);
+        stopped(&mut session);
+    });
+    let url = format!("postgresql://ada@/app?host={}", directory.path().display());
+    cancel(&url, false, &closed).await;
+    server.join().unwrap();
+}
+
 /// A session that lives, and what became of the request to `script`.
 async fn requested(
     deadline: impl FnOnce() -> Deadline,

@@ -481,6 +481,16 @@ mod needs_database {
         ] {
             causes(&mut conn, Cause::Other, code, &[sql]).await;
         }
+        // The message quotes the text that does not convert, so it is no more
+        // for a log than the detail is.
+        run(
+            &mut conn,
+            &["CREATE TABLE texts AS SELECT 'secret' AS text"],
+        )
+        .await;
+        let error = refused(&mut conn, "SELECT text::bigint FROM texts", "22P02").await;
+        assert_eq!(error.detail(), None);
+        assert!(error.message().contains("secret"), "{error}");
 
         let mut other = place.open().await;
         let mut lock = Flight::new();

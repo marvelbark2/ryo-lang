@@ -47,7 +47,11 @@
 //!   a deletion (§17.7).
 //! - **[`DbError::detail`] quotes the row's values**, as in
 //!   `Key (code)=(x) already exists.` It must reach neither a log nor a
-//!   client. The names given here hold none.
+//!   client. The names given here hold none. Nor is the message
+//!   ([`DbError::message`], which `Display` shows) free of values: a text that
+//!   does not convert is quoted in it, as in
+//!   `invalid input syntax for type bigint: "x"`, and a function raises what it
+//!   likes.
 //! - **A cancelled statement does not say who asked**: a request of this
 //!   client, an administrator's `pg_cancel_backend`, or the server's
 //!   `statement_timeout` all give the same code.

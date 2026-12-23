@@ -57,6 +57,11 @@ impl Mailbox {
         wake(reader);
     }
 
+    #[cfg(test)]
+    pub(super) fn has_mail(&self) -> bool {
+        !lock(&self.mail).events.is_empty()
+    }
+
     /// Nothing comes any more. What is there can still be read.
     pub(super) fn end(&self) {
         let mut mail = lock(&self.mail);
@@ -75,9 +80,12 @@ impl Mailbox {
         if mail.ended {
             return Poll::Ready(None);
         }
-        match &mut mail.reader {
-            Some(reader) => reader.clone_from(cx.waker()),
-            none => *none = Some(cx.waker().clone()),
+        if !matches!(&mail.reader, Some(reader) if reader.will_wake(cx.waker())) {
+            let before = mail.reader.replace(cx.waker().clone());
+            // It may be the last hold on a task, whose end runs code of
+            // others: not under the lock.
+            drop(mail);
+            drop(before);
         }
         Poll::Pending
     }
@@ -91,6 +99,9 @@ fn wake(reader: Option<Waker>) {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::sync::Arc;
+    use std::task::Wake;
+
     use super::*;
 
     /// All that can be read now, and whether the end has come.
@@ -111,6 +122,45 @@ pub(super) mod tests {
             payload: payload.into(),
             process_id: 7,
         }
+    }
+
+    /// A waker runs code of others, when it wakes and when it ends: its end can
+    /// be that of a task, and with it of a subscription. And of two that asked
+    /// the last one is woken.
+    #[test]
+    fn a_waker_wakes_and_ends_outside_the_lock() {
+        type Log = Arc<Mutex<Vec<(&'static str, usize)>>>;
+        struct Task(usize, Arc<Mailbox>, Log);
+        impl Task {
+            fn runs(&self, what: &'static str) {
+                assert!(self.1.mail.try_lock().is_ok(), "the lock is held");
+                lock(&self.2).push((what, self.0));
+            }
+        }
+        impl Wake for Task {
+            fn wake(self: Arc<Self>) {
+                self.runs("woken");
+            }
+        }
+        impl Drop for Task {
+            fn drop(&mut self) {
+                self.runs("ended");
+            }
+        }
+        let mailbox = Arc::new(Mailbox::new(1));
+        let log = Log::default();
+        for number in [1, 2] {
+            let task = Task(number, Arc::clone(&mailbox), Arc::clone(&log));
+            let waker = Waker::from(Arc::new(task));
+            let mut cx = Context::from_waker(&waker);
+            // The second time with the waker that is there already.
+            for _ in 0..2 {
+                assert_eq!(mailbox.poll_take(&mut cx), Poll::Pending);
+            }
+        }
+        assert_eq!(*lock(&log), [("ended", 1)]);
+        mailbox.push(Event::Listening);
+        assert_eq!(*lock(&log), [("ended", 1), ("woken", 2), ("ended", 2)]);
     }
 
     #[test]

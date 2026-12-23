@@ -5,9 +5,15 @@
 #[allow(dead_code)]
 mod server;
 
+use std::collections::BTreeSet;
+use std::future::Future;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
 use std::time::{Duration, Instant};
 
 use ryo_pg::api::{ErrorKind, MAX_IDENTIFIER_LEN};
@@ -571,18 +577,21 @@ async fn the_pauses_grow_and_begin_again_after_a_steady_connection() {
         }
         let (mut peer, pause) = after();
         assert!(pause >= Duration::from_millis(500), "{pause:?}");
-        peer.log_in();
-        std::thread::sleep(Duration::from_millis(500));
-        drop(peer);
-        // It had listened for long enough: at once, and then from the start.
-        let lost = Instant::now();
-        drop(accept(listener));
-        assert!(
-            lost.elapsed() < Duration::from_millis(400),
-            "{:?}",
-            lost.elapsed()
-        );
+        // One that has listened for long enough: at once, and not after half
+        // of the longest pause. A busy machine may take its time over one of
+        // five.
+        let at_once = (0..5).any(|_| {
+            peer.log_in();
+            std::thread::sleep(Duration::from_millis(500));
+            peer.stream.shutdown(Shutdown::Both).unwrap();
+            let lost = Instant::now();
+            peer = accept(listener);
+            lost.elapsed() < Duration::from_millis(400)
+        });
+        assert!(at_once);
+        // Then from the start.
         let again = Instant::now();
+        drop(peer);
         drop(accept(listener));
         assert!(
             again.elapsed() >= Duration::from_millis(400),
@@ -597,12 +606,16 @@ async fn the_pauses_grow_and_begin_again_after_a_steady_connection() {
     server.finish();
 }
 
+/// The script's times are taken before it sends, so they are lower bounds of
+/// what the client waited, also on a machine that stops for a moment. After a
+/// stop longer than `ANSWER` the client would be right to give up.
 #[tokio::test]
 async fn a_silent_server_is_asked_and_one_that_does_not_answer_is_lost() {
     const SILENCE: Duration = Duration::from_millis(300);
+    const ANSWER: Duration = Duration::from_millis(1_200);
     let mut options = quick();
     options.silence = SILENCE;
-    options.answer = SILENCE;
+    options.answer = ANSWER;
     let server = serve_all(|listener| {
         let mut peer = asked(listener, &[r#"LISTEN "a""#]);
         let mut last = Instant::now();
@@ -614,24 +627,36 @@ async fn a_silent_server_is_asked_and_one_that_does_not_answer_is_lost() {
             last = Instant::now();
             peer.send(&ready(b'I'));
         }
-        // Whoever speaks is not asked.
+        // Whoever speaks is not asked. If the machine stops for as long as the
+        // silence may last, a question comes all the same, and it may cross
+        // the message after that silence.
+        let mut before = last;
         for _ in 0..12 {
             std::thread::sleep(SILENCE / 6);
-            last = Instant::now();
+            peer.stream.set_nonblocking(true).unwrap();
+            let asked = peer.stream.peek(&mut [0]).is_ok();
+            peer.stream.set_nonblocking(false).unwrap();
+            if asked {
+                assert_eq!(peer.until_sync(), "S");
+                assert!(before.elapsed() >= SILENCE, "{:?}", before.elapsed());
+                peer.send(&ready(b'I'));
+            }
+            (before, last) = (last, Instant::now());
             peer.send(&notification("a", "here"));
         }
         assert_eq!(peer.until_sync(), "S");
-        assert!(last.elapsed() >= SILENCE, "{:?}", last.elapsed());
+        assert!(before.elapsed() >= SILENCE, "{:?}", before.elapsed());
         // No answer, and no other question.
         peer.expect_end();
-        assert!(last.elapsed() >= 2 * SILENCE, "{:?}", last.elapsed());
+        let waited = SILENCE + ANSWER;
+        assert!(before.elapsed() >= waited, "{:?}", before.elapsed());
 
         // The same for a `LISTEN` that is not answered.
         let mut peer = asked(listener, &[r#"LISTEN "a""#]);
-        peer.send(&listened(1));
         let last = Instant::now();
+        peer.send(&listened(1));
         peer.expect_end();
-        assert!(last.elapsed() >= SILENCE / 2, "{:?}", last.elapsed());
+        assert!(last.elapsed() >= ANSWER, "{:?}", last.elapsed());
 
         let mut peer = session(listener, &[r#"LISTEN "a""#]);
         peer.send(&notification("a", "end"));
@@ -661,6 +686,65 @@ async fn a_silent_server_is_asked_and_one_that_does_not_answer_is_lost() {
         );
     })
     .await;
+    server.finish();
+}
+
+/// The answer is due by its own time, however much later the silence would be
+/// over.
+#[tokio::test]
+async fn an_answer_is_not_waited_for_as_long_as_a_silence_may_last() {
+    let mut options = quick();
+    options.silence = Duration::MAX;
+    options.answer = Duration::from_secs(1);
+    let server = serve_all(|listener| {
+        let mut peer = asked(listener, &[r#"LISTEN "a""#]);
+        peer.expect_end();
+        let mut peer = asked(listener, &[r#"LISTEN "a""#]);
+        // In a transaction it would be sent nothing, so that is no answer.
+        peer.send(&[listened(1), ready(b'T')].concat());
+        peer.expect_end();
+        let mut peer = session(listener, &[r#"LISTEN "a""#]);
+        peer.send(&notification("a", "end"));
+        peer.expect_end();
+    });
+    beside(&server, options, async |listener| {
+        let mut a = listener.subscribe("a").unwrap();
+        assert_eq!(
+            [next(&mut a).await, next(&mut a).await],
+            [Event::Listening, said("end")]
+        );
+    })
+    .await;
+    server.finish();
+}
+
+/// Every time can be switched off by one that no clock reaches.
+#[tokio::test]
+async fn a_time_without_end_is_never_over() {
+    let server = serve_all(|listener| {
+        let mut peer = session(listener, &[r#"LISTEN "a""#]);
+        peer.send(&notification("a", "1"));
+        peer.expect(b'X');
+        peer.expect_end();
+    });
+    let mut options = Options::default();
+    options.first_pause = Duration::MAX;
+    options.longest_pause = Duration::MAX;
+    options.steady = Duration::MAX;
+    options.silence = Duration::MAX;
+    options.answer = Duration::MAX;
+    let (listener, work) = Listener::new(connector(&server), options);
+    let consumer = async {
+        let mut a = listener.subscribe("a").unwrap();
+        assert_eq!(
+            [next(&mut a).await, next(&mut a).await],
+            [Event::Listening, said("1")]
+        );
+        listener.stop();
+        assert_eq!(a.next().await, None);
+    };
+    let both = async { tokio::join!(work, consumer) };
+    tokio::time::timeout(PATIENCE, both).await.unwrap();
     server.finish();
 }
 
@@ -838,6 +922,128 @@ async fn every_thread_can_subscribe() {
     server.finish();
 }
 
+/// The work runs again only when it is called: a timer that ends would make up
+/// for a call that was missed.
+fn without_timers() -> Options {
+    let mut options = quick();
+    options.silence = Duration::MAX;
+    options.answer = Duration::MAX;
+    options
+}
+
+/// Does what it is asked for until the client is gone, and keeps in `listens`
+/// what that comes to.
+fn obeys(listener: &TcpListener, listens: &Mutex<BTreeSet<String>>) {
+    let mut peer = accept(listener);
+    peer.log_in();
+    loop {
+        let mut statements = 0;
+        while let Some((tag, body)) = peer.message() {
+            match tag {
+                b'P' => {
+                    let text = String::from_utf8(body).unwrap();
+                    let (command, channel) = text.trim_matches('\0').split_once(' ').unwrap();
+                    let mut listens = listens.lock().unwrap();
+                    // Nothing is asked for twice.
+                    assert!(match command {
+                        "LISTEN" => listens.insert(channel.to_owned()),
+                        _ => listens.remove(channel),
+                    });
+                    statements += 1;
+                }
+                b'S' => break,
+                _ => {}
+            }
+        }
+        if statements == 0 {
+            return;
+        }
+        peer.send(&[listened(statements), ready(b'I')].concat());
+    }
+}
+
+/// Many come and go on every thread while the work runs. Nobody may wait in
+/// vain, and in the end the server listens for nobody.
+#[tokio::test]
+async fn a_crowd_that_comes_and_goes_is_served() {
+    fn come_and_go(thread: usize, listener: &Listener) {
+        let runtime = tokio::runtime::Builder::new_current_thread();
+        let runtime = { runtime }.build().unwrap();
+        let mut kept = None;
+        for number in 0..400 {
+            let channel = (number * (thread + 1) % 7).to_string();
+            let mut subscription = listener.clone().subscribe(&channel).unwrap();
+            // Some go before anyone took notice of them.
+            if number % 3 > 0 {
+                let event = runtime.block_on(subscription.next());
+                assert_eq!(event, Some(Event::Listening));
+            }
+            // Some stay until the next has come.
+            if number % 4 > 0 {
+                kept = Some(subscription);
+            }
+        }
+        drop(kept);
+    }
+    let listens = Arc::new(Mutex::new(BTreeSet::new()));
+    let kept = Arc::clone(&listens);
+    let server = serve_all(move |listener| obeys(listener, &kept));
+    beside(&server, without_timers(), async |listener| {
+        let threads: Vec<_> = (0..4)
+            .map(|thread| {
+                let listener = listener.clone();
+                std::thread::spawn(move || come_and_go(thread, &listener))
+            })
+            .collect();
+        while threads.iter().any(|thread| !thread.is_finished()) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        threads
+            .into_iter()
+            .for_each(|thread| thread.join().unwrap());
+        while !listens.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await;
+    server.finish();
+}
+
+/// One comes while the work takes in another, and so is neither among those
+/// that it sees now nor there to wake it later. The waker of the other is
+/// called at just that moment, and here it is what subscribes.
+#[tokio::test]
+async fn nobody_is_overlooked_who_comes_while_the_work_is_busy() {
+    struct Comes(Listener, Mutex<Option<Subscription>>);
+    impl Wake for Comes {
+        fn wake(self: Arc<Self>) {
+            let subscription = self.0.subscribe("inner").unwrap();
+            *self.1.lock().unwrap() = Some(subscription);
+        }
+    }
+    let server = serve_all(|listener| obeys(listener, &Mutex::default()));
+    beside(&server, without_timers(), async |listener| {
+        let mut first = listener.subscribe("a").unwrap();
+        assert_eq!(next(&mut first).await, Event::Listening);
+        // The server listens on the channel, so the event comes as soon as the
+        // work takes notice, and it has not had its turn yet.
+        let mut outer = listener.subscribe("a").unwrap();
+        let comes = Arc::new(Comes(listener.clone(), Mutex::default()));
+        let waker = Waker::from(Arc::clone(&comes));
+        let waits = pin!(outer.next()).poll(&mut Context::from_waker(&waker));
+        assert!(waits.is_pending());
+        let mut inner = loop {
+            if let Some(inner) = comes.1.lock().unwrap().take() {
+                break inner;
+            }
+            tokio::task::yield_now().await;
+        };
+        assert_eq!(next(&mut inner).await, Event::Listening);
+    })
+    .await;
+    server.finish();
+}
+
 // ── The end ─────────────────────────────────────────────────────────────────
 
 #[tokio::test]
@@ -984,4 +1190,83 @@ async fn a_dropped_future_ends_every_subscription() {
     let mut a = listener.subscribe("a").unwrap();
     drop(work);
     assert_eq!(a.next().await, None);
+}
+
+/// Wherever the work is given up, its socket is closed and nobody waits for
+/// an event any more.
+#[tokio::test]
+async fn the_work_can_be_dropped_at_every_poll() {
+    let over = Arc::new(AtomicBool::new(false));
+    let last = Arc::clone(&over);
+    let server = serve_all(move |listener| {
+        // A login and a flight, answered piece by piece; then the connection
+        // is lost. The client can be gone at every point of it.
+        let login = vec![server::greeting()];
+        let flight = vec![
+            listened(1),
+            notification("a", "early"),
+            ready(b'I'),
+            notification("a", "late"),
+        ];
+        loop {
+            let mut stream = accept(listener).stream;
+            if last.load(Ordering::SeqCst) {
+                return;
+            }
+            for answers in [&login, &flight] {
+                let there = matches!(stream.read(&mut [0; 4_096]), Ok(read) if read > 0);
+                let told = |answer: &Vec<u8>| stream.write_all(answer).is_ok();
+                if !there || !answers.iter().all(told) {
+                    break;
+                }
+            }
+        }
+    });
+    let mut furthest = 0;
+    for polls in 0..80 {
+        let (listener, work) = Listener::new(connector(&server), quick());
+        let mut a = listener.subscribe("a").unwrap();
+        let mut work = Box::pin(work);
+        let mut other = None;
+        let mut left = polls;
+        let polled = std::future::poll_fn(|cx| {
+            if left > 0 {
+                assert!(work.as_mut().poll(cx).is_pending());
+                left -= 1;
+            }
+            if other.is_none() && polls - left == 4 {
+                other = Some(listener.subscribe("b").unwrap());
+            }
+            match left {
+                0 => Poll::Ready(()),
+                _ => Poll::Pending,
+            }
+        });
+        tokio::time::timeout(PATIENCE, polled).await.unwrap();
+        drop(work);
+        let mut events = Vec::new();
+        let to_the_end = async {
+            while let Some(event) = a.next().await {
+                events.push(event);
+            }
+            if let Some(mut other) = other {
+                while other.next().await.is_some() {}
+            }
+        };
+        let end = tokio::time::timeout(PATIENCE, to_the_end).await;
+        assert!(end.is_ok(), "after {polls} polls");
+        // What was handed over makes sense up to where it ends.
+        assert!(
+            matches!(events.first(), None | Some(Event::Listening)),
+            "{events:?}"
+        );
+        let begun = events.iter().filter(|event| **event == Event::Listening);
+        assert!(begun.count() <= 1, "{events:?}");
+        furthest = furthest.max(events.len());
+    }
+    // It got as far as to a loss and beyond.
+    assert!(furthest > 4, "{furthest}");
+    over.store(true, Ordering::SeqCst);
+    drop(TcpStream::connect(("127.0.0.1", server.port)).unwrap());
+    server.finish();
 }

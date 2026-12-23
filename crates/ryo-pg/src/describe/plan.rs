@@ -280,5 +280,11 @@ mod tests {
         );
         assert_eq!(plan.plans(), 0);
         assert!(!plan.only_reads());
+        // One that a rule adds to a plan which only reads.
+        let scan = r#"{"Plan":{"Node Type":"Seq Scan","Relation Name":"t","Schema":"s"}}"#;
+        assert!(read(&format!("[{scan}]")).unwrap().only_reads());
+        let plan = read(&format!(r#"[{scan},"Notify"]"#)).unwrap();
+        assert_eq!((plan.plans(), plan.commands().len()), (1, 1));
+        assert!(!plan.only_reads());
     }
 }

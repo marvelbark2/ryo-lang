@@ -181,6 +181,20 @@ async fn a_refusal_has_its_place_and_leaves_the_others_alone() {
     assert_eq!(value(&mut conn, "7").await.unwrap(), "7");
 }
 
+/// The first refusal fails it, so the connection is to be in no transaction.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: set RYO_TEST_DATABASE_URL, run with --include-ignored"]
+async fn in_a_transaction_a_refusal_takes_the_others_with_it() {
+    let mut conn = open().await;
+    run(&mut conn, &["BEGIN"]).await;
+    let statements = ["SELECT 1", "SELECT nothing", "SELECT 2"].map(|sql| statement("", sql));
+    let answers = describe(&mut conn, &statements, soon()).await.unwrap();
+    assert!(answers[0].is_ok());
+    let codes = [1, 2].map(|index| code(answers[index].as_ref().unwrap_err()));
+    assert_eq!(codes, ["42703", "25P02"]);
+    assert_eq!(conn.status(), TxStatus::Failed);
+}
+
 /// Far more than the sockets hold in either direction, in several batches.
 #[tokio::test]
 #[ignore = "needs PostgreSQL: set RYO_TEST_DATABASE_URL, run with --include-ignored"]

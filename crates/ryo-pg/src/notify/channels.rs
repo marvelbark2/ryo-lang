@@ -79,7 +79,15 @@ impl Channels {
         if let Some(channel) = self.all.get_mut(name) {
             let subscribers = &mut channel.subscribers;
             subscribers.retain(|subscriber| !Arc::ptr_eq(&subscriber.mailbox, mailbox));
-            if subscribers.is_empty() {
+            if !subscribers.is_empty() {
+                return;
+            }
+            if let Server::Silent = channel.server {
+                // There is nothing to ask for. Without a connection nobody
+                // asks either, for as long as the server is away.
+                self.all.remove(name);
+                self.open.remove(name);
+            } else {
                 self.open.insert(Arc::clone(name));
             }
         }
@@ -158,10 +166,18 @@ impl Channels {
     /// The session is over, and with it all that the server did.
     pub(super) fn lost(&mut self) {
         self.asked.clear();
-        for (name, channel) in &mut self.all {
+        self.all
+            .retain(|_, channel| !channel.subscribers.is_empty());
+        for channel in self.all.values_mut() {
             channel.server = Server::Silent;
-            self.open.insert(Arc::clone(name));
         }
+        self.open = self.all.keys().cloned().collect();
+    }
+
+    /// How many channels it knows.
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.all.len()
     }
 
     /// Nobody is told anything any more.

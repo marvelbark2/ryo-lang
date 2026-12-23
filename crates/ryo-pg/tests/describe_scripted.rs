@@ -5,9 +5,14 @@
 #[allow(dead_code)]
 mod server;
 
+use std::collections::HashMap;
+use std::future::Future;
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::mpsc;
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use ryo_pg::api::{DbError, Deadline, ErrorKind, Statement, TxStatus, TypeOid};
@@ -17,8 +22,8 @@ use ryo_pg::describe::{
 };
 
 use server::{
-    Peer, Server, bound, complete, control, described, error, message, no_data, parsed, ready, row,
-    serve,
+    Peer, Server, accept, bound, complete, control, described, error, message, no_data, parsed,
+    ready, row, serve, serve_all,
 };
 
 fn soon() -> Deadline {
@@ -245,15 +250,9 @@ async fn a_future_that_never_ran_leaves_the_connection_alone() {
 async fn a_loss_is_an_error_of_the_whole() {
     let one = [parsed(), params(&[]), no_data(), ready(b'I')].concat();
     let killed = error(b'E', "FATAL", "57P01", "terminating connection");
-    let wrong_order = [parsed(), no_data(), ready(b'I')].concat();
-    let twice = [refusal("42601", "1"), refusal("42601", "1"), ready(b'I')].concat();
-    let no_columns = [parsed(), params(&[]), ready(b'I')].concat();
     for (what, then) in [
         ("closed", [&one[..], &parsed()].concat()),
         ("ended", [&one[..], &killed].concat()),
-        ("out of order", wrong_order),
-        ("two errors", twice),
-        ("cut short", no_columns),
     ] {
         let server = serve(move |mut peer: Peer<TcpStream>| {
             peer.log_in();
@@ -261,16 +260,57 @@ async fn a_loss_is_an_error_of_the_whole() {
             peer.until_sync();
             peer.send(&then);
         });
-        let mut conn = open(&server).await;
-        let statements = [statement("x"), statement("y")];
-        let error = describe(&mut conn, &statements, soon()).await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::ConnectionLost, "{what}: {error:?}");
-        is_closed(&conn);
-        // And every call after it.
-        let error = describe(&mut conn, &statements, soon()).await.unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::ConnectionLost, "{what}: {error:?}");
+        is_lost(&server, what).await;
         server.finish();
     }
+}
+
+/// An answer that is not in its order is a loss as well, and the good one
+/// after it is not read: nobody knows whose it is.
+#[tokio::test]
+async fn an_answer_out_of_its_order_is_a_loss() {
+    let one = [parsed(), params(&[]), no_data(), ready(b'I')].concat();
+    let no = || refusal("42601", "1");
+    let columns = || described(&[("n", 20)]);
+    for (what, answer) in [
+        ("nothing", vec![]),
+        ("no parameters", vec![parsed(), no_data()]),
+        ("no columns", vec![parsed(), params(&[])]),
+        ("not parsed", vec![params(&[]), no_data()]),
+        ("two errors", vec![no(), no()]),
+        ("more after an error", vec![no(), parsed()]),
+        ("parsed twice", vec![parsed(), parsed()]),
+        (
+            "columns twice",
+            vec![parsed(), params(&[]), columns(), no_data()],
+        ),
+        (
+            "a row",
+            vec![parsed(), params(&[]), columns(), row(&[None])],
+        ),
+    ] {
+        let then = [answer.concat(), ready(b'I'), one.clone()].concat();
+        let server = stops_after(2, then);
+        let error = is_lost(&server, what).await;
+        assert!(
+            error.message().contains("protocol violation"),
+            "{what}: {error}"
+        );
+        server.finish();
+    }
+}
+
+/// Describes two statements, which must cost the connection; the error.
+async fn is_lost(server: &Server, what: &str) -> DbError {
+    let mut conn = open(server).await;
+    let statements = [statement("x"), statement("y")];
+    let lost = describe(&mut conn, &statements, soon()).await.unwrap_err();
+    assert_eq!(lost.kind(), ErrorKind::ConnectionLost, "{what}: {lost:?}");
+    is_closed(&conn);
+    // And every call after it.
+    let error = describe(&mut conn, &statements, soon()).await.unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::ConnectionLost, "{what}: {error:?}");
+    lost
 }
 
 /// The answers at hand belong to someone else.
@@ -463,6 +503,35 @@ async fn a_plan_that_cannot_be_read_is_an_error_of_its_statement() {
     }
 }
 
+/// An explanation is one value, and neither a part of what came nor nothing is
+/// taken for it.
+#[tokio::test]
+async fn a_plan_in_another_form_is_an_error_of_its_statement() {
+    let value = || Some(&b"[]"[..]);
+    for (columns, rows) in [
+        (1, vec![]),
+        (1, vec![row(&[None])]),
+        (1, vec![row(&[value()]), row(&[value()])]),
+        (2, vec![row(&[value(), value()])]),
+    ] {
+        let columns = vec![("QUERY PLAN", 114); columns];
+        let explained = [
+            control("BEGIN"),
+            [parsed(), bound(), described(&columns)].concat(),
+            rows.concat(),
+            [complete("EXPLAIN"), ready(b'T')].concat(),
+            [control("ROLLBACK"), ready(b'I')].concat(),
+            [control_of("DEALLOCATE ALL"), ready(b'I')].concat(),
+        ];
+        let answers = checked(explained.concat()).await.unwrap();
+        let answer = answers[0].as_ref().unwrap();
+        assert!(
+            matches!(answer.plan(), Err(PlanError::Unreadable(_))),
+            "{answer:?}"
+        );
+    }
+}
+
 /// What follows would run in a transaction, or in a session that is not what it
 /// is taken for.
 #[tokio::test]
@@ -513,5 +582,223 @@ async fn a_checker_that_cannot_be_opened_says_why() {
         .await
         .unwrap_err();
     assert_eq!(error.code().unwrap().as_str(), "3D000");
+    server.finish();
+}
+
+// ── Many statements ─────────────────────────────────────────────────────────
+
+/// Answers whatever it is asked as PostgreSQL does, until the client is gone.
+/// A statement `good N` has `N % 3` parameters, a column `cN` and a plan that
+/// reads `tN`; `bad N` is refused at the character `N + 1`. Each answer is
+/// sent `padding` bytes longer than it need be, and in one piece or in many.
+fn answers<S: Read + Write>(peer: &mut Peer<S>, padding: usize, pieces: bool) {
+    fn number(sql: &str) -> usize {
+        sql.split_once(' ').unwrap().1.parse().unwrap()
+    }
+    let (mut named, mut unnamed) = (HashMap::new(), String::new());
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    let (mut skipped, mut open) = (false, false);
+    let long = " ".repeat(padding);
+    while let Some((tag, body)) = peer.message() {
+        let body = String::from_utf8(body).unwrap();
+        let mut words = body.split('\0');
+        let first = words.next().unwrap();
+        match tag {
+            b'S' => {
+                out.push(ready(if open { b'T' } else { b'I' }));
+                skipped = false;
+                if pieces {
+                    let gone = |answer: Vec<u8>| peer.stream.write_all(&answer).is_err();
+                    if out.drain(..).any(gone) {
+                        return;
+                    }
+                } else {
+                    peer.send(&std::mem::take(&mut out).concat());
+                }
+            }
+            _ if skipped => {}
+            b'P' => {
+                let sql = words.next().unwrap().to_owned();
+                if sql.starts_with("bad") {
+                    out.push(refusal("42601", &(number(&sql) + 1).to_string()));
+                    skipped = true;
+                    continue;
+                }
+                out.push(parsed());
+                match first {
+                    "" => unnamed = sql,
+                    name => {
+                        let before = named.insert(name.to_owned(), sql);
+                        assert_eq!(before, None, "{name} is taken");
+                    }
+                }
+            }
+            b'D' if first.starts_with('S') => {
+                let sql = named.get(&first[1..]).unwrap_or(&unnamed);
+                let number = number(sql);
+                out.push(params(&vec![20; number % 3]));
+                out.push(described(&[(&format!("c{number}{long}"), 20)]));
+            }
+            b'D' if unnamed.starts_with("EXPLAIN") => {
+                out.push(described(&[("QUERY PLAN", 114)]));
+            }
+            b'D' => out.push(no_data()),
+            b'B' => out.push(bound()),
+            b'E' => {
+                let command = unnamed.split(' ').next().unwrap();
+                match command {
+                    "BEGIN" => open = true,
+                    "ROLLBACK" => open = false,
+                    "DEALLOCATE" => named.clear(),
+                    "EXPLAIN" => {
+                        let (_, name) = unnamed.rsplit_once("EXECUTE ").unwrap();
+                        let (name, nulls) = name.split_once('(').unwrap_or((name, ""));
+                        let number = number(&named[name]);
+                        assert!(open);
+                        assert_eq!(nulls.matches("NULL").count(), number % 3);
+                        let plan = format!(
+                            r#"[{{"Plan":{{"Node Type":"Seq Scan","Relation Name":"t{number}","Schema":"s"}}}}]{long}"#
+                        );
+                        out.push(row(&[Some(plan.as_bytes())]));
+                    }
+                    _ => {}
+                }
+                out.push(complete(command));
+            }
+            b'X' => return,
+            other => panic!("a message of type {:?}", char::from(other)),
+        }
+    }
+}
+
+/// Refusals at the beginning, at the end, everywhere, nowhere and in between.
+#[tokio::test]
+async fn a_thousand_answers_stay_with_their_statements() {
+    // More than a socket holds in all.
+    const PADDING: usize = 8 * 1024;
+    let server = serve_all(|listener| {
+        for _ in 0..2 {
+            let mut peer = accept(listener);
+            peer.log_in();
+            answers(&mut peer, PADDING, false);
+        }
+    });
+    let mut conn = open(&server).await;
+    let patterns: [fn(usize) -> bool; 5] = [
+        |number| number == 0 || number == BATCH_STATEMENTS - 1,
+        |number| number % 3 == 1 || number % 7 == 2,
+        |number| number != 500,
+        |_| true,
+        |_| false,
+    ];
+    let mut plain = Vec::new();
+    for refused in patterns {
+        let statements: Vec<Statement> = (0..BATCH_STATEMENTS)
+            .map(|number| match refused(number) {
+                true => statement(&format!("bad {number}")),
+                false => statement(&format!("good {number}")),
+            })
+            .collect();
+        let answers = describe(&mut conn, &statements, soon()).await.unwrap();
+        assert_eq!(answers.len(), statements.len());
+        for (number, answer) in answers.iter().enumerate() {
+            match answer {
+                Ok(description) => {
+                    assert!(!refused(number));
+                    assert_eq!(description.params().len(), number % 3);
+                    let name = description.columns().unwrap()[0].name();
+                    assert_eq!(name.trim_end(), format!("c{number}"));
+                }
+                Err(refusal) => {
+                    assert!(refused(number));
+                    assert_eq!(refusal.position(), Some(number + 1));
+                }
+            }
+        }
+        plain.push((statements, answers));
+    }
+    drop(conn);
+    let mut checker = Checker::open(&connector(&server), soon()).await.unwrap();
+    for (statements, plain) in plain {
+        let answers = checker.check(&statements, soon()).await.unwrap();
+        assert_eq!(answers.len(), plain.len());
+        for (number, (answer, plain)) in answers.iter().zip(plain).enumerate() {
+            // The same as without a plan.
+            let description = answer.as_ref().map(Checked::description);
+            assert_eq!(description, plain.as_ref());
+            if let Ok(answer) = answer {
+                let reads = answer.plan().unwrap().reads();
+                assert_eq!(reads.len(), 1);
+                assert_eq!(reads[0].to_string(), format!("s.t{number}"));
+            }
+        }
+    }
+    checker.close().await;
+    server.finish();
+}
+
+/// Polls `work` so many times, if it does not end before; what it gave.
+async fn polled<T>(work: impl Future<Output = T>, mut polls: usize) -> Option<T> {
+    let mut work = pin!(work);
+    std::future::poll_fn(|cx| {
+        if polls == 0 {
+            return Poll::Ready(None);
+        }
+        polls -= 1;
+        match work.as_mut().poll(cx) {
+            Poll::Ready(value) => Poll::Ready(Some(value)),
+            Poll::Pending if polls == 0 => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
+        }
+    })
+    .await
+}
+
+/// Whoever is dropped before it has all its answers leaves a closed
+/// connection, or one that was not used.
+#[tokio::test]
+async fn a_description_can_be_dropped_at_every_poll() {
+    let over = Arc::new(AtomicBool::new(false));
+    let last = Arc::clone(&over);
+    let server = serve_all(move |listener| {
+        loop {
+            let mut peer = accept(listener);
+            if last.load(Ordering::SeqCst) {
+                return;
+            }
+            peer.log_in();
+            // A socket that was not closed would hold this up.
+            answers(&mut peer, 0, true);
+        }
+    });
+    let statements = ["good 0", "bad 1", "good 2", "good 3"].map(statement);
+    let mut described = 0;
+    for polls in 0.. {
+        let mut conn = open(&server).await;
+        let work = describe(&mut conn, &statements, soon());
+        if let Some(answers) = polled(work, polls).await {
+            assert_eq!(answers.unwrap().len(), statements.len());
+            assert_eq!((conn.status(), conn.replies_awaited()), (TxStatus::Idle, 0));
+            break;
+        }
+        assert_eq!(conn.is_broken(), polls > 0, "after {polls} polls");
+        described = polls;
+    }
+    let mut checked = 0;
+    for polls in 0.. {
+        let mut checker = Checker::open(&connector(&server), soon()).await.unwrap();
+        let first = polled(checker.check(&statements, soon()), polls).await;
+        let second = checker.check(&statements, soon()).await;
+        if let Some(answers) = first {
+            assert_eq!(answers, second);
+            assert_eq!(answers.unwrap().len(), statements.len());
+            break;
+        }
+        assert_eq!(second.is_err(), polls > 0, "after {polls} polls");
+        checked = polls;
+    }
+    assert!(described > 0 && checked > 0, "{described}, {checked}");
+    over.store(true, Ordering::SeqCst);
+    drop(TcpStream::connect(("127.0.0.1", server.port)).unwrap());
     server.finish();
 }
