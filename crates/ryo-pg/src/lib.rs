@@ -252,6 +252,7 @@
 #![warn(missing_docs)]
 
 pub mod api;
+pub mod cancel;
 pub mod conn;
 pub mod describe;
 pub mod error;

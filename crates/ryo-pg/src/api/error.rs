@@ -235,14 +235,46 @@ pub struct DbError {
     fields: Box<Fields>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Fields {
     detail: Option<Box<str>>,
     hint: Option<Box<str>>,
     schema: Option<Box<str>>,
     table: Option<Box<str>>,
     column: Option<Box<str>>,
+    data_type: Option<Box<str>>,
     constraint: Option<Box<str>>,
+}
+
+/// Says that there is a detail, but not what it is: it quotes values of the
+/// row, and what `{:?}` prints ends up in logs.
+impl fmt::Debug for Fields {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        struct Withheld;
+        impl fmt::Debug for Withheld {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("withheld")
+            }
+        }
+        let Fields {
+            detail,
+            hint,
+            schema,
+            table,
+            column,
+            data_type,
+            constraint,
+        } = self;
+        f.debug_struct("Fields")
+            .field("detail", &detail.as_ref().map(|_| Withheld))
+            .field("hint", hint)
+            .field("schema", schema)
+            .field("table", table)
+            .field("column", column)
+            .field("data_type", data_type)
+            .field("constraint", constraint)
+            .finish()
+    }
 }
 
 impl DbError {
@@ -310,6 +342,13 @@ impl DbError {
         self
     }
 
+    /// Sets the data type name (`d` field); the server sends it, with the
+    /// schema, for a value that a domain does not admit.
+    pub fn with_data_type(mut self, data_type: impl Into<Box<str>>) -> DbError {
+        self.fields.data_type = Some(data_type.into());
+        self
+    }
+
     /// Sets the constraint name (`n` field); the server sends it for unique,
     /// foreign key and check violations, named as §17.8(3) gives.
     pub fn with_constraint(mut self, constraint: impl Into<Box<str>>) -> DbError {
@@ -360,6 +399,11 @@ impl DbError {
     /// The column name, if any.
     pub fn column(&self) -> Option<&str> {
         self.fields.column.as_deref()
+    }
+
+    /// The data type name, if any.
+    pub fn data_type(&self) -> Option<&str> {
+        self.fields.data_type.as_deref()
     }
 
     /// The constraint name, if any.

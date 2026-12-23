@@ -10,7 +10,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -40,11 +40,28 @@ pub fn serve_all(script: impl FnOnce(&TcpListener) + Send + 'static) -> Server {
 }
 
 pub fn accept(listener: &TcpListener) -> Peer<TcpStream> {
-    let (stream, _) = listener.accept().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let (stream, _) = within_patience(|| listener.accept());
+    listener.set_nonblocking(false).unwrap();
+    stream.set_nonblocking(false).unwrap();
     stream.set_read_timeout(Some(PATIENCE)).unwrap();
     stream.set_write_timeout(Some(PATIENCE)).unwrap();
     stream.set_nodelay(true).unwrap();
     Peer { stream }
+}
+
+/// What a listener that does not block gives, once somebody connects.
+fn within_patience<T>(mut accept: impl FnMut() -> std::io::Result<T>) -> T {
+    let start = Instant::now();
+    loop {
+        match accept() {
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                assert!(start.elapsed() < PATIENCE, "nobody connected");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            accepted => return accepted.unwrap(),
+        }
+    }
 }
 
 /// Serves one connection to a Unix socket in `directory`, as port 5432.
@@ -55,7 +72,9 @@ pub fn serve_socket(
 ) -> Server {
     let listener = std::os::unix::net::UnixListener::bind(directory.join(".s.PGSQL.5432")).unwrap();
     let thread = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (stream, _) = within_patience(|| listener.accept());
+        stream.set_nonblocking(false).unwrap();
         stream.set_read_timeout(Some(PATIENCE)).unwrap();
         script(Peer { stream });
     });
