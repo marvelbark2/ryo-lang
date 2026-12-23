@@ -1,0 +1,58 @@
+fn f0 "share" function src0:3:3 direct (t4 borrow) -> (t1) ; "str", "int"
+  r0: ref t4 ; "str"
+  r1: t1? ; "int"?
+  r2: t0 ; "bool"
+  r3: own t4 ; "str"
+  r4: own t13 ; "Unreadable"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: own t14 ; "TooMany"
+  r8: t1 ; "int"
+b0:
+  r1 = parse r0
+  r2 = is_null r1
+  branch r2, b1, b2
+b1:
+  r3 = retain r0
+  r4 = new_object t13, {r3} ; "Unreadable"
+  throw r4 @ src0:4:37
+b2:
+  r5 = from_nullable r1 @ src0:4:10
+  r6 = const k0 ; 1000
+  r2 = le r5, r6
+  branch r2, b4, b3
+b3:
+  r7 = new_object t14, {r6} ; "TooMany"
+  throw r7 @ src0:5:2
+b4:
+  r8 = int_rem r6, r5 @ src0:6:2
+  return (r8)
+
+fn f1 "parse_or_zero" function src0:9:3 direct (t4 borrow) -> (t1) ; "str", "int"
+  r0: ref t4 ; "str"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: ref(r2) t12 ; "Error"
+  r5: t0 ; "bool"
+  h0: catch faults b1 r2
+b0:
+  r1 = call f0, (r0) @ src0:10:2 h0 ; "share"
+  return (r1)
+b1:
+  r3 = failure_kind r2
+  switch r3, [b5, b2, b4], b5
+b2:
+  r4 = failure_error r2 @ src0:10:2 owned (r2)
+  r5 = is_type r4, t13 ; "Unreadable"
+  branch r5, b3, b5
+b3:
+  release r2
+  r1 = const k1 ; 0
+  return (r1)
+b4:
+  release r2
+  r1 = const k2 ; -1
+  return (r1)
+b5:
+  rethrow r2 @ src0:10:2

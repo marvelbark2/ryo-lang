@@ -1,0 +1,36 @@
+fn f0 "digit_sum" function src0:0:3 direct (t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t2 ; "decimal"
+b0:
+  r2 = const k0 ; 0
+  r3 = lt r0, r2
+  branch r3, b1, b2
+b1:
+  r4 = int_neg r0 @ src0:1:24
+  jump b3
+b2:
+  r4 = copy r0
+  jump b3
+b3:
+  r5 = const k0 ; 0
+  jump b4
+b4:
+  r3 = lt r2, r4
+  branch r3, b5, b6
+b5:
+  signal_check deliver @ src0:3:2
+  r6 = int_rem r4, r1 @ src0:4:16
+  r5 = int_add r5, r6 @ src0:5:4
+  r7 = int_sub r4, r6 @ src0:6:16
+  r8 = int_div r7, r1 @ src0:6:15
+  r4 = dec_to_int r8 @ src0:6:11
+  jump b4
+b6:
+  return (r5)

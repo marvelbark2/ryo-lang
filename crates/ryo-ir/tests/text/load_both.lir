@@ -1,0 +1,56 @@
+fn f0 "load" function src0:2:3 direct (t4 borrow) -> (t4) ; "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: t0 ; "bool"
+  r3: own t13 ; "Unnamed"
+  r4: own t4 ; "str"
+b0:
+  r1 = const k0 ; ""
+  r2 = eq r0, r1
+  branch r2, b1, b2
+b1:
+  r3 = new_object t13, {} ; "Unnamed"
+  throw r3 @ src0:3:2
+b2:
+  r4 = text_build [k1, r0, k2] @ src0:4:2 ; "<", ">"
+  return (r4)
+
+fn f1 "load_both.first" added src0:9:16 direct (t15 borrow) -> (t4) ; "load_both.first", "str"
+  r0: ref t15 ; "load_both.first"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+b0:
+  r1 = field_get r0, .0
+  r2 = call f0, (r1) @ src0:9:16 ; "load"
+  return (r2)
+
+fn f2 "load_both.second" added src0:10:17 direct (t16 borrow) -> (t4) ; "load_both.second", "str"
+  r0: ref t16 ; "load_both.second"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+b0:
+  r1 = field_get r0, .0
+  r2 = call f0, (r1) @ src0:10:17 ; "load"
+  return (r2)
+
+fn f3 "load_both" function src0:7:3 suspending (t4 borrow, t4 borrow) -> (t4) ; "str", "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: own t15 ; "load_both.first"
+  r4: own t16 ; "load_both.second"
+  r5: own t4 ; "str"
+  r6: own t4 ; "str"
+  r7: own t4 ; "str"
+b0:
+  r2 = retain r0
+  r3 = new_closure f1, t15, (r2) ; "load_both.first", "load_both.first"
+  r2 = retain r1
+  r4 = new_closure f2, t16, (r2) ; "load_both.second", "load_both.second"
+  parallel [r5 = r3, r6 = r4] @ src0:8:2 owned (r3, r4) live (r3, r4)
+  release r3
+  release r4
+  r7 = text_build [r5, k3, r6] @ src0:12:2 owned (r5, r6) ; " and "
+  release r5
+  release r6
+  return (r7)
