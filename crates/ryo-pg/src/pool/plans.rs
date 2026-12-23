@@ -15,6 +15,17 @@
 //! turn that runs again after such an error could meet the next old
 //! connection each time.
 //!
+//! **Columns.** Those of a result are kept with its statement, so that the
+//! server need not send them each time. What the server compares before it
+//! runs a prepared statement again is their number, names, types and type
+//! modifiers, and these are right for that reason. It does not compare which
+//! column of which table a value comes from. If a table is dropped and made
+//! again with the same columns, [`Column::table_oid`] and
+//! [`Column::column_number`] go on naming the old one until the statement is
+//! prepared anew, as they do at the server itself. Whoever wants to know the
+//! origin asks for a description, which is never kept
+//! ([`Database::describe`](crate::api::Database::describe)).
+//!
 //! [`Shared::schema`]: super::shared::Shared
 
 use std::collections::HashMap;
@@ -47,10 +58,39 @@ struct Known {
     name: StatementName,
     /// Whether the server has answered the `Parse`.
     parsed: bool,
-    /// Of its results, once there was one.
+    /// Whether the server refuses it once its results have other columns
+    /// ([`is_watched`]).
+    watched: bool,
+    /// Of its results, once there was one; for one that is watched.
     columns: Option<Arc<[Column]>>,
     /// The time of its last use, in uses of this cache.
     used: u64,
+}
+
+impl Known {
+    /// Takes in the columns of a result, if they are to be kept.
+    fn see(&mut self, columns: impl FnOnce() -> Option<Arc<[Column]>>) {
+        if self.watched && self.columns.is_none() {
+            self.columns = columns();
+        }
+    }
+}
+
+/// Whether the server compares the columns of a prepared statement with those
+/// it had before, each time that it is run. It does for the statements that it
+/// plans. It does not for the others, such as `FETCH ALL FROM c`, whose
+/// columns are those of whatever the name stands for by then.
+///
+/// Errs on the side of `false`, which costs one more message with each run
+/// and nothing else.
+fn is_watched(text: &str) -> bool {
+    const PLANNED: [&str; 8] = [
+        "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "VALUES", "TABLE",
+    ];
+    let text = text.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '(');
+    let end = text.find(|c: char| !c.is_ascii_alphabetic());
+    let word = &text[..end.unwrap_or(text.len())];
+    PLANNED.iter().any(|known| known.eq_ignore_ascii_case(word))
 }
 
 /// The statements that a connection has prepared.
@@ -171,7 +211,7 @@ impl Cache {
                     counts.prepared.add(1);
                     if let Some(known) = self.named(statement, *name) {
                         known.parsed = true;
-                        known.columns = columns();
+                        known.see(columns);
                     }
                 }
                 Use::Prepare(name) => {
@@ -181,10 +221,8 @@ impl Cache {
                 }
                 Use::Prepared(name) if exists => {
                     counts.found.add(1);
-                    if let Some(known) = self.named(statement, *name)
-                        && known.columns.is_none()
-                    {
-                        known.columns = columns();
+                    if let Some(known) = self.named(statement, *name) {
+                        known.see(columns);
                     }
                 }
                 Use::Prepared(_) => {
@@ -251,6 +289,7 @@ impl Plans for Planner<'_> {
                     let known = Known {
                         name,
                         parsed: false,
+                        watched: is_watched(statement.text()),
                         columns: None,
                         used: cache.clock,
                     };
@@ -360,6 +399,33 @@ mod tests {
         cache.discarded(3);
         assert_eq!(flight(&mut cache, &["a"]), [Use::Once]);
         assert_eq!((cache.began(), cache.closing.len()), (3, 0));
+    }
+
+    /// For the others the server is asked what the columns are, each time.
+    #[test]
+    fn columns_are_kept_for_what_the_server_plans() {
+        for text in [
+            "SELECT 1",
+            "select\n1",
+            "  \t( (SELECT 1) UNION SELECT 2)",
+            "WITH a AS (SELECT 1) TABLE a",
+            "insert into t default values returning id",
+            "VALUES(1)",
+        ] {
+            assert!(is_watched(text), "{text}");
+        }
+        for text in [
+            "",
+            "FETCH ALL FROM c",
+            "SHOW work_mem",
+            "EXPLAIN SELECT 1",
+            "EXECUTE p",
+            "CALL p()",
+            "/* a note */ FETCH 1 FROM c",
+            "selection",
+        ] {
+            assert!(!is_watched(text), "{text}");
+        }
     }
 
     /// The text alone does not make a statement.

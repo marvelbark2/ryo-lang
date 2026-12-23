@@ -156,6 +156,16 @@ fn turns_that_stop_at_any_moment() {
             let all_done = Arc::clone(&all_done);
             worker(move || async move {
                 let db = pool.worker();
+                // One that certainly runs when its turn goes. (Unless its
+                // session is ended just then.)
+                while pool.stats().cancel_requests == 0 {
+                    let mut lease = db.lease(soon()).await.unwrap();
+                    let long = flight(&["SELECT pg_sleep(600)::text"]);
+                    let sent = lease.send(&long, Deadline::NONE);
+                    let _ = tokio::time::timeout(Duration::from_millis(5), sent).await;
+                    drop(lease);
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
                 let mut clients = tokio::task::JoinSet::new();
                 for index in 0..CLIENTS {
                     let seed = number * CLIENTS + index + 1;

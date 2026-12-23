@@ -98,10 +98,18 @@
 //! each opens its own. Deadlines shorter than an opening would break off
 //! every one.) Age and idleness are no reasons to close one.
 //!
-//! After a failed attempt there is one at a time, with growing pauses. While
-//! another connection is open that fails nobody: it will come free. If none
-//! is, those who wait go on waiting for [`Limits::patience`], so a restart of
-//! the server is not seen; after that they are told the last error, and so is
+//! An attempt has succeeded when the server has answered an empty flight, one
+//! round trip after it let the session in. (Rejected: to call it a success
+//! before that, and count later which sessions were of no use. A proxy that
+//! has lost its server can let everybody in and end each session at once;
+//! some of those then clear the failures that the others have noted.)
+//!
+//! After a failed attempt there is one at a time, with growing pauses. (One
+//! that hangs keeps the next one back until it ends, for the time that the
+//! connector gives it and [`Limits::grace`] at most.) While another
+//! connection is open that fails nobody: it will come free. If none is, those
+//! who wait go on waiting for [`Limits::patience`], so a restart of the
+//! server is not seen; after that they are told the last error, and so is
 //! whoever comes, at once. The attempts go on although nobody waits, so that
 //! the first who comes after the database is back finds a connection.
 //!
@@ -186,38 +194,69 @@ impl Pool {
     /// Await this on a worker: the runtime it is awaited in holds the
     /// connection's socket from then on, and has to go on running for as
     /// long as the connection is used.
+    ///
+    /// [`Pool::close`] ends it: at once while it waits or connects, and at
+    /// the deadline of the closing while it asks.
     pub async fn check(&self, deadline: Deadline) -> Result<ServerInfo, DbError> {
-        let worker = Worker::detached(&self.shared);
-        let mut seat = match open::once(&worker, deadline).await? {
-            Some(seat) => seat,
-            None => match acquire(&worker, Role::Description, deadline, Comer::New).await {
-                Ok((_, seat)) => seat,
-                Err(Unserved::Refused(refusal)) => return Err(refused(refusal)),
-                Err(Unserved::Late) => {
-                    return Err(DbError::cancelled("no connection before the deadline"));
+        let shared = &self.shared;
+        let worker = Worker::detached(shared);
+        loop {
+            // Counts every change from here on.
+            let changed = shared.changed.notified();
+            let mut is_new = true;
+            let mut seat = match open::once(&worker, deadline).await? {
+                Some(seat) => seat,
+                None => {
+                    let served = tokio::select! {
+                        biased;
+                        served = acquire(&worker, Role::Description, deadline, Comer::New) => served,
+                        // The pool ends, or there is room for a connection
+                        // and no worker to open it: then it is opened here.
+                        () = changed => continue,
+                    };
+                    is_new = false;
+                    match served {
+                        Ok((_, seat)) => seat,
+                        Err(Unserved::Refused(refusal)) => return Err(refused(refusal)),
+                        Err(Unserved::Late) => {
+                            return Err(DbError::cancelled("no connection before the deadline"));
+                        }
+                    }
                 }
-            },
-        };
-        // Dropped on the way, the connection is closed with its seat.
-        let asked = worker.ask(deadline, seat.conn().inspect_server()).await;
-        match asked {
-            Some(Ok(info)) => {
-                seat.give_back();
-                Ok(info)
-            }
-            Some(Err(error)) => {
-                if seat.conn().is_broken() {
-                    seat.close(End::Lost);
-                } else {
+            };
+            // Dropped on the way, the connection is closed with its seat.
+            let before = seat.conn().traffic().bytes_out;
+            let asking = seat.conn().inspect_server();
+            return match worker.unless(deadline, asking).await {
+                Ok(Ok(info)) => {
                     seat.give_back();
+                    Ok(info)
                 }
-                Err(error)
-            }
-            None => {
-                seat.close(End::Lost);
-                let error = "the deadline passed while the server was asked for its version";
-                Err(DbError::cancelled(error))
-            }
+                Ok(Err(error)) => {
+                    let conn = seat.conn();
+                    let (broken, asked) = (conn.is_broken(), conn.traffic().bytes_out != before);
+                    if !broken {
+                        seat.give_back();
+                    } else {
+                        seat.close(End::Lost);
+                        if !asked && !is_new {
+                            // It died while it was free, which says nothing
+                            // of the database now.
+                            continue;
+                        }
+                    }
+                    Err(error)
+                }
+                Err(Stop::Deadline) => {
+                    seat.close(End::Lost);
+                    let error = "the deadline passed while the server was asked for its version";
+                    Err(DbError::cancelled(error))
+                }
+                Err(Stop::Forced) => {
+                    seat.close(End::Over);
+                    Err(refused(Refusal::Closed))
+                }
+            };
         }
     }
 
@@ -266,8 +305,9 @@ impl Pool {
         }
         if !until(shared, deadline, Shared::is_quiet).await {
             shared.advance(Phase::Forced);
-            let limit = Deadline::after(Instant::now(), 3 * shared.limits.grace);
-            until(shared, limit, Shared::is_deserted).await;
+            let breaking_off = shared.limits.grace.saturating_mul(3);
+            let limit = Deadline::after(Instant::now(), breaking_off);
+            until(shared, limit, Shared::is_quiet).await;
         }
         // Each of them takes the time of grace at most.
         while goodbyes.join_next().await.is_some() {}
@@ -448,7 +488,8 @@ pub struct Limits {
     /// For how long it goes on taking them (10 ms).
     pub give_way_time: Duration,
     /// How long a cancel request may take, and then how long the server may
-    /// be silent after it (1 s).
+    /// be silent after it (1 s). Also how long it may be silent in a session
+    /// that it has just let in.
     pub grace: Duration,
     /// How long making a connection ready again may take (5 s).
     pub ready: Duration,
@@ -459,7 +500,7 @@ pub struct Limits {
     /// doubles with each failure that follows. Less than a millisecond is
     /// taken as one.
     pub first_pause: Duration,
-    /// The longest such pause (5 s).
+    /// The longest such pause (5 s). More than a day is taken as a day.
     pub longest_pause: Duration,
     /// How long attempts have to fail, with no connection open, before those
     /// who wait are told that the database is down (5 s).

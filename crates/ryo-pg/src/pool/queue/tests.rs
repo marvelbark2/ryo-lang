@@ -74,6 +74,8 @@ struct Person {
     fate: Fate,
     /// What the queue owes them: to be woken once they have an answer.
     woken: bool,
+    /// Had a connection before, which was dead.
+    back: bool,
 }
 
 /// An event; the indices pick among what there is, modulo its number.
@@ -104,6 +106,18 @@ enum Event {
     Time(u64),
     Retire(u8),
     Close,
+    /// One attempt outside the turn of the openers.
+    Reserve,
+    /// It succeeds, and the connection is kept.
+    Kept {
+        home: u8,
+    },
+    FailedAlone,
+    /// No worker is there who could open what was asked for.
+    Decline,
+    /// A lane loses its connection while the same worker already waits for
+    /// one more: it waits at the place of the lost one from now on.
+    LaneLost(usize),
 }
 
 fn event() -> impl Strategy<Value = Event> {
@@ -125,7 +139,12 @@ fn event() -> impl Strategy<Value = Event> {
         2 => Just(Event::Failed),
         1 => Just(Event::GivenUp),
         4 => (1..200_u64).prop_map(Event::Time),
-        1 => home.prop_map(Event::Retire),
+        1 => home.clone().prop_map(Event::Retire),
+        2 => Just(Event::Reserve),
+        2 => home.prop_map(|home| Event::Kept { home }),
+        1 => Just(Event::FailedAlone),
+        1 => Just(Event::Decline),
+        2 => (0..64_usize).prop_map(Event::LaneLost),
     ]
 }
 
@@ -140,10 +159,17 @@ struct Model {
     people: Vec<Person>,
     /// Asked to open, not trying yet.
     openers: u32,
+    /// Until when one of them sleeps, unless it is woken.
+    asleep: Option<Instant>,
     /// When each attempt under way began.
     attempts: Vec<Instant>,
-    /// Worked out again from the rules on opening.
-    since: Option<Instant>,
+    /// Attempts outside the turn of the openers.
+    alone: u32,
+    /// Nobody was there to open; the next who comes, or time, asks again.
+    declined: bool,
+    /// Worked out again from the rules on opening: since when attempts fail,
+    /// and when one failed last.
+    failing: Option<(Instant, Instant)>,
     /// The workers that have ended.
     ended: [bool; 3],
     closed: bool,
@@ -162,8 +188,11 @@ impl Model {
             clock: 0,
             people: Vec::new(),
             openers: 0,
+            asleep: None,
             attempts: Vec::new(),
-            since: None,
+            alone: 0,
+            declined: false,
+            failing: None,
             ended: [false; 3],
             closed: false,
             granted_leases: 0,
@@ -197,8 +226,8 @@ impl Model {
     fn is_down(&self) -> bool {
         self.open() == 0
             && self
-                .since
-                .is_some_and(|since| self.now >= since + PAUSES.patience)
+                .failing
+                .is_some_and(|(since, _)| self.now >= since + PAUSES.patience)
     }
 
     /// Whoever waits and could be served by a free connection, in order.
@@ -262,10 +291,22 @@ impl Model {
         }
     }
 
+    /// A connection has gone.
     fn after_loss(&mut self) {
-        if self.open() == 0 && self.since.is_some() {
-            self.since = Some(self.now);
+        if self.open() == 0
+            && let Some((since, _)) = &mut self.failing
+        {
+            *since = self.now;
         }
+    }
+
+    /// An attempt has succeeded.
+    fn succeeds(&mut self, home: u8) -> TestConn {
+        self.failing = None;
+        self.ended[usize::from(home)] = false;
+        self.homes.push(home);
+        let id = self.conns.len();
+        TestConn { id, home }
     }
 
     // ── What the queue did ──────────────────────────────────────────────────
@@ -283,15 +324,23 @@ impl Model {
             );
         }
         self.openers += fx.openers;
+        if fx.sooner {
+            self.asleep = None;
+        }
     }
 
     fn check(&self) {
         let queue = &self.queue;
         let of_ended = |conn: &TestConn| self.ended[usize::from(conn.home)];
         assert!(!queue.free.iter().any(of_ended), "of an ended worker");
+        assert!(
+            queue.ended.is_empty() || queue.open() > queue.free(),
+            "ended workers are remembered for nothing"
+        );
         assert_eq!(queue.open(), self.open(), "open");
         assert_eq!(queue.free(), count(self.free().len()), "free");
-        assert_eq!(queue.opening(), count(self.attempts.len()), "opening");
+        let attempts = count(self.attempts.len()) + self.alone;
+        assert_eq!(queue.opening(), attempts, "opening");
         assert_eq!(queue.openers(), self.openers + queue.opening(), "openers");
         assert!(queue.open() + queue.opening() <= self.bound, "the bound");
         assert_eq!(queue.held(Role::Lease), self.leases(), "leases");
@@ -314,15 +363,22 @@ impl Model {
         assert_eq!(totals.leases, self.granted_leases);
         assert_eq!(totals.late, self.late);
         // Whoever waits is waited for: by an opener, or by a holder.
-        let nobody_opens = queue.openers() == 0;
+        let nobody_opens = queue.openers() == 0 && !self.declined;
         assert!(
             !(nobody_opens && self.first_to_serve().is_some() && self.open() < self.bound),
             "somebody waits, there is room, and nobody opens"
         );
         assert!(
-            self.closed || !(nobody_opens && self.since.is_some() && self.open() == 0),
+            self.closed || !(nobody_opens && self.failing.is_some() && self.open() == 0),
             "the database failed and nobody tries again"
         );
+        let times = |failing: &Failing| (failing.since, failing.last);
+        assert_eq!(queue.failing.as_ref().map(times), self.failing, "failing");
+        if let (Some(until), false) = (self.asleep, self.closed) {
+            let failing = queue.failing.as_ref();
+            let next = failing.expect("sleeps on after a success").not_before;
+            assert!(until <= next, "sleeps on after an attempt could be made");
+        }
     }
 
     fn step(&mut self, event: &Event) {
@@ -392,28 +448,43 @@ impl Model {
                     let old = &self.people[person];
                     let (home, deadline, number) = (old.home, old.deadline, old.number);
                     self.after_loss();
-                    self.come(role, home, deadline, Some(number), &mut fx);
+                    if number == Number(0) {
+                        // Opened outside the queue: there is no place to
+                        // come back to.
+                        self.queue.gone(Place::Held(role), End::Lost, now, &mut fx);
+                    } else {
+                        self.come(role, home, deadline, Some(number), &mut fx);
+                    }
                 }
             }
             Event::Attempt => {
-                if self.openers > 0 {
+                self.asleep = self.asleep.filter(|until| *until > now);
+                if self.openers > u32::from(self.asleep.is_some()) {
                     match self.queue.attempt(now) {
                         Attempt::Go => {
                             self.openers -= 1;
                             self.attempts.push(now);
+                            let since = |(_, last): (Instant, Instant)| now - last;
+                            assert!(
+                                self.failing
+                                    .map(since)
+                                    .is_none_or(|t| t >= PAUSES.first / 2),
+                                "no pause after a failure"
+                            );
                         }
-                        Attempt::Pause(until) => assert!(until > now, "a pause that is over"),
+                        Attempt::Pause(until) => {
+                            assert!(until > now, "a pause that is over");
+                            assert_eq!(self.asleep, None, "one at a time");
+                            self.asleep = Some(until);
+                        }
                         Attempt::Stop => self.openers -= 1,
                     }
                 }
             }
             Event::Opened { home } => {
                 if self.attempts.pop().is_some() {
-                    self.since = None;
-                    self.ended[usize::from(home)] = false;
-                    let id = self.conns.len();
-                    let conn = TestConn { id, home };
-                    self.homes.push(home);
+                    let conn = self.succeeds(home);
+                    let id = conn.id;
                     match self.queue.opened(conn, None, now, &mut fx) {
                         Some(conn) => self.conns.push(Where::Readying(conn)),
                         None => {
@@ -425,7 +496,8 @@ impl Model {
             }
             Event::Failed => {
                 if let Some(started) = self.attempts.pop() {
-                    self.since.get_or_insert(now);
+                    let since = self.failing.map_or(now, |(since, _)| since);
+                    self.failing = Some((since, now));
                     let goes_on = self.queue.failed(started, error(), 1 << 20, now, &mut fx);
                     self.openers += u32::from(goes_on);
                     // One at a time.
@@ -437,22 +509,95 @@ impl Model {
                     self.queue.given_up(true, now, &mut fx);
                 } else if self.openers > 0 {
                     self.openers -= 1;
+                    self.asleep = None;
                     self.queue.given_up(false, now, &mut fx);
                 }
             }
+            Event::Reserve => {
+                let room = self.open() + count(self.attempts.len()) + self.alone < self.bound;
+                match self.queue.reserve() {
+                    Ok(reserved) => {
+                        assert!(!self.closed);
+                        assert_eq!(reserved, room);
+                        self.alone += u32::from(room);
+                    }
+                    Err(refusal) => assert!(self.closed && refusal == Refusal::Closed),
+                }
+            }
+            Event::Kept { home } => {
+                if self.alone > 0 {
+                    self.alone -= 1;
+                    let conn = self.succeeds(home);
+                    let role = Role::Description;
+                    let opened = self.queue.opened(conn, Some(role), now, &mut fx);
+                    // Whoever has it does not wait, and never did.
+                    self.people.push(Person {
+                        role,
+                        home,
+                        deadline: Deadline::NONE,
+                        number: Number(0),
+                        fate: Fate::Done,
+                        woken: false,
+                        back: false,
+                    });
+                    let held = Where::Held(role, opened.unwrap(), self.people.len() - 1);
+                    self.conns.push(held);
+                }
+            }
+            Event::FailedAlone => {
+                if self.alone > 0 {
+                    self.alone -= 1;
+                    self.queue.failed_alone(now, &mut fx);
+                }
+            }
+            Event::Decline => {
+                self.queue.decline(std::mem::take(&mut self.openers));
+                self.asleep = None;
+                self.declined = true;
+            }
+            Event::LaneLost(which) => {
+                let lane = |i: &usize| matches!(self.conns[*i], Where::Held(Role::Lane, ..));
+                let lanes: Vec<usize> = (0..self.conns.len()).filter(lane).collect();
+                let waits = |person: &Person| {
+                    person.role == Role::Lane && !matches!(person.fate, Fate::Done)
+                };
+                let asked = self.people.iter().position(waits);
+                if let (false, Some(asked)) = (lanes.is_empty(), asked) {
+                    let id = lanes[which % lanes.len()];
+                    let lost = std::mem::replace(&mut self.conns[id], Where::Closed);
+                    let Where::Held(.., person) = lost else {
+                        unreachable!("filtered")
+                    };
+                    let old = self.people[person].number;
+                    let place = Place::Held(Role::Lane);
+                    self.queue.gone(place, End::Lost, now, &mut fx);
+                    self.after_loss();
+                    self.serve();
+                    let number = self.people[asked].number;
+                    let waits = self.people[asked].fate == Fate::Waits;
+                    let moved = self.queue.move_up(number, old);
+                    let expected = if waits { number.min(old) } else { number };
+                    assert_eq!(moved, expected);
+                    self.people[asked].number = moved;
+                }
+            }
             Event::Time(ms) => {
+                self.declined = false;
                 self.now += Duration::from_millis(ms);
                 self.queue.tick(self.now, &mut fx);
             }
             Event::Retire(home) => {
                 // The queue names those that it closes; all are free.
                 self.queue.retire(home, now, &mut fx);
+                let takes_some = !fx.close.is_empty();
                 for conn in &fx.close {
                     assert_eq!(conn.home, home);
                     assert!(matches!(self.conns[conn.id], Where::Free(_)));
                     self.conns[conn.id] = Where::Closed;
                 }
-                self.after_loss();
+                if takes_some {
+                    self.after_loss();
+                }
                 self.ended[usize::from(home)] = true;
             }
             Event::Close => {
@@ -493,6 +638,7 @@ impl Model {
                 self.queue.gone_and_back(place, who, || index, self.now, fx)
             }
         };
+        self.declined = false;
         let mut person = Person {
             role,
             home,
@@ -500,6 +646,7 @@ impl Model {
             number: Number(0),
             fate: Fate::Waits,
             woken: false,
+            back: old.is_some(),
         };
         match come {
             Come::Waits(number) => {
@@ -532,7 +679,8 @@ impl Model {
         let role = self.people[person].role;
         self.people[person].fate = Fate::Done;
         self.people[person].woken = false;
-        self.granted_leases += u64::from(role == Role::Lease);
+        // One who comes back has had their lease before.
+        self.granted_leases += u64::from(role == Role::Lease && !self.people[person].back);
         let id = conn.id;
         self.conns[id] = Where::Held(role, conn, person);
     }
@@ -633,6 +781,7 @@ impl Model {
         for round in 0.. {
             assert!(round < 10_000, "it does not come to an end");
             for event in [
+                Event::FailedAlone,
                 Event::Attempt,
                 Event::Opened { home: 0 },
                 Event::Take(0),
@@ -647,7 +796,7 @@ impl Model {
                 self.step(&event);
             }
             let quiet = self.people.iter().all(|person| person.fate == Fate::Done)
-                && self.openers + count(self.attempts.len()) == 0;
+                && self.openers + count(self.attempts.len()) + self.alone == 0;
             let place = |place: &Where| matches!(place, Where::Free(_) | Where::Closed);
             if quiet && self.conns.iter().all(place) {
                 break;
@@ -780,8 +929,6 @@ fn who_comes_back_keeps_the_place() {
     assert_eq!(queue.totals().overtakings, 0);
 }
 
-/// Pauses grow up to the longest, each less at most half of it, and a
-/// success forgets them.
 /// A lease that lost its connection, and whose wait for another ended at a
 /// deadline, comes back later under its old number. Meanwhile younger ones
 /// have all that leases may have. When one of them loses its connection too
@@ -825,6 +972,8 @@ fn who_comes_back_does_not_pass_an_older_one_who_did() {
     assert_eq!(queue.totals().overtakings, 0);
 }
 
+/// Pauses grow up to the longest, each less at most half of it, and a
+/// success forgets them.
 #[test]
 fn pauses_double_after_each_failure() {
     let mut now = Instant::now();
@@ -915,4 +1064,270 @@ fn a_failure_beside_an_open_connection_fails_nobody() {
     let taken = queue.take(second, late, &mut fx);
     assert!(matches!(taken, Taken::Granted(_)));
     assert_eq!(queue.attempt(late), Attempt::Stop, "nobody needs it");
+}
+
+/// Refusals beside an open connection have let the pause grow, long ago. Then
+/// the last connection goes, because the server begins anew: that is met with
+/// short pauses, or it would be seen although it takes a moment only.
+#[test]
+fn old_failures_do_not_slow_the_attempts_after_a_restart() {
+    let mut now = Instant::now();
+    let mut fx = Effects::default();
+    let mut queue = TestQueue::new(2, PAUSES);
+    let first = waits(queue.come(who(Role::Lane), || 0, now, &mut fx));
+    assert_eq!(queue.attempt(now), Attempt::Go);
+    queue.opened(TestConn { id: 0, home: 0 }, None, now, &mut fx);
+    assert!(matches!(queue.take(first, now, &mut fx), Taken::Granted(_)));
+    let second = waits(queue.come(who(Role::Lane), || 1, now, &mut fx));
+    for _ in 0..6 {
+        assert_eq!(queue.attempt(now), Attempt::Go);
+        assert!(queue.failed(now, error(), 0, now, &mut fx));
+        let Attempt::Pause(until) = queue.attempt(now) else {
+            panic!("no pause");
+        };
+        now = until;
+    }
+    // Gone in the middle of a pause that has become long.
+    assert_eq!(queue.attempt(now), Attempt::Go);
+    assert!(queue.failed(now, error(), 0, now, &mut fx));
+    assert_eq!(queue.attempt(now), Attempt::Pause(now + PAUSES.longest));
+    fx.sooner = false;
+    queue.gone(Place::Held(Role::Lane), End::Lost, now, &mut fx);
+    assert!(fx.sooner, "the one who sleeps is to ask again");
+    let began = now;
+    for expected in [50, 50, 100, 200] {
+        let Attempt::Pause(until) = queue.attempt(now) else {
+            panic!("no pause");
+        };
+        assert_eq!(until - now, ms(expected));
+        now = until;
+        assert_eq!(queue.attempt(now), Attempt::Go);
+        assert!(queue.failed(now, error(), 0, now, &mut fx));
+    }
+    assert!(now - began < PAUSES.patience);
+    assert!(matches!(queue.take(second, now, &mut fx), Taken::Waits));
+}
+
+/// The pause goes with the last connection, and an attempt that was already
+/// under way fails after that. There is a pause all the same.
+#[test]
+fn a_failure_after_the_last_loss_is_followed_by_a_pause() {
+    let now = Instant::now();
+    let mut fx = Effects::default();
+    let mut queue = TestQueue::new(3, PAUSES);
+    let first = waits(queue.come(who(Role::Lane), || 0, now, &mut fx));
+    assert_eq!(queue.attempt(now), Attempt::Go);
+    queue.opened(TestConn { id: 0, home: 0 }, None, now, &mut fx);
+    assert!(matches!(queue.take(first, now, &mut fx), Taken::Granted(_)));
+    for person in 1..3 {
+        waits(queue.come(who(Role::Lane), || person, now, &mut fx));
+        assert_eq!(queue.attempt(now), Attempt::Go);
+    }
+    let later = now + ms(10);
+    assert!(
+        !queue.failed(now, error(), 0, later, &mut fx),
+        "one goes on"
+    );
+    queue.gone(Place::Held(Role::Lane), End::Lost, later, &mut fx);
+    assert!(queue.failed(now, error(), 0, later, &mut fx));
+    assert_eq!(queue.attempt(later), Attempt::Pause(later + ms(50)));
+}
+
+/// Two are to open a connection when it turns out that attempts fail: only
+/// one of them pauses and tries again.
+#[test]
+fn one_of_those_who_pause_is_enough() {
+    let now = Instant::now();
+    let mut fx = Effects::default();
+    let mut queue = TestQueue::new(3, PAUSES);
+    for person in 0..3 {
+        waits(queue.come(who(Role::Lane), || person, now, &mut fx));
+    }
+    assert_eq!((fx.openers, queue.attempt(now)), (3, Attempt::Go));
+    assert!(!queue.failed(now, error(), 0, now, &mut fx));
+    assert_eq!(queue.attempt(now), Attempt::Stop);
+    assert_eq!(queue.attempt(now), Attempt::Pause(now + ms(50)));
+}
+
+/// However many wait, and however long an attempt takes: while attempts
+/// fail there are few of them, and when patience ends everybody is told. Each
+/// opener is played as a worker's task does it, in steps of a millisecond.
+#[test]
+fn the_number_of_those_who_wait_changes_nothing() {
+    enum Task {
+        Asks,
+        Sleeps(Instant),
+        Tries { started: Instant, until: Instant },
+    }
+    for waiting in 1..=6_u32 {
+        for takes in [[2, 2], [2, 5], [30, 70]] {
+            let start = Instant::now();
+            let mut fx = Effects::default();
+            let mut queue = TestQueue::new(6, PAUSES);
+            let mut attempts = 0;
+            for person in 0..waiting as usize {
+                waits(queue.come(who(Role::Lane), || person, start, &mut fx));
+            }
+            let mut tasks = Vec::new();
+            let mut told = None;
+            for step in 0..1_500 {
+                let now = start + ms(step);
+                tasks.extend((0..std::mem::take(&mut fx.openers)).map(|_| Task::Asks));
+                let sooner = std::mem::take(&mut fx.sooner);
+                tasks.retain_mut(|task| {
+                    match task {
+                        Task::Sleeps(until) if *until <= now || sooner => {
+                            queue.tick(now, &mut fx);
+                        }
+                        Task::Tries { started, until } if *until <= now => {
+                            if !queue.failed(*started, error(), 0, now, &mut fx) {
+                                return false;
+                            }
+                        }
+                        Task::Asks => {}
+                        _ => return true,
+                    }
+                    *task = match queue.attempt(now) {
+                        Attempt::Stop => return false,
+                        Attempt::Pause(until) => Task::Sleeps(until),
+                        Attempt::Go => {
+                            let until = now + ms(takes[attempts % 2]);
+                            attempts += 1;
+                            let started = now;
+                            Task::Tries { started, until }
+                        }
+                    };
+                    true
+                });
+                if queue.waiting() == 0 {
+                    told.get_or_insert(step);
+                }
+            }
+            // The first failure begins the time, and an attempt may hang.
+            let told = told.expect("nobody is told");
+            assert!((1_002..=1_150).contains(&told), "told after {told} ms");
+            // One for each at first, then after 50, 100, 200, 400 and 400 ms.
+            let most = waiting as usize + 5;
+            assert!(attempts <= most, "{attempts} attempts for {waiting}");
+        }
+    }
+}
+
+/// The database is down, and a worker ends that had no connection: whoever
+/// comes is still told at once.
+#[test]
+fn a_worker_without_a_connection_takes_nothing_with_it() {
+    let start = Instant::now();
+    let mut fx = Effects::default();
+    let mut queue = TestQueue::new(2, PAUSES);
+    waits(queue.come(who(Role::Lane), || 0, start, &mut fx));
+    assert_eq!(queue.attempt(start), Attempt::Go);
+    assert!(queue.failed(start, error(), 0, start, &mut fx));
+    let down = start + PAUSES.patience;
+    queue.tick(down, &mut fx);
+    queue.retire(1, down, &mut fx);
+    let come = queue.come(who(Role::Lease), || 1, down, &mut fx);
+    assert!(matches!(come, Come::Refused(Refusal::Down(_))));
+}
+
+/// Limits that mean "never".
+#[test]
+fn patience_without_an_end() {
+    let now = Instant::now();
+    let mut fx = Effects::default();
+    let pauses = Pauses {
+        patience: Duration::MAX,
+        ..PAUSES
+    };
+    let mut queue = TestQueue::new(1, pauses);
+    let number = waits(queue.come(who(Role::Lane), || 0, now, &mut fx));
+    assert_eq!(queue.attempt(now), Attempt::Go);
+    assert!(queue.failed(now, error(), 0, now, &mut fx));
+    assert_eq!(queue.down_at(), None);
+    let later = now + ms(1_000_000_000);
+    queue.tick(later, &mut fx);
+    assert!(matches!(queue.take(number, later, &mut fx), Taken::Waits));
+}
+
+/// The pauses have an end whatever the limits say, and the shorter one holds.
+#[test]
+fn pauses_are_a_day_at_most() {
+    let day = Duration::from_secs(24 * 60 * 60);
+    for (longest, expected) in [(ms(1), ms(1)), (Duration::MAX, day)] {
+        let now = Instant::now();
+        let mut fx = Effects::default();
+        let pauses = Pauses {
+            first: Duration::MAX,
+            longest,
+            ..PAUSES
+        };
+        let mut queue = TestQueue::new(2, pauses);
+        let first = waits(queue.come(who(Role::Lane), || 0, now, &mut fx));
+        assert_eq!(queue.attempt(now), Attempt::Go);
+        queue.opened(TestConn { id: 0, home: 0 }, None, now, &mut fx);
+        assert!(matches!(queue.take(first, now, &mut fx), Taken::Granted(_)));
+        waits(queue.come(who(Role::Lane), || 1, now, &mut fx));
+        assert_eq!(queue.attempt(now), Attempt::Go);
+        assert!(queue.failed(now, error(), 0, now, &mut fx));
+        assert_eq!(queue.attempt(now), Attempt::Pause(now + expected));
+        // The last connection goes, and the pause begins anew. Now the end of
+        // patience is looked for too.
+        queue.gone(Place::Held(Role::Lane), End::Lost, now, &mut fx);
+        let next = now + expected.min(PAUSES.patience);
+        assert_eq!(queue.attempt(now), Attempt::Pause(next));
+    }
+}
+
+/// One lease, however many dead connections it is given first.
+#[test]
+fn a_lease_is_counted_once() {
+    let now = Instant::now();
+    let mut fx = Effects::default();
+    let mut queue = full(3, now);
+    let (number, _) = now_one(queue.come(who(Role::Lease), || 0, now, &mut fx));
+    let back = Newcomer {
+        old: Some(number),
+        ..who(Role::Lease)
+    };
+    let place = Place::Held(Role::Lease);
+    now_one(queue.gone_and_back(place, back, || 0, now, &mut fx));
+    assert_eq!((queue.totals().leases, queue.totals().lost), (1, 1));
+}
+
+/// Attempts side by side that all fail are one failure: the pause does not
+/// grow with their number.
+#[test]
+fn attempts_that_fail_together_are_one_failure() {
+    let now = Instant::now();
+    let mut fx = Effects::default();
+    let mut queue = TestQueue::new(3, PAUSES);
+    for person in 0..3 {
+        waits(queue.come(who(Role::Lane), || person, now, &mut fx));
+        assert_eq!(queue.attempt(now), Attempt::Go);
+    }
+    let later = now + ms(5);
+    for goes_on in [false, false, true] {
+        assert_eq!(queue.failed(now, error(), 0, later, &mut fx), goes_on);
+    }
+    assert_eq!(queue.attempt(later), Attempt::Pause(later + PAUSES.first));
+}
+
+/// A worker has ended, and the pool, while one of its connections was out:
+/// nothing more is known of the worker once that has gone.
+#[test]
+fn a_worker_that_has_ended_is_forgotten_at_the_end() {
+    let now = Instant::now();
+    let mut fx = Effects::default();
+    let mut queue = full(1, now);
+    let (old, conn) = now_one(queue.come(who(Role::Lease), || 0, now, &mut fx));
+    queue.retire(conn.home, now, &mut fx);
+    assert!(queue.close(now, &mut fx).is_empty());
+    assert_eq!(queue.ended, [conn.home]);
+    let who = Newcomer {
+        old: Some(old),
+        ..who(Role::Lease)
+    };
+    let come = queue.gone_and_back(Place::Held(Role::Lease), who, || 0, now, &mut fx);
+    assert!(matches!(come, Come::Refused(Refusal::Closed)));
+    assert_eq!((queue.open(), queue.ended.len()), (0, 0));
 }

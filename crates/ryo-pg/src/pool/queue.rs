@@ -132,6 +132,9 @@ pub(crate) struct Effects<C, W> {
     pub close: Vec<C>,
     /// How many more are to open a connection; they are counted already.
     pub openers: u32,
+    /// Whether one who pauses before an attempt is to ask again now: the
+    /// pause has become shorter, or there is no reason for it any more.
+    pub sooner: bool,
 }
 
 impl<C, W> Default for Effects<C, W> {
@@ -140,9 +143,13 @@ impl<C, W> Default for Effects<C, W> {
             wake: SmallVec::new(),
             close: Vec::new(),
             openers: 0,
+            sooner: false,
         }
     }
 }
+
+/// No pause is longer, whatever the limits say.
+const A_DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The times of [`Limits`](super::Limits) that the queue needs.
 #[derive(Clone, Copy, Debug)]
@@ -171,11 +178,17 @@ struct Waiter<H, W> {
     role: Role,
     home: H,
     deadline: Deadline,
+    /// Whether it was served before, and comes back.
+    back: bool,
     wake: W,
 }
 
 enum Answer<C> {
-    Granted { conn: C, deadline: Deadline },
+    Granted {
+        conn: C,
+        deadline: Deadline,
+        back: bool,
+    },
     Late,
     Refused(Refusal),
 }
@@ -211,7 +224,8 @@ pub(crate) struct Queue<C: Homed, W> {
     others: BTreeMap<Number, Waiter<C::Home, W>>,
     /// For waiters that have an answer and have not taken it.
     answers: BTreeMap<Number, (Role, Answer<C>)>,
-    /// Workers that have ended.
+    /// Workers that have ended, for the connections of theirs that are still
+    /// out. Empty whenever none is.
     ended: Vec<C::Home>,
     failing: Option<Failing>,
     closed: bool,
@@ -219,7 +233,10 @@ pub(crate) struct Queue<C: Homed, W> {
 }
 
 impl<C: Homed, W> Queue<C, W> {
-    pub(crate) fn new(bound: u32, pauses: Pauses) -> Queue<C, W> {
+    pub(crate) fn new(bound: u32, mut pauses: Pauses) -> Queue<C, W> {
+        // So that there is a time at which each of them ends.
+        pauses.longest = pauses.longest.min(A_DAY);
+        pauses.first = pauses.first.min(pauses.longest);
         Queue {
             bound,
             pauses,
@@ -298,7 +315,11 @@ impl<C: Homed, W> Queue<C, W> {
     /// a time that has passed.
     pub(crate) fn down_at(&self) -> Option<Instant> {
         let failing = self.failing.as_ref()?;
-        (self.open() == 0).then(|| failing.since + self.pauses.patience)
+        match self.open() {
+            // Never, if there is no such time.
+            0 => failing.since.checked_add(self.pauses.patience),
+            _ => None,
+        }
     }
 
     /// How many more leases there may be: they never hold the last
@@ -325,6 +346,8 @@ impl<C: Homed, W> Queue<C, W> {
         fx: &mut Effects<C, W>,
     ) -> Come<C> {
         if self.closed {
+            // One who comes back may have had the last connection.
+            self.settle(now, fx);
             return Come::Refused(Refusal::Closed);
         }
         if let Some(error) = self.down(now) {
@@ -343,13 +366,14 @@ impl<C: Homed, W> Queue<C, W> {
         if self.has_room(who.role) && !self.free.is_empty() && !self.is_passed_by(number) {
             let conn = self.pick(who.home);
             self.hold(who.role);
-            self.totals.leases += u64::from(who.role == Role::Lease);
+            self.note_lease(who.role, who.old.is_some());
             return Come::Now(number, conn);
         }
         let waiter = Waiter {
             role: who.role,
             home: who.home,
             deadline: who.deadline,
+            back: who.old.is_some(),
             wake: wake(),
         };
         self.line(who.role).insert(number, waiter);
@@ -366,13 +390,20 @@ impl<C: Homed, W> Queue<C, W> {
         fx: &mut Effects<C, W>,
     ) -> Taken<C> {
         match self.answers.remove(&number) {
-            Some((role, Answer::Granted { conn, deadline })) => {
+            Some((
+                role,
+                Answer::Granted {
+                    conn,
+                    deadline,
+                    back,
+                },
+            )) => {
                 if deadline.has_passed(now) {
                     self.totals.late += 1;
                     self.pass_on(role, conn, now, fx);
                     return Taken::Late;
                 }
-                self.totals.leases += u64::from(role == Role::Lease);
+                self.note_lease(role, back);
                 Taken::Granted(conn)
             }
             Some((_, Answer::Late)) => Taken::Late,
@@ -458,7 +489,7 @@ impl<C: Homed, W> Queue<C, W> {
         }
         if self.ended.contains(&conn.home()) {
             fx.close.push(conn);
-            self.note_none_open(now);
+            self.note_none_open(now, fx);
         } else {
             self.free.push(conn);
         }
@@ -484,7 +515,7 @@ impl<C: Homed, W> Queue<C, W> {
 
     /// A connection was closed.
     pub(crate) fn gone(&mut self, from: Place, end: End, now: Instant, fx: &mut Effects<C, W>) {
-        self.strike(from, end, now);
+        self.strike(from, end, now, fx);
         self.settle(now, fx);
     }
 
@@ -498,27 +529,32 @@ impl<C: Homed, W> Queue<C, W> {
         now: Instant,
         fx: &mut Effects<C, W>,
     ) -> Come<C> {
-        self.strike(from, End::Lost, now);
+        self.strike(from, End::Lost, now, fx);
         self.come(who, wake, now, fx)
     }
 
-    fn strike(&mut self, from: Place, end: End, now: Instant) {
+    fn strike(&mut self, from: Place, end: End, now: Instant, fx: &mut Effects<C, W>) {
         self.vacate(from);
         match end {
             End::Lost => self.totals.lost += 1,
             End::AtReturn => self.totals.closed_at_return += 1,
             End::Over => {}
         }
-        self.note_none_open(now);
+        self.note_none_open(now, fx);
     }
 
-    /// Patience begins anew when the last connection goes: failures before
-    /// that said nothing of a restart that begins now.
-    fn note_none_open(&mut self, now: Instant) {
+    /// Patience and the pauses begin anew when the last connection goes:
+    /// failures before that ("too many clients", an hour ago) said nothing of
+    /// a restart that begins now, and with the long pause that they had grown
+    /// to it would be seen.
+    fn note_none_open(&mut self, now: Instant, fx: &mut Effects<C, W>) {
         if self.open() == 0
             && let Some(failing) = &mut self.failing
         {
             failing.since = now;
+            failing.pause = Duration::ZERO;
+            failing.not_before = failing.not_before.min(now + self.pauses.first);
+            fx.sooner = true;
         }
     }
 
@@ -559,6 +595,8 @@ impl<C: Homed, W> Queue<C, W> {
             // Others that try already serve as many.
             None if self.servable() <= self.opening => Attempt::Stop,
             Some(_) if !self.keeps_trying() => Attempt::Stop,
+            // One at a time: another one pauses already.
+            Some(_) if self.openers - self.opening > 1 => Attempt::Stop,
             _ if self.open() + self.opening >= self.bound => Attempt::Stop,
             Some(failing) if now < failing.not_before => {
                 let told = self.down_at().filter(|at| *at > now);
@@ -607,7 +645,7 @@ impl<C: Homed, W> Queue<C, W> {
         self.opening -= 1;
         self.openers -= 1;
         self.totals.opened += 1;
-        self.failing = None;
+        fx.sooner |= self.failing.take().is_some();
         // Its home is there, whatever ended under the same name before.
         self.welcome(conn.home());
         match keep {
@@ -639,10 +677,10 @@ impl<C: Homed, W> Queue<C, W> {
         self.totals.failed += 1;
         let Pauses { first, longest, .. } = self.pauses;
         let (since, pause) = match &self.failing {
-            None => (now, first.min(longest)),
+            None => (now, first),
             // It ran beside the one whose failure was noted: one failure.
-            Some(failing) if started < failing.last => (failing.since, failing.pause),
-            Some(failing) => (failing.since, (failing.pause * 2).min(longest)),
+            Some(before) if started < before.last => (before.since, before.pause.max(first)),
+            Some(before) => (before.since, (before.pause * 2).max(first).min(longest)),
         };
         // Up to half of it.
         let less = (pause / 2).mul_f64(f64::from(random) / f64::from(u32::MAX));
@@ -717,10 +755,14 @@ impl<C: Homed, W> Queue<C, W> {
         self.ended.push(home);
         let (gone, kept) = std::mem::take(&mut self.free)
             .into_iter()
-            .partition(|conn| conn.home() == home);
+            .partition::<Vec<C>, _>(|conn| conn.home() == home);
         self.free = kept;
-        fx.close.extend(gone);
-        self.note_none_open(now);
+        if !gone.is_empty() {
+            // Otherwise it takes nothing with it, and says nothing of the
+            // database.
+            fx.close.extend(gone);
+            self.note_none_open(now, fx);
+        }
         self.settle(now, fx);
     }
 
@@ -744,6 +786,9 @@ impl<C: Homed, W> Queue<C, W> {
             && let Some(number) = self.first(now, fx)
         {
             self.grant(number, fx);
+        }
+        if self.open() == self.free() {
+            self.ended.clear();
         }
         let openers = self.openers_wanted();
         self.openers += openers;
@@ -809,10 +854,19 @@ impl<C: Homed, W> Queue<C, W> {
         };
         let conn = self.pick(waiter.home);
         self.hold(waiter.role);
-        let deadline = waiter.deadline;
-        let answer = Answer::Granted { conn, deadline };
+        let answer = Answer::Granted {
+            conn,
+            deadline: waiter.deadline,
+            back: waiter.back,
+        };
         self.answers.insert(number, (waiter.role, answer));
         fx.wake.push(waiter.wake);
+    }
+
+    /// Counts a lease that is granted, once, however many connections it goes
+    /// through before it finds one that is alive.
+    fn note_lease(&mut self, role: Role, back: bool) {
+        self.totals.leases += u64::from(role == Role::Lease && !back);
     }
 
     /// Counts it if a waiter before `number` could have been served. Never

@@ -40,6 +40,8 @@ pub(crate) struct Worker {
     /// Whether the task is there. Without it nobody drives a lane, opens or
     /// makes ready.
     alive: Cell<bool>,
+    /// Whether there never is one ([`Worker::detached`]).
+    detached: bool,
     /// The values above that can still ask for something.
     users: Cell<usize>,
     /// Connections that are in a [`Seat`] of this worker.
@@ -63,12 +65,13 @@ pub(crate) enum Stop {
 }
 
 impl Worker {
-    fn new(shared: &Arc<Shared>) -> Worker {
+    fn new(shared: &Arc<Shared>, detached: bool) -> Worker {
         Worker {
             shared: Arc::clone(shared),
             link: Arc::default(),
             home: Handle::current().id(),
             alive: Cell::new(false),
+            detached,
             users: Cell::new(0),
             seats: Cell::new(0),
             calls: Cell::new(0),
@@ -82,12 +85,12 @@ impl Worker {
     /// A worker without a task, for one who opens a connection and awaits
     /// everything in place.
     pub(crate) fn detached(shared: &Arc<Shared>) -> Rc<Worker> {
-        Rc::new(Worker::new(shared))
+        Rc::new(Worker::new(shared, true))
     }
 
     /// A worker with its task, which ends at once if the pool is closed.
     pub(crate) fn start(shared: &Arc<Shared>) -> User {
-        let worker = Rc::new(Worker::new(shared));
+        let worker = Rc::new(Worker::new(shared, false));
         shared.with_state(None, |state, _, _| {
             state.links.push((worker.home, Arc::clone(&worker.link)));
             worker.link.alive.store(true, Ordering::Relaxed);
@@ -156,6 +159,17 @@ impl Worker {
         }
     }
 
+    /// Completes once the worker has ended; never for one without a task.
+    async fn until_ended(&self) {
+        loop {
+            let told = self.stopped.notified();
+            if !self.detached && !self.alive.get() {
+                return;
+            }
+            told.await;
+        }
+    }
+
     /// `work`, unless the deadline passes or it is to be broken off before.
     pub(crate) async fn unless<F: Future>(
         &self,
@@ -168,19 +182,18 @@ impl Worker {
                 None => std::future::pending().await,
             }
         };
+        let forced = async {
+            // Without a task nobody else would tell.
+            match self.detached {
+                true => self.shared.reached(Phase::Forced).await,
+                false => self.until_forced().await,
+            }
+        };
         tokio::select! {
             biased;
             done = work => Ok(done),
             () = late => Err(Stop::Deadline),
-            () = self.until_forced() => Err(Stop::Forced),
-        }
-    }
-
-    /// `work`, unless the deadline passes before.
-    pub(crate) async fn ask<F: Future>(&self, deadline: Deadline, work: F) -> Option<F::Output> {
-        match deadline.instant() {
-            Some(at) => tokio::time::timeout_at(at.into(), work).await.ok(),
-            None => Some(work.await),
+            () = forced => Err(Stop::Forced),
         }
     }
 
@@ -213,7 +226,7 @@ impl Worker {
             state
                 .links
                 .retain(|(_, link)| !Arc::ptr_eq(link, &self.link));
-            state.retired.add_all(&self.link.counts);
+            state.ended.push(Arc::clone(&self.link));
             state
                 .queue
                 .decline(self.link.openers.swap(0, Ordering::Relaxed));
@@ -223,6 +236,16 @@ impl Worker {
                 // The runtime may end now, and its sockets with it.
                 state.queue.retire(self.home, now, fx);
             }
+        });
+    }
+}
+
+/// The last who could count something goes.
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.shared.with_state(None, |state, _, _| {
+            state.ended.retain(|link| !Arc::ptr_eq(link, &self.link));
+            state.retired.add_all(&self.link.counts);
         });
     }
 }
@@ -541,6 +564,7 @@ pub(crate) async fn acquire(
     };
     let mut comer = Some(comer);
     let mut late = std::pin::pin!(None::<tokio::time::Sleep>);
+    let mut ended = std::pin::pin!(worker.until_ended());
     std::future::poll_fn(|cx| {
         if let Some(comer) = comer.take() {
             let (seat, old) = match comer {
@@ -589,6 +613,12 @@ pub(crate) async fn acquire(
                 waiting.number = None;
                 return Poll::Ready(outcome);
             }
+        }
+        if ended.as_mut().poll(cx).is_ready() {
+            // Nobody may be left who could open a connection, and with one
+            // from another nothing could be done here.
+            let refusal = worker.refuses().unwrap_or(Refusal::Closed);
+            return Poll::Ready(Err(Unserved::Refused(refusal)));
         }
         if let Some(sleep) = late.as_mut().as_pin_mut()
             && sleep.poll(cx).is_ready()

@@ -75,31 +75,19 @@ impl Stage {
         self.listener = Some(listener.unwrap());
     }
 
+    /// The next connection.
+    pub async fn caller(&self) -> TcpStream {
+        let listener = self.listener.as_ref().expect("the server is up");
+        listener.accept().await.unwrap().0
+    }
+
     /// The next connection, after its first message was read.
     pub async fn arrival(&mut self) -> Arrival {
-        let listener = self.listener.as_ref().expect("the server is up");
-        let (mut stream, _) = soon(listener.accept()).await.unwrap();
-        stream.set_nodelay(true).unwrap();
-        let body = soon(untyped(&mut stream)).await.expect("a first message");
-        if body[..4] == [4, 210, 22, 46] {
-            let session = i32::from_be_bytes(body[4..8].try_into().unwrap());
-            assert_eq!(
-                body[8..12],
-                be(secret(session)),
-                "the key of session {session}"
-            );
-            return Arrival::Cancel(Cancel { session, stream });
-        }
-        assert_eq!(body[..4], [0, 3, 0, 0], "protocol 3.0");
-        let number = self.next;
-        self.next += 1;
-        Arrival::Session(Session {
-            number,
-            stream,
-            prepared: HashMap::new(),
-            portal: String::new(),
-            status: b'I',
-        })
+        let stream = soon(self.caller()).await;
+        let arrival = soon(meet(stream, self.next)).await;
+        let arrival = arrival.expect("a first message");
+        self.next += i32::from(matches!(arrival, Arrival::Session(_)));
+        arrival
     }
 
     /// A connection that wants a session, and is not let in yet.
@@ -113,7 +101,7 @@ impl Stage {
     /// A new session.
     pub async fn session(&mut self) -> Session {
         let mut session = self.knock().await;
-        session.let_in().await;
+        assert!(soon(session.let_in()).await, "the client has gone");
         session
     }
 
@@ -135,6 +123,31 @@ impl Stage {
     }
 }
 
+/// Reads the first message of a connection. If it wants a session, that is
+/// the one with this number. `None` if it goes without a word.
+pub async fn meet(mut stream: TcpStream, number: i32) -> Option<Arrival> {
+    stream.set_nodelay(true).unwrap();
+    let body = untyped(&mut stream).await?;
+    if body[..4] == [4, 210, 22, 46] {
+        let session = i32::from_be_bytes(body[4..8].try_into().unwrap());
+        assert_eq!(
+            body[8..12],
+            be(secret(session)),
+            "the key of session {session}"
+        );
+        return Some(Arrival::Cancel(Cancel { session, stream }));
+    }
+    assert_eq!(body[..4], [0, 3, 0, 0], "protocol 3.0");
+    Some(Arrival::Session(Session {
+        number,
+        stream,
+        prepared: HashMap::new(),
+        forgotten: HashMap::new(),
+        portal: String::new(),
+        status: b'I',
+    }))
+}
+
 fn secret(session: i32) -> i32 {
     session ^ 0x5EC_2E7
 }
@@ -145,6 +158,8 @@ pub struct Session {
     stream: TcpStream,
     /// The texts of the prepared statements, by name; the unnamed one too.
     prepared: HashMap<String, String>,
+    /// Those that it has lost.
+    forgotten: HashMap<String, String>,
     portal: String,
     status: u8,
 }
@@ -158,8 +173,8 @@ pub struct Heard {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Said {
     Parse(String),
-    /// With whether the name was known.
-    Bind(bool),
+    /// With whether the name was known, and the value if it is one `bigint`.
+    Bind(bool, Option<i64>),
     Describe,
     Execute(String),
     Close(String),
@@ -189,6 +204,26 @@ impl Heard {
         self.messages.contains(&Said::Parse(String::new()))
     }
 
+    /// Whether the columns of a result are asked for.
+    pub fn is_described(&self) -> bool {
+        self.messages.contains(&Said::Describe)
+    }
+
+    /// Whether a statement is run by a name that the server does not know.
+    pub fn has_unknown(&self) -> bool {
+        let mut binds = self.messages.iter();
+        binds.any(|said| matches!(said, Said::Bind(false, _)))
+    }
+
+    /// The `bigint`s that statements are run with.
+    pub fn numbers(&self) -> Vec<i64> {
+        let numbers = self.messages.iter().filter_map(|said| match said {
+            Said::Bind(_, number) => *number,
+            _ => None,
+        });
+        numbers.collect()
+    }
+
     /// The names that are being closed.
     pub fn closed(&self) -> Vec<&str> {
         let names = self.messages.iter().filter_map(|said| match said {
@@ -203,6 +238,8 @@ impl Heard {
 pub enum End {
     /// With one row of one `bigint`.
     Row(i64),
+    /// With one row of one text.
+    Text(String),
     /// With this code.
     Error(&'static str),
     /// The same, before it ran: at the `Bind`.
@@ -210,7 +247,37 @@ pub enum End {
 }
 
 impl Session {
-    pub async fn let_in(&mut self) {
+    /// Lets the client in and answers its first flight, which is empty: so it
+    /// sees that the session is of use. Whether it was there for that.
+    pub async fn let_in(&mut self) -> bool {
+        let out = self.welcome();
+        if !self.try_say(&out).await {
+            return false;
+        }
+        let Some(heard) = self.heard().await else {
+            return false;
+        };
+        assert_eq!(heard, Heard { messages: vec![] }, "an empty flight");
+        self.try_say(&ready(b'I')).await
+    }
+
+    /// Lets the client in and ends the session, all in one write.
+    pub async fn let_in_and_end(mut self, code: &str) {
+        let mut out = self.welcome();
+        out.extend(error(b'E', "FATAL", code, "the end"));
+        self.try_say(&out).await;
+        // A socket closed with something unread is reset, and the words that
+        // went before can be lost with it.
+        soon(self.heard()).await;
+    }
+
+    /// Lets the client in, and says nothing more.
+    pub async fn let_in_silently(&mut self) {
+        let out = self.welcome();
+        self.say(&out).await;
+    }
+
+    fn welcome(&self) -> Vec<u8> {
         let mut out = authentication_ok();
         for (name, value) in REPORTED {
             out.extend(parameter(name, value));
@@ -218,7 +285,7 @@ impl Session {
         let key = [be(self.number), be(secret(self.number))].concat();
         out.extend(message(b'K', &key));
         out.extend(ready(b'I'));
-        self.say(&out).await;
+        out
     }
 
     /// Writes bytes as they are.
@@ -239,8 +306,21 @@ impl Session {
         }
     }
 
-    /// Reads up to and including the next `Sync`; `None` if the client goes.
-    async fn heard(&mut self) -> Option<Heard> {
+    /// Writes bytes as they are, to a client that may have gone. Whether it
+    /// had not.
+    pub async fn try_say(&mut self, bytes: &[u8]) -> bool {
+        self.stream.write_all(bytes).await.is_ok()
+    }
+
+    /// The session has lost everything it had prepared. (What it was is still
+    /// known here: no name comes twice.)
+    pub fn forget(&mut self) {
+        self.forgotten.extend(self.prepared.drain());
+    }
+
+    /// Reads up to and including the next `Sync`; `None` if the client goes,
+    /// with a goodbye or without.
+    pub async fn heard(&mut self) -> Option<Heard> {
         let mut messages = Vec::new();
         loop {
             let (tag, body) = self.message().await?;
@@ -253,10 +333,18 @@ impl Session {
                     Said::Parse(name)
                 }
                 b'B' => {
-                    word();
-                    let text = self.prepared.get(&word());
-                    self.portal = text.cloned().unwrap_or_default();
-                    Said::Bind(text.is_some())
+                    let (portal, name) = (word(), word());
+                    let text = self.prepared.get(&name);
+                    let was = text.or_else(|| self.forgotten.get(&name));
+                    self.portal = was.cloned().unwrap_or_default();
+                    // One format for all, one value of eight bytes.
+                    let values = &body[portal.len() + name.len() + 2..];
+                    let number = match values {
+                        [0, 1, 0, 1, 0, 1, 0, 0, 0, 8, rest @ ..] => rest.first_chunk(),
+                        _ => None,
+                    };
+                    let number = number.map(|number| i64::from_be_bytes(*number));
+                    Said::Bind(text.is_some(), number)
                 }
                 b'D' => Said::Describe,
                 b'E' => Said::Execute(self.portal.clone()),
@@ -267,6 +355,7 @@ impl Session {
                     Said::Close(name[1..].to_owned())
                 }
                 b'S' => return Some(Heard { messages }),
+                b'X' => return None,
                 other => panic!("the client sent {:?}", char::from(other)),
             });
         }
@@ -326,7 +415,7 @@ impl Session {
                 }
                 Said::Describe => unreachable!("read with its `Bind`"),
                 Said::Execute(_) => unreachable!("read with its `Bind`"),
-                Said::Bind(known) => self.run(&mut messages, *known, &mut ends, &mut out),
+                Said::Bind(known, _) => self.run(&mut messages, *known, &mut ends, &mut out),
             };
             if let Some(code) = failed {
                 out.extend(error(b'E', "ERROR", code, "so the test wants it"));
@@ -380,18 +469,24 @@ impl Session {
             out.extend(complete(text));
             return None;
         }
-        match ends.next().unwrap_or_else(|| panic!("no end for {text}")) {
+        let end = ends.next().unwrap_or_else(|| panic!("no end for {text}"));
+        match end {
             End::Refused(code) => Some(code),
             End::Error(code) => {
                 out.extend(bound());
                 Some(code)
             }
-            End::Row(value) => {
+            End::Row(_) | End::Text(_) => {
+                let (ty, value) = match end {
+                    End::Text(text) => (25, text.as_bytes().to_vec()),
+                    End::Row(value) => (20, value.to_be_bytes().to_vec()),
+                    _ => unreachable!("one of the two"),
+                };
                 out.extend(bound());
                 if describe {
-                    out.extend(described(&[("n", 20)]));
+                    out.extend(described(&[("n", ty)]));
                 }
-                out.extend(row(&[Some(&value.to_be_bytes())]));
+                out.extend(row(&[Some(&value)]));
                 out.extend(complete("SELECT 1"));
                 None
             }

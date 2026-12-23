@@ -9,7 +9,7 @@
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
-use super::cancel::{Cancelling, cancel};
+use super::cancel::{Cancelling, Request, cancel};
 use super::queue::End;
 use super::worker::Seat;
 use crate::api::{Flight, Params, Statement, TxStatus};
@@ -74,9 +74,9 @@ impl Reset {
         if let How::Flight { cancelling, stray } = &mut self.how {
             let request =
                 cancelling.get_or_insert_with(|| cancel(&worker, conn, worker.shared.limits.ready));
-            let over = request.await;
+            let request = request.await;
             *cancelling = None;
-            if !over || *stray {
+            if request != Request::Over || *stray {
                 return Err(Unfit);
             }
         }

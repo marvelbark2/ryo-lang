@@ -65,6 +65,7 @@
 
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use super::db::{Database, Deadline, Lease};
 use super::error::{AcquireError, DbError, ErrorKind};
@@ -572,6 +573,24 @@ impl<D> Recorder<D> {
     }
 }
 
+impl<D> Recorder<D> {
+    fn record_shared(
+        &self,
+        statement: &SingleStatement,
+        deadline: Deadline,
+        reply: &Result<StatementResult, Failure>,
+    ) {
+        let recorded = lock(&self.log).recording.shared(
+            statement.clone(),
+            DeadlineRule::of(deadline),
+            reply.clone(),
+        );
+        if let Err(error) = recorded {
+            panic!("recorder: the shared lane answered a failure it cannot report: {error}");
+        }
+    }
+}
+
 fn lock(log: &Mutex<Log>) -> MutexGuard<'_, Log> {
     log.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -605,15 +624,19 @@ impl<D: Database> Database for Recorder<D> {
         deadline: Deadline,
     ) -> Result<StatementResult, Failure> {
         let reply = self.inner.run_shared(statement, deadline).await;
-        let recorded = lock(&self.log).recording.shared(
-            statement.clone(),
-            DeadlineRule::of(deadline),
-            reply.clone(),
-        );
-        if let Err(error) = recorded {
-            panic!("recorder: the shared lane answered a failure it cannot report: {error}");
-        }
+        self.record_shared(statement, deadline, &reply);
         reply
+    }
+
+    /// Recorded as a call of [`Database::run_shared`]: a replay does not wait.
+    async fn run_shared_timed(
+        &self,
+        statement: &SingleStatement,
+        deadline: Deadline,
+    ) -> (Result<StatementResult, Failure>, Duration) {
+        let (reply, waited) = self.inner.run_shared_timed(statement, deadline).await;
+        self.record_shared(statement, deadline, &reply);
+        (reply, waited)
     }
 
     async fn describe(
@@ -648,6 +671,11 @@ impl<L: Lease> Lease for RecordingLease<L> {
 
     fn status(&self) -> TxStatus {
         self.inner.status()
+    }
+
+    /// Passed on and not recorded: it changes no reply.
+    fn keep_session(&mut self) {
+        self.inner.keep_session();
     }
 }
 

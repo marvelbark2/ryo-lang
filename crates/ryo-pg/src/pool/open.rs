@@ -4,16 +4,19 @@
 //! its own, deadlines shorter than an opening would break every one off and
 //! nobody would ever have a connection.
 
+use std::future::Future;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
+use super::lost;
 use super::plans::Cache;
-use super::queue::{Attempt, Role};
-use super::shared::{Held, Shared};
+use super::queue::{Attempt, Refusal, Role};
+use super::shared::{Held, Phase, Shared};
 use super::worker::{Seat, Worker};
 use crate::api::{DbError, Deadline};
-use crate::conn::Conn;
+use crate::conn::{Conn, ConnectError, Message};
 
 /// One who opens a connection, as the queue counts them. If it is dropped on
 /// the way, the queue is told and asks for another one.
@@ -36,15 +39,25 @@ impl Drop for Opener {
 }
 
 /// Opens one connection if one is still needed, or tries until none is.
-pub(super) async fn run(worker: Rc<Worker>) {
-    let mut opener = Opener {
-        worker: Rc::clone(&worker),
+///
+/// Whoever runs this is counted as an opener already. So the future has what
+/// tells the queue of its end from the beginning, and not from its first
+/// poll: the worker can end before that.
+pub(super) fn run(worker: Rc<Worker>) -> impl Future<Output = ()> {
+    open(Opener {
+        worker,
         counted: true,
         attempting: false,
-    };
+    })
+}
+
+async fn open(mut opener: Opener) {
+    let worker = Rc::clone(&opener.worker);
     let shared = &worker.shared;
     let me = Some(&worker.link);
     loop {
+        // Counts every change from here on.
+        let sooner = shared.sooner.notified();
         let (attempt, started) = shared.with(me, |queue, now, _| (queue.attempt(now), now));
         match attempt {
             Attempt::Stop => {
@@ -54,6 +67,7 @@ pub(super) async fn run(worker: Rc<Worker>) {
             Attempt::Pause(until) => {
                 tokio::select! {
                     () = tokio::time::sleep_until(until.into()) => {}
+                    () = sooner => {}
                     () = worker.until_stopped() => {}
                 }
                 shared.with(me, |queue, now, fx| queue.tick(now, fx));
@@ -92,22 +106,59 @@ pub(super) async fn run(worker: Rc<Worker>) {
     }
 }
 
-/// One attempt. Whoever waits meanwhile is told when it has lasted too long
-/// for them, though this attempt has not failed yet.
+/// One attempt. It has succeeded when the server has answered in the session,
+/// be it to nothing at all. Some, a proxy without a server behind it for one,
+/// let a client in and end the session at once. If that were a success, all
+/// who wait would send the next attempt after it without a pause, for ever.
+async fn attempt(shared: &Shared, deadline: Deadline) -> Result<Conn, DbError> {
+    let connecting = shared.connector.connect(deadline).await;
+    let mut conn = connecting.map_err(ConnectError::into_db_error)?;
+    let answered = async {
+        conn.request(|_| Ok(()))
+            .map_err(|error| lost(&error.to_string()))?;
+        while !matches!(conn.message().await?, Message::Ready(_)) {}
+        Ok(())
+    };
+    // Not longer than this: while it lasts it is the one attempt that there
+    // is after a failure.
+    let limit = Deadline::after(Instant::now(), shared.limits.grace).min(deadline);
+    let answered = match limit.instant() {
+        None => answered.await,
+        Some(at) => tokio::time::timeout_at(at.into(), answered)
+            .await
+            .unwrap_or_else(|_| {
+                Err(lost(if deadline.has_passed(Instant::now()) {
+                    "the deadline passed before the server had answered in a new session"
+                } else {
+                    "the server let a session in and did not answer in it"
+                }))
+            }),
+    };
+    answered.map(|()| conn)
+}
+
+/// An attempt of an opener. Whoever waits meanwhile is told when it has
+/// lasted too long for them, though this attempt has not failed yet.
 async fn connect(worker: &Worker) -> Result<Conn, DbError> {
     let shared = &worker.shared;
-    let mut connecting = std::pin::pin!(shared.connector.connect(Deadline::NONE));
+    let me = Some(&worker.link);
+    let mut connecting = std::pin::pin!(attempt(shared, Deadline::NONE));
     loop {
-        let down_at = shared.with(Some(&worker.link), |queue, now, _| {
-            queue.down_at().filter(|at| *at > now)
+        // Another attempt can fail while this one hangs, and patience runs
+        // from then on. So this looks again before that can have ended.
+        let patience = shared.limits.patience;
+        let look = shared.with(me, |queue, now, _| {
+            let told = queue.down_at().filter(|at| *at > now);
+            told.map_or_else(|| Deadline::after(now, patience), Deadline::at)
         });
-        let Some(at) = down_at else {
-            return connecting.await.map_err(|error| error.into_db_error());
+        let Some(at) = look.instant() else {
+            return connecting.await;
         };
         tokio::select! {
-            done = &mut connecting => return done.map_err(|error| error.into_db_error()),
+            biased;
+            done = &mut connecting => return done,
             () = tokio::time::sleep_until(at.into()) => {
-                shared.with(Some(&worker.link), |queue, now, fx| queue.tick(now, fx));
+                shared.with(me, |queue, now, fx| queue.tick(now, fx));
             }
         }
     }
@@ -131,7 +182,8 @@ fn random() -> u32 {
 
 /// One attempt outside the turn of the openers, for whoever wants to see how
 /// it ends ([`Pool::check`](super::Pool::check)). The connection is kept in
-/// their hands. `None` if every connection that may be open is.
+/// their hands. `None` if every connection that may be open is. The end of
+/// the pool breaks it off.
 pub(super) async fn once(worker: &Rc<Worker>, deadline: Deadline) -> Result<Option<Seat>, DbError> {
     let shared = &worker.shared;
     let me = Some(&worker.link);
@@ -145,7 +197,13 @@ pub(super) async fn once(worker: &Rc<Worker>, deadline: Deadline) -> Result<Opti
         counted: true,
         attempting: true,
     };
-    let opened = shared.connector.connect(deadline).await;
+    let opened = tokio::select! {
+        biased;
+        () = shared.reached(Phase::Closing) => {
+            return Err(super::worker::refused(Refusal::Closed));
+        }
+        opened = attempt(shared, deadline) => opened,
+    };
     opener.counted = false;
     match opened {
         Ok(conn) => {
@@ -156,7 +214,7 @@ pub(super) async fn once(worker: &Rc<Worker>, deadline: Deadline) -> Result<Opti
         }
         Err(error) => {
             shared.with(me, |queue, now, fx| queue.failed_alone(now, fx));
-            Err(error.into_db_error())
+            Err(error)
         }
     }
 }

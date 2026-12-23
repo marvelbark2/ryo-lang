@@ -9,7 +9,7 @@ use crate::*;
 /// What a session can hold beyond its transaction, each as a count that is 0
 /// in a new one. (The pool's own prepared statements are not counted: a cache
 /// that is empty again is looked at below.)
-const TRACES: [(&str, &str); 7] = [
+const TRACES: [(&str, &str); 8] = [
     (
         "an advisory lock",
         "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
@@ -30,6 +30,10 @@ const TRACES: [(&str, &str); 7] = [
     (
         "a setting",
         "SELECT count(*) FROM pg_settings WHERE source = 'session' AND name NOT IN ('client_encoding', 'TimeZone', 'transaction_isolation', 'transaction_read_only', 'transaction_deferrable')",
+    ),
+    (
+        "a role",
+        "SELECT count(*) FROM pg_settings WHERE name = 'role' AND setting <> 'none'",
     ),
     (
         "a time zone",
@@ -202,9 +206,13 @@ async fn a_statement_still_running() {
 #[tokio::test]
 #[ignore = "needs PostgreSQL: set RYO_TEST_DATABASE_URL"]
 async fn state_of_the_session() {
-    let cases: [(&str, &[&str]); 8] = [
+    let cases: [(&str, &[&str]); 9] = [
         ("a setting", &["SET search_path TO pg_catalog"]),
         ("a time zone", &["SET TimeZone TO 'Europe/Paris'"]),
+        (
+            "a role",
+            &["SELECT set_config('role', current_user::text, false)"],
+        ),
         (
             "a default isolation",
             &["SET default_transaction_isolation TO serializable"],

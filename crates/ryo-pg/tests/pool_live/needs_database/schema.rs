@@ -268,3 +268,131 @@ async fn the_server_forgets_what_the_cache_forgets() {
     })
     .await;
 }
+
+/// The server does not look again at what a `FETCH` gives: the name of a
+/// cursor can stand for another one, with other columns.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: set RYO_TEST_DATABASE_URL"]
+async fn a_cursor_of_the_same_name_with_other_columns() {
+    on_worker(async {
+        let pool = pool_of(1, Limits::default());
+        let db = pool.worker();
+        let mut lease = db.lease(soon()).await.unwrap();
+        for (query, value) in [
+            ("SELECT 7::int8 AS n", 7i64.to_be_bytes().to_vec()),
+            ("SELECT 'seven'::text AS word", b"seven".to_vec()),
+            ("SELECT 'other'::name AS word", b"other".to_vec()),
+        ] {
+            let declare = format!("DECLARE c CURSOR FOR {query}");
+            let reply = lease.send(&begin(&[&declare]), soon()).await;
+            assert!(reply.is_ok(), "{:?}", reply.failure());
+            let reply = lease.send(&flight(&["FETCH 1 FROM c"]), soon()).await;
+            assert!(reply.is_ok(), "{:?}", reply.failure());
+            let rows = reply.results()[0].rows();
+            assert_eq!(rows.row(0).unwrap().get(0).unwrap(), value);
+            let ty = rows.columns()[0].ty();
+            let expected = match value.len() {
+                8 => TypeOid::INT8,
+                _ if query.contains("text") => TypeOid::TEXT,
+                _ => TypeOid(19),
+            };
+            assert_eq!(ty, expected, "{query}");
+            let reply = lease.send(&commit(), soon()).await;
+            assert!(reply.committed());
+        }
+        drop(lease);
+        done(pool).await;
+    })
+    .await;
+}
+
+/// More statements than the cache holds, in one flight and across a pipe:
+/// every one has its own answer, and the server keeps no more than the cache.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: set RYO_TEST_DATABASE_URL"]
+async fn one_statement_more_than_the_cache_holds() {
+    on_worker(async {
+        let limits = Limits::default();
+        let most = limits.statements as i64;
+        assert_eq!(most, 256);
+        let pool = pool_of(1, limits);
+        let db = pool.worker();
+        let text = |n: i64| format!("SELECT {n}::int8");
+        let kept = "SELECT count(*) FROM pg_prepared_statements";
+        for _ in 0..2 {
+            let all: Vec<String> = (0..=most).map(text).collect();
+            // The first once more, whose name was given up in this flight.
+            let all: Vec<&str> = all
+                .iter()
+                .map(String::as_str)
+                .chain(["SELECT 0::int8"])
+                .collect();
+            let mut lease = db.lease(soon()).await.unwrap();
+            let reply = send(&mut lease, &flight(&all)).await;
+            let expected: Vec<i64> = (0..=most).chain([0]).collect();
+            assert_eq!(int8s(&reply), expected);
+            let count = int8s(&send(&mut lease, &flight(&[kept])).await)[0];
+            // With the one that counts, whose preparing drove out another
+            // that the next flight closes.
+            assert_eq!(count, most + 1);
+            lease.keep_session();
+            drop(lease);
+
+            let mut reads = tokio::task::JoinSet::new();
+            for n in 0..=most {
+                let (db, text) = (db.clone(), text(n));
+                reads.spawn_local(async move { (n, number(&db, &text).await) });
+            }
+            while let Some(read) = reads.join_next().await {
+                let (n, value) = read.unwrap();
+                assert_eq!(value, n);
+            }
+        }
+        let stats = pool.stats();
+        assert_eq!((stats.opened, stats.sent_again), (1, 0));
+        // What was prepared is in the cache, or was dropped from it.
+        let left = stats.statements_prepared - stats.statements_dropped;
+        assert_eq!(left, most as u64);
+        drop(db);
+        done(pool).await;
+    })
+    .await;
+}
+
+/// A table dropped and made again with the same columns in another order: the
+/// server runs what it had prepared for the old one, and values and columns
+/// go together.
+#[tokio::test]
+#[ignore = "needs PostgreSQL: set RYO_TEST_DATABASE_URL"]
+async fn a_table_that_was_made_again() {
+    on_worker(async {
+        let pool = pool_of(1, Limits::default());
+        let db = pool.worker();
+        let name = unique("again");
+        let read = format!("SELECT a, b FROM {name}");
+        for columns in ["a int8, b text", "b text, a int8"] {
+            shared(&db, &format!("CREATE TABLE {name} ({columns})")).await;
+            shared(&db, &format!("INSERT INTO {name} (a, b) VALUES (7, 'b')")).await;
+            for _ in 0..2 {
+                let rows = shared(&db, &read).await;
+                let columns = rows.columns().iter().map(|c| (c.name(), c.ty()));
+                let expected = [("a", TypeOid::INT8), ("b", TypeOid::TEXT)];
+                assert_eq!(columns.collect::<Vec<_>>(), expected);
+                let row = rows.row(0).unwrap();
+                assert_eq!(row.get(0), Some(&7_i64.to_be_bytes()[..]));
+                assert_eq!(row.get(1), Some(&b"b"[..]));
+            }
+            // Where they come from is asked of the server each time.
+            let text = Statement::new(&*read, []).unwrap();
+            let described = db.describe(&text, soon()).await.unwrap();
+            let oid = number(&db, &format!("SELECT '{name}'::regclass::oid::int8")).await;
+            for column in described.columns().unwrap().iter() {
+                assert_eq!(column.table_oid().map(i64::from), Some(oid));
+            }
+            shared(&db, &format!("DROP TABLE {name}")).await;
+        }
+        drop(db);
+        done(pool).await;
+    })
+    .await;
+}

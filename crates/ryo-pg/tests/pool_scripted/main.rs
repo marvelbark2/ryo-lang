@@ -6,15 +6,20 @@
 //! ([`soon`]).
 
 mod close;
+mod ends;
 mod lane;
 mod lease;
 mod opening;
+mod pipe;
+mod polls;
+mod recorded;
 /// What a server says. Its sessions all have one key and answer nobody else
 /// meanwhile, so here only its words are used.
 #[path = "../conn_scripted/server.rs"]
 #[allow(dead_code)]
 mod server;
 mod stage;
+mod storm;
 
 use std::future::Future;
 use std::sync::Arc;

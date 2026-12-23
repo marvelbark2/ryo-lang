@@ -2,6 +2,7 @@
 //! read without it.
 
 use std::fmt;
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Waker;
@@ -82,7 +83,10 @@ pub(crate) struct State {
     pub queue: PoolQueue,
     /// The workers whose task is there.
     pub links: Vec<(Home, Arc<Link>)>,
-    /// What the workers that have ended had counted.
+    /// Those whose task has ended, and of which a lease is still there, say:
+    /// they go on counting.
+    pub ended: Vec<Arc<Link>>,
+    /// What the workers that are gone had counted.
     pub retired: Counts,
 }
 
@@ -97,8 +101,11 @@ pub(crate) struct Shared {
     /// [`plans`](super::plans).
     schema: AtomicU64,
     phase: AtomicU8,
-    /// Told of every change once the pool is being closed.
+    /// Told of every change once the pool is being closed, and before that
+    /// when a connection should be opened and there is no worker to do it.
     pub(crate) changed: Notify,
+    /// Tells one who pauses before an attempt to ask the queue again.
+    pub(crate) sooner: Notify,
 }
 
 /// The lock is held for a few steps of bookkeeping that do not panic; if one
@@ -121,12 +128,14 @@ impl Shared {
             state: Mutex::new(State {
                 queue: Queue::new(bound, pauses),
                 links: Vec::new(),
+                ended: Vec::new(),
                 retired: Counts::default(),
             }),
             wanted: AtomicU32::new(0),
             schema: AtomicU64::new(0),
             phase: AtomicU8::new(0),
             changed: Notify::new(),
+            sooner: Notify::new(),
         }
     }
 
@@ -151,6 +160,8 @@ impl Shared {
         // Under the lock: so the queue never sees the time go back, and
         // nobody is granted a connection by an old clock.
         let result = change(&mut state, Instant::now(), &mut fx);
+        // Whether somebody waits, there is room, and no worker can open.
+        let mut orphaned = false;
         let opens = match fx.openers {
             0 => None,
             openers => {
@@ -163,6 +174,7 @@ impl Shared {
                     }
                     None => {
                         state.queue.decline(openers);
+                        orphaned = true;
                         None
                     }
                 }
@@ -176,7 +188,10 @@ impl Shared {
         if let Some(link) = opens {
             link.wake();
         }
-        if self.phase() != Phase::Open {
+        if fx.sooner {
+            self.sooner.notify_waiters();
+        }
+        if orphaned || self.phase() != Phase::Open {
             self.changed.notify_waiters();
         }
         // The connections to close, if any, go here: not under the lock.
@@ -220,6 +235,18 @@ impl Shared {
         self.changed.notify_waiters();
     }
 
+    /// Completes once the pool has come to `phase`.
+    pub(crate) async fn reached(&self, phase: Phase) {
+        loop {
+            // Counts every change from here on.
+            let changed = self.changed.notified();
+            if self.phase() >= phase {
+                return;
+            }
+            changed.await;
+        }
+    }
+
     pub(crate) fn links(&self) -> Vec<Arc<Link>> {
         let state = lock(&self.state);
         state
@@ -240,17 +267,13 @@ impl Shared {
             && queue.readying() == 0
     }
 
-    /// Whether the tasks of all workers have ended.
-    pub(crate) fn is_deserted(&self) -> bool {
-        lock(&self.state).links.is_empty()
-    }
-
     pub(crate) fn stats(&self) -> PoolStats {
         use super::queue::Role;
         let sum = Counts::default();
         let state = lock(&self.state);
         sum.add_all(&state.retired);
-        for (_, link) in &state.links {
+        let links = state.links.iter().map(|(_, link)| link);
+        for link in links.chain(&state.ended) {
             sum.add_all(&link.counts);
         }
         let queue = &state.queue;
@@ -284,8 +307,9 @@ impl Shared {
     }
 
     /// Says goodbye with a connection that the queue has handed out for that.
-    pub(crate) async fn goodbye(self: Arc<Self>, held: Box<Held>) {
-        /// Tells the queue, also if the goodbye is broken off.
+    pub(crate) fn goodbye(self: Arc<Self>, held: Box<Held>) -> impl Future<Output = ()> + Send {
+        /// Tells the queue, also if the goodbye is broken off, or never
+        /// begins: the future has this before its first poll.
         struct Leaving(Arc<Shared>);
         impl Drop for Leaving {
             fn drop(&mut self) {
@@ -295,9 +319,12 @@ impl Shared {
             }
         }
         let leaving = Leaving(self);
-        let grace = leaving.0.limits.grace;
-        let Held { conn, .. } = *held;
-        let _ = tokio::time::timeout(grace, conn.close()).await;
+        async move {
+            let grace = leaving.0.limits.grace;
+            let Held { conn, .. } = *held;
+            let _ = tokio::time::timeout(grace, conn.close()).await;
+            drop(leaving);
+        }
     }
 }
 

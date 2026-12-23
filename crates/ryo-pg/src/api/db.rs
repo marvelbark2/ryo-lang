@@ -73,7 +73,10 @@ impl Deadline {
 /// Workers are threads with single-threaded executors (plan ch. 4.7), and a
 /// turn's futures hold values of its region, so no future or handle of this
 /// trait is required to be `Send`. An implementation gives each worker its
-/// own value (its shared connection and its share of the pool).
+/// own value. The connections behind these values are not shared out among
+/// the workers: one bound, `database.pool` (§25.2), holds for the whole
+/// process, and all workers wait in one queue. So a worker can have every
+/// connection for a while, or none.
 ///
 /// # Deadlines and dropped futures
 ///

@@ -4,7 +4,7 @@ use std::fmt;
 use std::rc::Rc;
 use std::time::Instant;
 
-use super::cancel::{Cancelling, cancel};
+use super::cancel::{Cancelling, Request, cancel};
 use super::queue::{End, Number, Refusal, Role};
 use super::ready::{How, Reset, rollback};
 use super::shared::{Held, Phase};
@@ -34,12 +34,15 @@ pub struct PoolLease {
     sent: bool,
     /// The word of [`Lease::keep_session`].
     keep: bool,
-    /// Whether a cancel request may still arrive at the server.
+    /// Whether a cancel request may still arrive at the server. Then nothing
+    /// more is sent on this connection: the request could stop it.
     stray: bool,
     /// The request under way.
     cancelling: Option<Cancelling>,
     /// The bytes that the connection had written before the last sending.
     written: u64,
+    /// Whether that was the second sending of a flight.
+    again: bool,
     /// Last, so that the worker's task is there for all of the above.
     user: User,
 }
@@ -55,6 +58,7 @@ impl PoolLease {
             stray: false,
             cancelling: None,
             written: 0,
+            again: false,
             user,
         }
     }
@@ -73,7 +77,11 @@ impl PoolLease {
                 return self.unserved(flight, unserved);
             }
             let first = !self.sent;
+            self.again = again;
             let (reply, out_of_date) = self.once(flight, deadline).await;
+            if std::mem::take(&mut self.again) && !was_never_sent(&reply) {
+                self.count_again();
+            }
             if was_never_sent(&reply) && first {
                 continue;
             }
@@ -89,24 +97,30 @@ impl PoolLease {
                 return reply;
             }
             again = true;
+            let late =
+                || DbError::cancelled("the statement was to be sent again, and time ran out");
+            if deadline.has_passed(Instant::now()) {
+                return not_sent(flight, late(), reply.status());
+            }
             if reply.status() != TxStatus::Idle {
                 let (rolled_back, _) = self.once(rollback(), deadline).await;
                 match rolled_back.status() {
-                    TxStatus::Idle if rolled_back.is_ok() => {}
+                    TxStatus::Idle
+                        if rolled_back.is_ok() && !deadline.has_passed(Instant::now()) => {}
                     TxStatus::Broken => {
                         self.lose();
                         let error = self.broken.clone();
                         let error = error.unwrap_or_else(|| lost("the connection was lost"));
                         return not_sent(flight, error, TxStatus::Broken);
                     }
-                    status => {
-                        let error = "the statement was to be sent again, and time ran out";
-                        return not_sent(flight, DbError::cancelled(error), status);
-                    }
+                    status => return not_sent(flight, late(), status),
                 }
             }
-            self.user.worker().link.counts.again.add(1);
         }
+    }
+
+    fn count_again(&self) {
+        self.user.worker().link.counts.again.add(1);
     }
 
     /// One sending of a flight and the end of it, whatever that is. Also the
@@ -214,6 +228,9 @@ impl PoolLease {
             return;
         };
         let conn = seat.conn();
+        if self.again && conn.traffic().bytes_out != self.written {
+            self.count_again();
+        }
         if conn.is_broken() {
             seat.close(End::Lost);
         } else if conn.replies_awaited() == 0 {
@@ -274,7 +291,7 @@ async fn stop(worker: &Worker, conn: &Conn, cancelling: &mut Option<Cancelling>,
     // Kept outside of this future: if the turn drops it, the request goes on
     // elsewhere and its end is still seen.
     let request = cancelling.insert(cancel(worker, conn, worker.shared.limits.grace));
-    *stray |= !request.await;
+    *stray |= request.await == Request::Stray;
     *cancelling = None;
 }
 
@@ -323,6 +340,14 @@ impl Lease for PoolLease {
             self.broken = Some(error.clone());
             if let Some(seat) = self.seat.take() {
                 seat.close(End::Over);
+            }
+            return not_sent(flight, error, TxStatus::Broken);
+        }
+        if self.stray {
+            let error = lost("a cancel request whose end nobody saw may still arrive");
+            self.broken = Some(error.clone());
+            if let Some(seat) = self.seat.take() {
+                seat.close(End::Lost);
             }
             return not_sent(flight, error, TxStatus::Broken);
         }

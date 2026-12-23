@@ -1,10 +1,14 @@
 //! Opening: on demand, after refusals, and while the database is away.
 
-use ryo_pg::api::{AcquireError, Database, Deadline, ErrorKind};
+use std::sync::Mutex;
+use std::task::Poll;
+
+use ryo_pg::api::{AcquireError, Database, DbError, Deadline, ErrorKind};
 use ryo_pg::conn::Missing;
+use ryo_pg::pool::Pool;
 
 use crate::server::{bound, complete, described, error, message, parsed, ready, row};
-use crate::stage::{End, Session, Stage};
+use crate::stage::{Arrival, End, Session, Stage, meet};
 use crate::*;
 
 const NONE: Deadline = Deadline::NONE;
@@ -23,7 +27,7 @@ async fn turn_away(session: Session) {
     session.fatal("53300").await;
 }
 
-fn failed(outcome: Result<PoolLease, AcquireError>) -> ryo_pg::api::DbError {
+fn failed(outcome: Result<PoolLease, AcquireError>) -> DbError {
     match outcome {
         Err(AcquireError::Failed(error)) => error,
         other => panic!("not a failure to open: {other:?}"),
@@ -378,6 +382,315 @@ async fn a_notice_to_a_free_connection_is_no_loss() {
         session.serve("READ", 2).await;
         assert_eq!(number(read).await, 2);
         assert_eq!((pool.stats().opened, pool.stats().lost), (1, 0));
+    })
+    .await;
+}
+
+/// Two attempts, of which one is refused and the other hears nothing: who
+/// waits is told when patience ends, not when that attempt does.
+#[tokio::test]
+async fn an_attempt_that_hangs_beside_one_that_failed() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let pool = stage.pool(3, hasty());
+        let db = pool.worker();
+        let (first, second) = (lease(&db, NONE), lease(&db, NONE));
+        let hangs = stage.knock().await;
+        turn_away(stage.knock().await).await;
+        // The connector itself would give up after ten seconds.
+        let began = Instant::now();
+        failed(soon(first).await.unwrap());
+        failed(soon(second).await.unwrap());
+        assert!(began.elapsed() < Duration::from_secs(5));
+        drop(hangs);
+    })
+    .await;
+}
+
+/// Asks for a connection in one of the three ways, without a deadline, and
+/// says why there is none.
+async fn told(db: &WorkerDb, way: usize) -> DbError {
+    match way % 3 {
+        0 => failed(db.lease(NONE).await),
+        1 => {
+            let failure = failure(shared(db, "READ", NONE)).await;
+            assert!(!failure.is_in_doubt());
+            failure.into_error()
+        }
+        _ => {
+            let failure = db.describe(&statement("READ"), NONE).await.unwrap_err();
+            assert!(!failure.is_in_doubt());
+            failure.into_error()
+        }
+    }
+}
+
+/// Whether a server or a proxy turns a client away, or lets it in and ends
+/// the session at once, is all the same: there are pauses between the
+/// attempts, and when patience ends whoever waits is told. However many wait,
+/// on threads of their own, and whoever checks the database meanwhile.
+#[tokio::test]
+async fn a_server_that_ends_every_session_at_once() {
+    on_worker(async {
+        for (waiting, checks) in [(1, false), (1, true), (4, false), (6, true)] {
+            let stage = Stage::open().await;
+            let mut limits = patient();
+            limits.first_pause = Duration::from_millis(20);
+            limits.longest_pause = Duration::from_millis(40);
+            limits.patience = Duration::from_millis(400);
+            let pool = stage.pool(4, limits);
+            let began = Instant::now();
+            // Each worker goes on until all are told, and the attempts too.
+            let answers = Arc::new(Mutex::new(Vec::new()));
+            let threads: Vec<_> = (0..waiting)
+                .map(|way| {
+                    let (pool, answers) = (pool.clone(), Arc::clone(&answers));
+                    std::thread::spawn(move || {
+                        let mut builder = tokio::runtime::Builder::new_current_thread();
+                        let runtime = builder.enable_all().build().unwrap();
+                        let local = tokio::task::LocalSet::new();
+                        local.block_on(&runtime, async {
+                            let db = pool.worker();
+                            let error = soon(told(&db, way)).await;
+                            answers.lock().unwrap().push(error);
+                            until(|| answers.lock().unwrap().len() == waiting).await;
+                        });
+                    })
+                })
+                .collect();
+            let mut checking = tokio::task::JoinSet::new();
+            let mut checked = began;
+            while answers.lock().unwrap().len() < waiting || !checking.is_empty() {
+                assert!(began.elapsed() < PATIENCE, "somebody waits for ever");
+                let next = tokio::time::timeout(Duration::from_millis(5), stage.caller());
+                if let Ok(stream) = next.await {
+                    // It may have gone, since its worker has ended.
+                    if let Some(Arrival::Session(session)) = soon(meet(stream, 1)).await {
+                        session.let_in_and_end("57P01").await;
+                    }
+                }
+                if checks && checked.elapsed() > Duration::from_millis(50) {
+                    checked = Instant::now();
+                    let pool = pool.clone();
+                    checking.spawn_local(async move { pool.check(NONE).await });
+                }
+                while let Some(check) = checking.try_join_next() {
+                    let error = check.unwrap().unwrap_err();
+                    assert_eq!(error.kind(), ErrorKind::ConnectionLost);
+                }
+            }
+            for thread in threads {
+                thread.join().unwrap();
+            }
+            for error in answers.lock().unwrap().iter() {
+                let code = error.code().map(|code| code.as_str().to_owned());
+                assert_eq!(code.as_deref(), Some("57P01"), "{error:?}");
+            }
+            let (lasted, stats) = (began.elapsed(), pool.stats());
+            assert!(lasted >= limits.patience, "a restart would be seen");
+            assert_eq!((stats.open, stats.opened), (0, 0));
+            // Half of the longest pause at least, but for the first ones, and
+            // one for each check.
+            let checks = lasted.as_millis() / 50 * u128::from(checks);
+            let most = 6 + lasted.as_millis() / 20 + checks;
+            let attempts = u128::from(stats.attempts_failed);
+            assert!(attempts <= most, "{attempts} attempts in {lasted:?}");
+        }
+    })
+    .await;
+}
+
+/// It lets the client in, but does not answer: an attempt that has failed,
+/// after some time.
+#[tokio::test]
+async fn a_server_that_is_silent_in_a_new_session() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let mut limits = patient();
+        limits.grace = Duration::from_millis(300);
+        let pool = stage.pool(1, limits);
+        let db = pool.worker();
+        let read = shared(&db, "READ", NONE);
+        let mut silent = stage.knock().await;
+        silent.let_in_silently().await;
+        let mut session = stage.session().await;
+        session.serve("READ", 1).await;
+        assert_eq!(number(read).await, 1);
+        let stats = pool.stats();
+        assert_eq!((stats.attempts_failed, stats.opened), (1, 1));
+        drop(silent);
+
+        // Whoever checks waits no longer than they want to.
+        limits.grace = PATIENCE;
+        let pool = stage.pool(1, limits);
+        let began = Instant::now();
+        let checking = pool.check(in_ms(50));
+        let (checked, _silent) = tokio::join!(soon(checking), async {
+            let mut session = stage.knock().await;
+            session.let_in_silently().await;
+            session
+        });
+        let error = checked.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ConnectionLost);
+        assert!(error.to_string().contains("the deadline passed"), "{error}");
+        assert!(began.elapsed() < PATIENCE / 2);
+        assert_eq!(pool.stats().attempts_failed, 1);
+    })
+    .await;
+}
+
+/// One session is silent while the attempt beside it is refused, and after
+/// that the server is well. Nobody has to wait until patience ends.
+#[tokio::test]
+async fn a_silent_session_beside_a_refusal() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let pool = stage.pool(2, patient());
+        let db = pool.worker();
+        let (first, second) = (lease(&db, NONE), shared(&db, "READ", NONE));
+        let mut silent = stage.knock().await;
+        silent.let_in_silently().await;
+        turn_away(stage.knock().await).await;
+        let began = Instant::now();
+        let _session = stage.session().await;
+        let leased = soon(first).await.unwrap().unwrap();
+        let mut session = stage.session().await;
+        session.serve("READ", 1).await;
+        assert_eq!(number(second).await, 1);
+        assert!(began.elapsed() < Duration::from_secs(3));
+        assert_eq!(pool.stats().attempts_failed, 2);
+        drop((leased, silent));
+    })
+    .await;
+}
+
+/// A check makes one attempt, also when the session ends a moment after the
+/// server has answered in it for the first time.
+#[tokio::test]
+async fn a_check_of_a_server_that_ends_every_session() {
+    on_worker(async {
+        for opened in [0, 1] {
+            let mut stage = Stage::open().await;
+            let pool = stage.pool(2, hasty());
+            let _db = pool.worker();
+            let checking = {
+                let pool = pool.clone();
+                tokio::task::spawn_local(async move { pool.check(NONE).await })
+            };
+            let mut session = stage.knock().await;
+            match opened {
+                0 => session.let_in_and_end("57P01").await,
+                _ => {
+                    session.let_in_silently().await;
+                    session.expect(&[]).await;
+                    let end = error(b'E', "FATAL", "57P01", "the end");
+                    session.say(&[ready(b'I'), end].concat()).await;
+                }
+            }
+            let error = soon(checking).await.unwrap().unwrap_err();
+            assert_eq!(error.code().unwrap().as_str(), "57P01");
+            settle().await;
+            stage.nobody_else().await;
+            assert_eq!((pool.stats().open, pool.stats().opened), (0, opened));
+        }
+    })
+    .await;
+}
+
+/// Lets the pause between two attempts grow to seconds.
+async fn turned_away(stage: &mut Stage, pool: &Pool) {
+    for _ in 0..7 {
+        turn_away(stage.knock().await).await;
+    }
+    until(|| pool.stats().attempts_failed == 7).await;
+    settle().await;
+}
+
+/// The pause has grown to seconds beside an open connection. Then that one
+/// goes, since the server begins anew: the one who sleeps before the next
+/// attempt is woken.
+#[tokio::test]
+async fn a_restart_is_not_met_with_a_long_pause() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let mut limits = patient();
+        limits.patience = PATIENCE;
+        let pool = stage.pool(2, limits);
+        let db = pool.worker();
+        let waiting = lease(&db, NONE);
+        let session = stage.session().await;
+        let leased = soon(waiting).await.unwrap().unwrap();
+        let read = shared(&db, "READ", NONE);
+        turned_away(&mut stage, &pool).await;
+        session.fatal("57P01").await;
+        drop(leased);
+        until(|| pool.stats().open == 0).await;
+        let gone = Instant::now();
+        let mut session = stage.session().await;
+        assert!(gone.elapsed() < Duration::from_secs(1));
+        session.serve("READ", 1).await;
+        assert_eq!(number(read).await, 1);
+    })
+    .await;
+}
+
+/// The same pause, and an attempt succeeds that somebody else made: who comes
+/// next need not wait until it is over.
+#[tokio::test]
+async fn a_success_ends_the_pause_of_another() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let mut limits = patient();
+        limits.patience = PATIENCE;
+        let pool = stage.pool(3, limits);
+        let db = pool.worker();
+        let first = lease(&db, NONE);
+        turned_away(&mut stage, &pool).await;
+        let checking = {
+            let pool = pool.clone();
+            tokio::task::spawn_local(async move { pool.check(NONE).await })
+        };
+        let mut session = stage.session().await;
+        introduce(&mut session, "170004", Some("153.120")).await;
+        assert!(soon(checking).await.unwrap().is_ok());
+        let _first = soon(first).await.unwrap().unwrap();
+        let back = Instant::now();
+        let second = lease(&db, NONE);
+        let _session = stage.session().await;
+        soon(second).await.unwrap().unwrap();
+        assert!(back.elapsed() < Duration::from_secs(1));
+    })
+    .await;
+}
+
+/// The database is down, and a worker ends that never had a connection. That
+/// is no news of the database: who comes is still told at once.
+#[tokio::test]
+async fn a_worker_that_ends_while_the_database_is_down() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let mut limits = hasty();
+        limits.patience = Duration::from_secs(1);
+        let pool = stage.pool(2, limits);
+        let db = pool.worker();
+        stage.go_down();
+        failed(soon(db.lease(NONE)).await);
+        let other = pool.clone();
+        std::thread::spawn(move || {
+            let mut builder = tokio::runtime::Builder::new_current_thread();
+            let runtime = builder.enable_all().build().unwrap();
+            let local = tokio::task::LocalSet::new();
+            local.block_on(&runtime, async { drop(other.worker()) });
+        })
+        .join()
+        .unwrap();
+        // At its first poll, so whatever the clock says.
+        let mut asking = std::pin::pin!(db.lease(NONE));
+        let asked = std::future::poll_fn(|cx| Poll::Ready(asking.as_mut().poll(cx))).await;
+        let Poll::Ready(told) = asked else {
+            panic!("not told at once");
+        };
+        failed(told);
     })
     .await;
 }

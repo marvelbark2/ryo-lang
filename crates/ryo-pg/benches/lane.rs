@@ -7,10 +7,11 @@
 //!   blocking socket on which the identical request is written and its whole
 //!   reply awaited.
 //!
-//! After these, 10,000 rounds of the first and the last in turn, on two
-//! connections: the difference of the medians is what counts, and the bound
-//! for it is 20 µs. Criterion's figures for each alone come from
-//! different moments, so their difference says less.
+//! After these, 10,000 rounds of all three in turn, each on a connection of
+//! its own and in another order from round to round: the difference of the
+//! medians of the first and the last is what counts, and the bound for it is
+//! 20 µs. Criterion's figures for each alone come from different moments, so
+//! their difference says less.
 //!
 //! Besides: 16 callers at once, a connection whose socket another thread's
 //! runtime holds, and the return of a lease with and without the word that
@@ -47,6 +48,17 @@ use tokio::task::LocalSet;
 const URL: &str = "RYO_TEST_DATABASE_URL";
 const ROUNDS: usize = 10_000;
 const KEYS: i64 = 1_000;
+/// Of the three that run in turn. Each comes behind each of the others as
+/// often: whoever runs behind another finds the processor as that one has
+/// left it.
+const ORDERS: [[usize; 3]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
 
 fn main() {
     let Ok(url) = std::env::var(URL) else {
@@ -278,20 +290,27 @@ impl Bench {
             let db = pool.worker();
             let mut alone = Alone::new(&self.connector, &read).await;
             for round in 0..ROUNDS + 1_000 {
-                let began = Instant::now();
-                shared(&db, &read).await;
-                let first = began.elapsed();
-                let began = Instant::now();
-                raw.run();
-                let second = began.elapsed();
-                let began = Instant::now();
-                alone.run().await;
-                let third = began.elapsed();
-                // The first ones warm up.
-                if round >= 1_000 {
-                    lane.push(first);
-                    database.push(second);
-                    connection.push(third);
+                for which in ORDERS[round % ORDERS.len()] {
+                    let began = Instant::now();
+                    let times = match which {
+                        0 => {
+                            shared(&db, &read).await;
+                            &mut lane
+                        }
+                        1 => {
+                            raw.run();
+                            &mut database
+                        }
+                        _ => {
+                            alone.run().await;
+                            &mut connection
+                        }
+                    };
+                    let took = began.elapsed();
+                    // The first ones warm up.
+                    if round >= 1_000 {
+                        times.push(took);
+                    }
                 }
             }
             drop(db);

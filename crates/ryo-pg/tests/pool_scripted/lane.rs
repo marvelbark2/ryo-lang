@@ -1,6 +1,6 @@
 //! The shared lane.
 
-use ryo_pg::api::{Database, Deadline, ErrorKind};
+use ryo_pg::api::{Database, Deadline, ErrorKind, Lease};
 use ryo_pg::pool::Limits;
 
 use crate::server::{bound, error, parsed, ready};
@@ -341,6 +341,50 @@ async fn a_failed_parse_is_no_error_of_the_flight_behind() {
     .await;
 }
 
+/// Three in a pipe are refused for the same old plan, one after the other.
+/// That is one change of the schema: what the first of them has prepared anew
+/// is not thrown away for the second.
+#[tokio::test]
+async fn one_old_plan_empties_the_cache_once() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let pool = stage.pool(1, patient());
+        let db = pool.worker();
+        let first = shared(&db, "READ", NONE);
+        let mut session = stage.session().await;
+        session.serve("READ", 1).await;
+        assert_eq!(number(first).await, 1);
+
+        let reads = [(); 3].map(|()| shared(&db, "READ", NONE));
+        let mut old = Vec::new();
+        for _ in 0..3 {
+            old.push(session.expect(&["READ"]).await);
+        }
+        // The first is refused, and sent again before the second is.
+        session.answer(&old[0], &[End::Refused("0A000")]).await;
+        let closes = session.expect(&[]).await;
+        let mut again = vec![session.expect(&["READ"]).await];
+        assert_eq!((closes.closed().len(), again[0].names().len()), (1, 1));
+        for old in &old[1..] {
+            session.answer(old, &[End::Refused("0A000")]).await;
+            let heard = session.expect(&["READ"]).await;
+            assert!(heard.is_whole(), "the new plan is not answered yet");
+            again.push(heard);
+        }
+        session.answer(&closes, &[]).await;
+        for (heard, value) in again.iter().zip(1..) {
+            session.answer(heard, &[End::Row(value)]).await;
+        }
+        for (read, value) in reads.into_iter().zip(1..) {
+            assert_eq!(number(read).await, value);
+        }
+        let stats = pool.stats();
+        assert_eq!((stats.sent_again, stats.statements_dropped), (3, 1));
+        assert_eq!(stats.statements_prepared, 2);
+    })
+    .await;
+}
+
 /// A plan that stays out of date, whatever is prepared: sent once more, and
 /// no third time.
 #[tokio::test]
@@ -455,6 +499,107 @@ async fn the_wait_is_told_apart_from_the_run() {
         drop(held);
         session.discard().await;
         until(|| pool.stats().free == 1).await;
+    })
+    .await;
+}
+
+/// Out of date, and before it could be sent once more its deadline passed:
+/// then it was not.
+#[tokio::test]
+async fn an_out_of_date_plan_and_no_time_left() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let mut limits = patient();
+        limits.give_way_flights = 0;
+        let pool = stage.pool(1, limits);
+        let db = pool.worker();
+        let first = shared(&db, "READ", NONE);
+        let mut session = stage.session().await;
+        session.serve("READ", 1).await;
+        assert_eq!(number(first).await, 1);
+        until(|| pool.stats().free == 1).await;
+        let read = shared(&db, "READ", in_ms(300));
+        let heard = session.expect(&["READ"]).await;
+        // The lane gives way to this one with the statement in its list.
+        let waiting = lease(&db, NONE);
+        settle().await;
+        session.answer(&heard, &[End::Refused("0A000")]).await;
+        let leased = soon(waiting).await.unwrap().unwrap();
+        let failure = failure(read).await;
+        assert_eq!(
+            (failure.kind(), failure.is_in_doubt()),
+            (ErrorKind::Cancelled, false)
+        );
+        drop(leased);
+        session.discard().await;
+        let stats = pool.stats();
+        assert_eq!((stats.sent_again, stats.shared_statements), (0, 2));
+    })
+    .await;
+}
+
+/// Refused as out of date for the second time, since the schema has changed
+/// once more meanwhile: that goes up. A statement is sent twice at most.
+#[tokio::test]
+async fn out_of_date_twice() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let mut limits = patient();
+        limits.give_way_flights = 0;
+        let pool = stage.pool(1, limits);
+        let db = pool.worker();
+        let first = shared(&db, "READ", NONE);
+        let mut session = stage.session().await;
+        session.serve("READ", 1).await;
+        assert_eq!(number(first).await, 1);
+        until(|| pool.stats().free == 1).await;
+        let read = shared(&db, "READ", NONE);
+        let heard = session.expect(&["READ"]).await;
+        let waiting = lease(&db, NONE);
+        settle().await;
+        session.answer(&heard, &[End::Refused("0A000")]).await;
+        // The lease comes first, and prepares the same statement.
+        let mut leased = soon(waiting).await.unwrap().unwrap();
+        let again = flight(&["READ"]);
+        let (reply, ()) = tokio::join!(leased.send(&again, NONE), async {
+            let closes = session.expect(&[]).await;
+            session.answer(&closes, &[]).await;
+            session.serve("READ", 2).await;
+        });
+        assert!(reply.is_ok());
+        leased.keep_session();
+        drop(leased);
+        let heard = session.expect(&["READ"]).await;
+        assert!(heard.names().is_empty(), "prepared already");
+        session.answer(&heard, &[End::Refused("0A000")]).await;
+        let failure = failure(read).await;
+        assert_eq!(failure.error().code().unwrap().as_str(), "0A000");
+        assert_eq!(pool.stats().sent_again, 1);
+    })
+    .await;
+}
+
+/// Out of date, and the connection dies before the second sending has left:
+/// it goes to another one, and counts once.
+#[tokio::test]
+async fn out_of_date_and_the_connection_dies() {
+    on_worker(async {
+        let mut stage = Stage::open().await;
+        let pool = stage.pool(1, patient());
+        let db = pool.worker();
+        let first = shared(&db, "READ", NONE);
+        let mut session = stage.session().await;
+        session.serve("READ", 1).await;
+        assert_eq!(number(first).await, 1);
+        let read = shared(&db, "READ", NONE);
+        let heard = session.expect(&["READ"]).await;
+        let mut answer = session.reply(&heard, &[End::Refused("0A000")]);
+        answer.extend(error(b'E', "FATAL", "57P01", "the end"));
+        session.say(&answer).await;
+        let mut session = stage.session().await;
+        session.serve("READ", 2).await;
+        assert_eq!(number(read).await, 2);
+        assert_eq!((pool.stats().sent_again, pool.stats().lost), (1, 1));
     })
     .await;
 }

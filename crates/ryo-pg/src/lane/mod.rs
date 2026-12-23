@@ -527,6 +527,10 @@ impl Lane {
         let status = reply.status();
         let outcome = reply.into_result();
         let flight = out.pending.into_flight();
+        let again = list.slots[out.slot].again;
+        if again && !outcome.as_ref().is_err_and(is_unsent) {
+            counts.again.add(1);
+        }
         if matches!(status, TxStatus::InTransaction | TxStatus::Failed) {
             // Whatever is behind it may have run in that transaction.
             let why =
@@ -546,14 +550,11 @@ impl Lane {
             }
             Err(failure) => failure,
         };
-        if failure.kind() == ErrorKind::ConnectionLost && !failure.is_in_doubt() {
-            // Not a byte of it has left.
+        if is_unsent(&failure) {
             self.has_unsent = true;
             list.put_back(out.slot, flight);
-        } else if out_of_date && !std::mem::replace(&mut list.slots[out.slot].again, true) {
-            if matches!(list.slots[out.slot].state, State::Sent) {
-                counts.again.add(1);
-            }
+        } else if out_of_date && !again {
+            list.slots[out.slot].again = true;
             list.put_back(out.slot, flight);
         } else {
             // An error at the `Sync`, where the statement commits, is the
@@ -567,6 +568,11 @@ impl Lane {
             list.recycle(flight);
         }
     }
+}
+
+/// Whether not a byte of the statement has left.
+fn is_unsent(failure: &Failure) -> bool {
+    failure.kind() == ErrorKind::ConnectionLost && !failure.is_in_doubt()
 }
 
 /// The shared statements of one worker and the connections that carry them.
@@ -652,8 +658,9 @@ impl Lanes {
     fn part(&mut self, worker: &Rc<Worker>, cx: &mut Context<'_>) -> bool {
         let mut moved = false;
         let mut index = 0;
-        while let Some(lane) = self.lanes.get(index) {
-            if !lane.pipe.is_empty() {
+        // Not one that comes for another here: it has had no chance yet.
+        for _ in 0..self.lanes.len() {
+            if !self.lanes[index].pipe.is_empty() {
                 index += 1;
                 continue;
             }
@@ -775,10 +782,13 @@ impl Lanes {
     /// The task of the worker ends: nobody will read what is in the pipes.
     pub(crate) fn end(&mut self, worker: &Worker) {
         let why = "the worker's `LocalSet`, which its shared lane ran in, has ended";
-        for lane in std::mem::take(&mut self.lanes) {
-            for out in lane.pipe {
-                let failure = Failure::in_doubt(0, lost(why));
-                self.list.finish(out.slot, Err(failure));
+        for mut lane in std::mem::take(&mut self.lanes) {
+            // Once closed it answers without waiting, and knows of which
+            // flights a byte may have left. The others come back to the list.
+            lane.seat.conn().close_now(why);
+            let mut cx = Context::from_waker(Waker::noop());
+            while let Poll::Ready(Some((out, reply))) = lane.poll_answer(&mut cx) {
+                lane.settle(worker, &mut self.list, out, reply);
             }
         }
         self.list.refuse(&Refusal::Down(lost(why)));
