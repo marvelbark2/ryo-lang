@@ -1,0 +1,231 @@
+# Area TYP: declared types and written types (§5, and the rules of §2, §3, §6
+# and §21 that a type or its header breaks), as read by `ryo_sema::decl` (task
+# T-SE-03). T-SE-08 uses the codes of §2.6 for literals in expressions.
+
+[[code]]
+id = "TYP0001"
+rule = "R-5.1-P2"
+severity = "error"
+title = "a name that is no type where a type is written, or a type that needs itself to be known"
+
+[[code]]
+id = "TYP0002"
+rule = "R-5.1-P3"
+severity = "error"
+title = "`void` where no result type stands"
+
+[[code]]
+id = "TYP0003"
+rule = "R-5.1-T1-10"
+severity = "error"
+title = "`id` of something that is no table"
+
+[[code]]
+id = "TYP0004"
+rule = "R-5.1-T1-15"
+severity = "error"
+title = "`map` without a key type and a value type"
+
+[[code]]
+id = "TYP0005"
+rule = "R-5.1-T1-16"
+severity = "error"
+title = "`stream` without exactly one type argument"
+
+[[code]]
+id = "TYP0006"
+rule = "R-5.1-T1-17"
+severity = "error"
+title = "`query` without exactly one type argument"
+
+[[code]]
+id = "TYP0007"
+rule = "R-5.3-2"
+severity = "error"
+title = "a map key without an order"
+
+[[code]]
+id = "TYP0008"
+rule = "R-5.4-3"
+severity = "error"
+title = "a default on an optional field"
+
+[[code]]
+id = "TYP0009"
+rule = "R-5.4-5"
+severity = "error"
+title = "a field or an option that is there already, or a spread of something without fields"
+
+[[code]]
+id = "TYP0010"
+rule = "R-5.5-P1"
+severity = "error"
+title = "a condition that this type cannot have"
+
+[[code]]
+id = "TYP0011"
+rule = "R-5.5-1"
+severity = "error"
+title = "a bound that is no literal of the restricted type"
+
+[[code]]
+id = "TYP0012"
+rule = "R-5.5-T1-1"
+severity = "error"
+title = "a range of numbers that cannot hold"
+
+[[code]]
+id = "TYP0013"
+rule = "R-5.5-T1-2"
+severity = "error"
+title = "a scale that no decimal can have"
+
+[[code]]
+id = "TYP0014"
+rule = "R-5.5-T1-3"
+severity = "error"
+title = "a range of text lengths that cannot hold"
+
+[[code]]
+id = "TYP0015"
+rule = "R-5.5-T1-4"
+severity = "error"
+title = "a pattern on something that is no text"
+
+[[code]]
+id = "TYP0016"
+rule = "R-5.5-T1-5"
+severity = "error"
+title = "a range of byte counts that cannot hold"
+
+[[code]]
+id = "TYP0017"
+rule = "R-5.5-T1-6"
+severity = "error"
+title = "a range of element counts that cannot hold"
+
+[[code]]
+id = "TYP0018"
+rule = "R-5.6-1"
+severity = "error"
+title = "a case that is there already"
+
+[[code]]
+id = "TYP0019"
+rule = "R-5.6-4"
+severity = "error"
+title = "a payload field with the name of the tag"
+
+[[code]]
+id = "TYP0020"
+rule = "R-5.7-2"
+severity = "error"
+title = "an error whose `message` is no text"
+
+[[code]]
+id = "TYP0021"
+rule = "R-5.7-3"
+severity = "error"
+title = "an error field with a reserved name"
+
+[[code]]
+id = "TYP0022"
+rule = "R-5.8-P1"
+severity = "error"
+title = "a projection of something without fields"
+
+[[code]]
+id = "TYP0023"
+rule = "R-5.8-T1-1"
+severity = "error"
+title = "an entry of a projection that names no field"
+
+[[code]]
+id = "TYP0024"
+rule = "R-5.8-T1-2"
+severity = "error"
+title = "an optional entry of a projection that names no field"
+
+[[code]]
+id = "TYP0025"
+rule = "R-5.8-T1-3"
+severity = "error"
+title = "an entry of a projection that goes into something without fields"
+
+[[code]]
+id = "TYP0026"
+rule = "R-5.8-T1-4"
+severity = "error"
+title = "a spread of a projection with fields that its type does not have"
+
+[[code]]
+id = "TYP0027"
+rule = "R-5.9-2"
+severity = "error"
+title = "another number of type arguments than the type has parameters"
+
+[[code]]
+id = "TYP0028"
+rule = "R-5.9-3"
+severity = "error"
+title = "a type parameter of a function that no parameter shows"
+
+[[code]]
+id = "TYP0029"
+rule = "R-5.9-5"
+severity = "error"
+title = "a type that leads to types without end"
+
+[[code]]
+id = "TYP0030"
+rule = "R-6.1-2"
+severity = "error"
+title = "a function or a handle in a field of an error"
+
+[[code]]
+id = "TYP0031"
+rule = "R-6.1-3"
+severity = "error"
+title = "a value that cannot be encoded in a field of an error"
+
+[[code]]
+id = "TYP0032"
+rule = "R-6.2-4"
+severity = "error"
+title = "a type that no value can have"
+
+[[code]]
+id = "TYP0033"
+rule = "R-2.6-1"
+severity = "error"
+title = "an integer literal beyond `int`"
+
+[[code]]
+id = "TYP0034"
+rule = "R-2.6-2"
+severity = "error"
+title = "a decimal literal beyond `decimal`"
+
+[[code]]
+id = "TYP0035"
+rule = "R-2.6-4"
+severity = "error"
+title = "a duration literal beyond `duration`"
+
+[[code]]
+id = "TYP0036"
+rule = "R-2.6-5"
+severity = "error"
+title = "a size literal beyond `int`"
+
+[[code]]
+id = "TYP0037"
+rule = "R-3.3-3"
+severity = "error"
+title = "a status that no error can have"
+
+[[code]]
+id = "TYP0038"
+rule = "R-21.1-1"
+severity = "error"
+title = "a second policy for one action"
