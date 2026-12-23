@@ -202,8 +202,10 @@ fn judge(image: &Image, id: FuncId, mut lines: Lines, random: &mut Random, tally
 }
 
 /// A map of one site with one register more or less is refused at this site,
-/// for this register. The one that is not: a live map can hold more, if it is
-/// what is owned there.
+/// for this register. The one that need not be: a live map can hold more than
+/// what is read later, if it is what is owned there. So such a register can
+/// come in, and one that nothing reads can go. That nothing does is asked of
+/// the machine, for which what the map does not have is lost after the wait.
 fn change_a_map(image: &Image, id: FuncId, mut lines: Lines, random: &mut Random) {
     let sites = (0..lines.len()).filter(|l| lines[*l].contains(" @ src"));
     let sites: Vec<usize> = sites.collect();
@@ -227,8 +229,16 @@ fn change_a_map(image: &Image, id: FuncId, mut lines: Lines, random: &mut Random
     let owned = before.split(" live (").next().unwrap_or_default();
     let owned = owned.split(" owned (").nth(1).unwrap_or_default();
     let is_owned = owned.split([',', ')', ' ']).any(|r| *r == *reg.to_string());
-    if name == "live" && is_more && is_owned {
-        return assert_eq!(said, Ok(()), "{text}");
+    if name == "live" && is_owned && (is_more || said.is_ok()) {
+        assert_eq!(said, Ok(()), "{text}");
+        let mut wrong = Vec::new();
+        for i in 0..200 {
+            let to = BlockId(random.below(f.blocks() as usize) as u32);
+            let way = (i % 2 == 0).then(|| Way::to(&f, to));
+            machine::run(&f, random, way.as_ref(), 300, &mut wrong);
+            assert!(wrong.is_empty(), "accepted, but {wrong:?}\n{text}");
+        }
+        return;
     }
     let refusal = said.expect_err(&text);
     let expected = match name {
@@ -490,6 +500,38 @@ fn shapes_that_no_front_end_makes() {
     }
     for name in ["EmptyInHandler", "LostCount", "MovedAndRead", "NoOwner"] {
         assert!(tally[name] >= 10, "{name}: {tally:?}");
+    }
+}
+
+/// A loop without an end releases nothing behind it. So what is owned there
+/// can stand in the live map and need not, unless the loop reads it: a change
+/// that makes such a loop leaves a map from which it can be taken away.
+#[test]
+fn what_no_loop_reads_may_leave_its_live_map() {
+    let image = world::image(world::NOTHING);
+    for (body, live) in [("r4 = len r3", "r3"), ("r4 = copy r4", "r3, r4")] {
+        let text = format!(
+            r#"fn f5 "it" function src0:9:0 suspending (t4 borrow, t1 borrow, t0 borrow, t13 move) -> (t1)
+  r0: ref t4
+  r1: t1
+  r2: t0
+  r3: own t13
+  r4: t1
+b0:
+  r4 = copy r1
+  jump b1
+b1:
+  signal_check deliver @ src0:9:4 owned (r3) live ({live})
+  {body}
+  jump b1
+"#
+        );
+        let (_, f) = text::parse(&text, &image).unwrap().pop().unwrap();
+        assert_eq!(verify_function(&image, FuncId(5), &f), Ok(()));
+        let lines: Lines = text.lines().map(Into::into).collect();
+        for seed in 0..200 {
+            change_a_map(&image, FuncId(5), lines.clone(), &mut Random(seed));
+        }
     }
 }
 
