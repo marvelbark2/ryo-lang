@@ -1,0 +1,105 @@
+# Area NAM: packages, modules, names and visibility (§4, and the rules of §2,
+# §7 and §11 about what a name binds), as resolved by
+# `ryo_sema::{package, names}` (task T-SE-02).
+
+[[code]]
+id = "NAM0001"
+rule = "R-4.1-3"
+severity = "error"
+title = "a directory with source files whose name cannot be part of a path"
+
+[[code]]
+id = "NAM0002"
+rule = "R-4.2-3"
+severity = "error"
+title = "a name that its module or its list of type parameters has already"
+
+[[code]]
+id = "NAM0003"
+rule = "R-4.3-3"
+severity = "error"
+title = "a declaration that exists but cannot be named from here"
+
+[[code]]
+id = "NAM0004"
+rule = "R-4.3-4"
+severity = "error"
+title = "a `pub fn` without a written result type"
+
+[[code]]
+id = "NAM0005"
+rule = "R-4.4-1"
+severity = "warning"
+title = "a name of the standard library is hidden"
+
+[[code]]
+id = "NAM0006"
+rule = "R-4.4-2"
+severity = "error"
+title = "an unknown name"
+
+[[code]]
+id = "NAM0007"
+rule = "R-4.4-4"
+severity = "error"
+title = "a local named like another local in scope or like a context"
+
+[[code]]
+id = "NAM0008"
+rule = "R-4.5-1"
+severity = "error"
+title = "a qualified name that leads nowhere, or a module where a value is needed"
+
+[[code]]
+id = "NAM0009"
+rule = "R-4.5-2"
+severity = "error"
+title = "a `use` that cannot bring in what it names"
+
+[[code]]
+id = "NAM0010"
+rule = "R-4.6-4"
+severity = "error"
+title = "functions of one name that their first parameters do not tell apart"
+
+[[code]]
+id = "NAM0011"
+rule = "R-4.7-T1-1"
+severity = "error"
+title = "`children` declared as something other than a component's parameter"
+
+[[code]]
+id = "NAM0012"
+rule = "R-4.7-T1-2"
+severity = "error"
+title = "`req` declared"
+
+[[code]]
+id = "NAM0013"
+rule = "R-4.7-T1-3"
+severity = "error"
+title = "`std` declared"
+
+[[code]]
+id = "NAM0014"
+rule = "R-2.5-1"
+severity = "error"
+title = "a variable named by a reserved word"
+
+[[code]]
+id = "NAM0015"
+rule = "R-11.6-2"
+severity = "error"
+title = "a branch of `parallel` that names what another branch binds"
+
+[[code]]
+id = "NAM0016"
+rule = "R-7.9-5"
+severity = "error"
+title = "a pattern after `is` that binds a name nothing can use"
+
+[[code]]
+id = "NAM0017"
+rule = "R-7.9-T1-11"
+severity = "error"
+title = "alternatives of a pattern that bind different names"
