@@ -19,8 +19,17 @@
 //! found first is the answer. Where nothing is found the search goes back, and
 //! for that it needs no stack: [`Node::next`] says which node comes after all
 //! that is under this one, and [`Node::other`] which one comes after the child
-//! with the name. So it takes no memory, and it comes to each node at most
-//! once, whatever the path is.
+//! with the name. So it takes no memory.
+//!
+//! It comes to each node at most once, whatever the path is. For put the nodes
+//! of a tree in one row: a node before all that is under it, and there first
+//! what is under its names, then the parameter with all under it, then the
+//! rest. A search leaves a node in one of three ways: to a child under a name;
+//! to `other`, the first node after those under its names; to `next`, the first
+//! node after all that is under it. Each of them leads to a place further on in
+//! the row, and from a node that was found a search goes on at its `next`. So
+//! none comes to a node again. That the links do lead there is up to
+//! `Builder::finish`, and a test goes over them in tables of all shapes.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -70,6 +79,12 @@ impl Kind {
             Verb::Patch => Kind::Patch,
             Verb::Delete => Kind::Delete,
         }
+    }
+
+    /// The kinds that a request asks for, one after the other.
+    fn asked_by(target: &Target<'_>) -> impl Iterator<Item = Kind> {
+        let socket = target.upgrade.then_some(Kind::Socket);
+        socket.into_iter().chain(Kind::of_method(target.method))
     }
 
     /// The routes that a request with this method asks for (§12.13(1)).
@@ -155,7 +170,8 @@ pub struct Table {
 
 /// For how many segments there are marks in every search.
 const NEAR: usize = 32;
-/// For how many there are if a pattern has more than that and the path too.
+/// For how many there are if a pattern has more than that and the path too. If
+/// both have more than this, the marks move with the search.
 const FAR: usize = 1024;
 
 impl Table {
@@ -194,13 +210,10 @@ impl Table {
     pub fn find<'t, 'r>(&'t self, target: &Target<'r>) -> Found<'t, 'r> {
         // More segments than half of its bytes a path has only if some are
         // empty, and then it matches nothing.
-        let marks = 1 + self.deepest.min(target.path.len() / 2);
-        if marks <= NEAR + 1 {
-            self.answer(target, &mut [Mark::default(); NEAR + 1])
-        } else if marks <= FAR + 1 {
-            self.answer_far(target)
+        if self.deepest.min(target.path.len() / 2) <= NEAR {
+            self.answer(target, &mut [const { Mark::unset() }; NEAR + 1])
         } else {
-            self.answer(target, &mut vec![Mark::default(); marks])
+            self.answer_far(target)
         }
     }
 
@@ -208,7 +221,7 @@ impl Table {
     #[cold]
     #[inline(never)]
     fn answer_far<'t, 'r>(&'t self, target: &Target<'r>) -> Found<'t, 'r> {
-        self.answer(target, &mut [Mark::default(); FAR + 1])
+        self.answer(target, &mut [const { Mark::unset() }; FAR + 1])
     }
 
     fn answer<'t, 'r>(&'t self, target: &Target<'r>, marks: &mut [Mark]) -> Found<'t, 'r> {
@@ -222,7 +235,7 @@ impl Table {
         };
         let mut facts = read(path, marks);
         let decoded;
-        let path = if facts.is_coded {
+        let mut path = if facts.is_coded {
             decoded = match decode_all(path) {
                 Ok(decoded) => decoded,
                 Err(SegmentError::BadRequest) => return Found::BadRequest,
@@ -241,7 +254,7 @@ impl Table {
         if has_slash {
             // Dots are no matter here (§12.2(5)). As they were received, the
             // path and the query go back.
-            return match self.best(target, host, &path) {
+            return match self.best(target, host, &mut path) {
                 Some(_) => Found::Redirect(location(target)),
                 None => Found::NotFound,
             };
@@ -249,7 +262,7 @@ impl Table {
         if facts.has_dots {
             return Found::NotFound;
         }
-        if let Some((kind, end)) = self.best(target, host, &path) {
+        if let Some((kind, end)) = self.best(target, host, &mut path) {
             let captures = Captures {
                 list: self
                     .captures
@@ -262,23 +275,25 @@ impl Table {
                 _ => Found::Route(RouteId(end.plan), captures),
             };
         }
-        self.otherwise(target.method, host, &path)
+        self.otherwise(target, host, &mut path)
     }
 
     /// The answer if no route for the request matches.
     #[inline(never)]
     fn otherwise<'r>(
         &self,
-        method: Method,
+        target: &Target<'_>,
         host: Option<u32>,
-        path: &Path<'_>,
+        path: &mut Path<'_>,
     ) -> Found<'static, 'r> {
-        let hosted = host.map_or(0, |tree| self.all(tree, path));
-        let kinds = hosted | self.all(ANY_HOST, path);
+        let asked = Kind::asked_by(target).fold(0, |asked, kind| asked | kind.bit());
+        let others = ROUTES & !asked;
+        let hosted = host.map_or(0, |tree| self.all(tree, others, path));
+        let kinds = hosted | self.all(ANY_HOST, others, path);
         let allow = Allow(kinds & VERBS);
         if kinds == 0 {
             Found::NotFound
-        } else if method == Method::Options {
+        } else if target.method == Method::Options {
             Found::Options(allow)
         } else if kinds & VERBS != 0 {
             Found::MethodNotAllowed(allow)
@@ -289,12 +304,13 @@ impl Table {
 
     /// The most specific of the routes for a request that match.
     #[inline]
-    fn best(&self, target: &Target<'_>, host: Option<u32>, path: &Path<'_>) -> Option<(Kind, End)> {
-        let socket = target.upgrade.then_some(Kind::Socket);
-        for kind in [socket, Kind::of_method(target.method)]
-            .into_iter()
-            .flatten()
-        {
+    fn best(
+        &self,
+        target: &Target<'_>,
+        host: Option<u32>,
+        path: &mut Path<'_>,
+    ) -> Option<(Kind, End)> {
+        for kind in Kind::asked_by(target) {
             for tree in [host, Some(ANY_HOST)].into_iter().flatten() {
                 if let Some(node) = self.search(tree, kind.bit(), path) {
                     let end = self.ends.get(node.ends[kind as usize] as usize)?;
@@ -305,12 +321,12 @@ impl Table {
         None
     }
 
-    /// The kinds of all routes in a tree that match.
-    fn all(&self, tree: u32, path: &Path<'_>) -> u8 {
+    /// Which of the kinds `wanted` the routes in a tree have that match.
+    fn all(&self, tree: u32, wanted: u8, path: &mut Path<'_>) -> u8 {
         let mut kinds = 0;
         let mut from = tree;
-        while let Some(node) = self.search(from, ROUTES & !kinds, path) {
-            kinds |= node.here;
+        while let Some(node) = self.search(from, wanted & !kinds, path) {
+            kinds |= node.here & wanted;
             from = node.next;
         }
         kinds
@@ -322,7 +338,7 @@ impl Table {
     /// The segments on the way to a node that it comes to are those with which
     /// the path begins: going to a child, to `other` and to `next` keeps that.
     #[inline]
-    fn search(&self, mut at: u32, wanted: u8, path: &Path<'_>) -> Option<&Node> {
+    fn search(&self, mut at: u32, wanted: u8, path: &mut Path<'_>) -> Option<&Node> {
         loop {
             let node = self.nodes.get(at as usize)?;
             #[cfg(test)]
@@ -345,12 +361,13 @@ impl Table {
 
     /// The child of a node under the name that comes next in the path.
     #[inline]
-    fn child(&self, at: u32, node: &Node, path: &Path<'_>) -> Option<u32> {
+    fn child(&self, at: u32, node: &Node, path: &mut Path<'_>) -> Option<u32> {
         if !node.has_names {
             return None;
         }
-        let (segment, hash) = path.segment(node.depth as usize)?;
-        self.names.get(at, hash, |name| name == segment)
+        let segment = path.segment(node.depth as usize)?;
+        let is = |place: usize, name: &[u8]| segment.is(place, name);
+        self.names.get(at, segment.hash, is)
     }
 
     /// The tree of a host, if a route names it. Neither the case of its
@@ -362,7 +379,7 @@ impl Table {
             return None;
         }
         let host = without_port(host);
-        let is = |name: &[u8]| name.eq_ignore_ascii_case(host.as_bytes());
+        let is = |_, name: &[u8]| name.eq_ignore_ascii_case(host.as_bytes());
         self.names.get(HOSTS, hash_host(host), is)
     }
 
@@ -386,7 +403,7 @@ impl Table {
             let Ok(segment) = decode(raw) else { break };
             let segment = segment.as_bytes();
             let hash = hash(segment, 0, segment.len());
-            match self.names.get(at, hash, |name| name == segment) {
+            match self.names.get(at, hash, |_, name| name == segment) {
                 Some(child) => at = child,
                 None => break,
             }
@@ -397,13 +414,30 @@ impl Table {
 }
 
 /// The path without the slash at its end, and the query, as they came.
+///
+/// Only a control character that came without an escape gets one here. A tab
+/// and the end of a line may stand in a segment (§12.2(4)), but whoever reads
+/// an address leaves them out: of `/`, a tab and `/evil.test` they make the
+/// address of another host. In a header the end of a line would end it, too.
+/// With an escape each of them is the same text for [`Table::find`].
 #[cold]
 fn location(target: &Target<'_>) -> String {
     let path = target.path.strip_suffix('/').unwrap_or(target.path);
-    match target.query {
+    let mut location = match target.query {
         Some(query) => format!("{path}?{query}"),
         None => path.into(),
+    };
+    if location.bytes().any(|b| b.is_ascii_control()) {
+        let mut escaped = String::with_capacity(location.len() + 16);
+        for c in location.chars() {
+            match c.is_ascii_control() {
+                true => escaped.push_str(&format!("%{:02X}", u32::from(c))),
+                false => escaped.push(c),
+            }
+        }
+        location = escaped;
     }
+    location
 }
 
 impl fmt::Debug for Table {
@@ -675,14 +709,32 @@ impl Table {
     pub(super) fn node_count(&self) -> usize {
         self.nodes.len()
     }
+
+    /// All steps that a search could take from one node to another.
+    pub(super) fn steps(&self) -> Vec<(u32, u32)> {
+        let links = (0..).zip(&self.nodes);
+        let links = links.flat_map(|(at, node)| [(at, node.other), (at, node.next)]);
+        let links = links.chain(self.names.children());
+        links
+            .filter(|(from, to)| *from != HOSTS && *to != NONE)
+            .collect()
+    }
+
+    /// The most slots that a look for a name goes over.
+    pub(super) fn longest_look(&self) -> usize {
+        self.names.longest_run() + 1
+    }
 }
 
-/// Counts how often a search comes to a node, for the test of the bound.
+/// Counts how often a search comes to a node, and how many bytes of the path it
+/// looks at again, for the tests of the bounds.
 #[cfg(test)]
 pub(super) mod visits {
     use std::cell::Cell;
 
     thread_local!(static VISITS: Cell<usize> = const { Cell::new(0) });
+    thread_local!(static BYTES: Cell<usize> = const { Cell::new(0) });
+    thread_local!(static MOVES: Cell<usize> = const { Cell::new(0) });
 
     pub fn count() {
         VISITS.set(VISITS.get() + 1);
@@ -691,5 +743,25 @@ pub(super) mod visits {
     /// The visits since this was asked last, in this thread.
     pub fn take() -> usize {
         VISITS.replace(0)
+    }
+
+    pub fn read(bytes: usize) {
+        BYTES.set(BYTES.get() + bytes);
+    }
+
+    /// The bytes since this was asked last, in this thread.
+    pub fn take_bytes() -> usize {
+        BYTES.replace(0)
+    }
+
+    /// The marks moved, for which so many bytes were read.
+    pub fn moved(bytes: usize) {
+        MOVES.set(MOVES.get() + 1);
+        read(bytes);
+    }
+
+    /// How often they did since this was asked last, in this thread.
+    pub fn take_moves() -> usize {
+        MOVES.replace(0)
     }
 }

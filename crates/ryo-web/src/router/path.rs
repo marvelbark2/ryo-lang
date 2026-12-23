@@ -5,17 +5,58 @@
 //! paths need: whether something in it has to be decoded or refused, and
 //! whether a segment is empty, `.` or `..`. So the usual path pays for none of
 //! them, and a search that goes back in the trie never looks for a slash again.
+//!
+//! What it finds out of a segment is in a [`Mark`]. There is a number of them on
+//! the stack, so no path needs a list of its own. In a longer path they belong
+//! to a part of the segments, and move when a search comes to another one: so
+//! far that half of them are on either side of it. To move them again the search
+//! has to go over as many segments as half of the marks, and it comes to a node
+//! for each segment that it goes down.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 
 use super::names;
 use super::segment::{SegmentError, decode};
 
-/// The end of a segment, and its hash.
-#[derive(Clone, Copy, Default)]
+/// What is known of a segment.
 pub(super) struct Mark {
     end: usize,
     hash: u64,
+    compared: Compared,
+}
+
+impl Mark {
+    /// One for which no segment was read yet.
+    pub const fn unset() -> Mark {
+        Mark {
+            end: 0,
+            hash: 0,
+            compared: Compared(Cell::new(0)),
+        }
+    }
+}
+
+/// The text of the program that a segment was compared with last, by its place
+/// among the [`Names`](names::Names), and what came of it: zero before the
+/// first time, else twice the place, and 2 if they were equal or 1 if not.
+///
+/// Many nodes can have a child under one name, and that name can be long. As
+/// equal names are stored once, the first comparison is enough for all. It takes
+/// more only if the program has two names with one hash, or if the mark moves to
+/// another segment and comes back.
+struct Compared(Cell<usize>);
+
+impl Compared {
+    fn is(&self, segment: &[u8], place: usize, name: &[u8]) -> bool {
+        let (equal, other) = (2 * place + 2, 2 * place + 1);
+        if self.0.get() != equal && self.0.get() != other {
+            #[cfg(test)]
+            super::table::visits::read(segment.len());
+            self.0.set(if name == segment { equal } else { other });
+        }
+        self.0.get() == equal
+    }
 }
 
 /// What [`read`] finds out about a whole path.
@@ -34,11 +75,28 @@ pub(super) struct Facts {
 }
 
 /// A path that has been read.
-#[derive(Clone, Copy)]
 pub(super) struct Path<'p> {
     text: &'p [u8],
-    marks: &'p [Mark],
+    /// The first is for the slash before the segment number `first`, and each
+    /// further one for a segment from there on.
+    marks: &'p mut [Mark],
+    first: usize,
     pub count: usize,
+}
+
+/// A segment of a [`Path`], to look a name up.
+pub(super) struct Part<'p> {
+    text: &'p [u8],
+    pub hash: u64,
+    compared: &'p Compared,
+}
+
+impl Part<'_> {
+    /// Whether it is this name, which has this place among the names.
+    #[inline]
+    pub fn is(&self, place: usize, name: &[u8]) -> bool {
+        self.compared.is(self.text, place, name)
+    }
 }
 
 const SLASH: u8 = 1;
@@ -80,6 +138,7 @@ pub(super) fn read(path: &str, marks: &mut [Mark]) -> Facts {
             *mark = Mark {
                 end,
                 hash: names::hash(text, start, end),
+                ..Mark::unset()
             };
         }
     };
@@ -99,20 +158,71 @@ pub(super) fn read(path: &str, marks: &mut [Mark]) -> Facts {
 impl<'p> Path<'p> {
     /// The path of which `read` made these marks, and found that it has
     /// `count` segments.
-    pub fn new(path: &'p str, marks: &'p [Mark], count: usize) -> Path<'p> {
+    pub fn new(path: &'p str, marks: &'p mut [Mark], count: usize) -> Path<'p> {
         Path {
             text: path.as_bytes(),
             marks,
+            first: 0,
             count,
         }
     }
 
-    /// The segment number `n`, and its hash, if there was a mark for it.
+    /// The segment number `n`, which is less than `count`.
     #[inline]
-    pub fn segment(&self, n: usize) -> Option<(&'p [u8], u64)> {
-        let mark = self.marks.get(n + 1)?;
-        let start = self.marks[n].end + 1;
-        Some((self.text.get(start..mark.end)?, mark.hash))
+    pub fn segment(&mut self, n: usize) -> Option<Part<'_>> {
+        let at = match n.checked_sub(self.first) {
+            Some(at) if at + 1 < self.marks.len() => at,
+            _ => {
+                self.move_marks(n)?;
+                n - self.first
+            }
+        };
+        let mark = &self.marks[at + 1];
+        let start = self.marks[at].end + 1;
+        Some(Part {
+            text: self.text.get(start..mark.end)?,
+            hash: mark.hash,
+            compared: &mark.compared,
+        })
+    }
+
+    /// Gives the marks to the segment number `n` and to those around it.
+    #[cold]
+    #[inline(never)]
+    fn move_marks(&mut self, n: usize) -> Option<()> {
+        let is_slash = |b: &u8| *b == b'/';
+        let first = n.saturating_sub(self.marks.len() / 2);
+        // The slash before that one.
+        let (mut at, mut slash) = (self.first, self.marks[0].end);
+        #[cfg(test)]
+        let from = slash;
+        while at < first {
+            slash += 1 + self.text.get(slash + 1..)?.iter().position(is_slash)?;
+            at += 1;
+        }
+        while at > first {
+            slash = self.text[..slash].iter().rposition(is_slash)?;
+            at -= 1;
+        }
+        self.first = first;
+        self.marks[0].end = slash;
+        let mut start = slash + 1;
+        for mark in &mut self.marks[1..] {
+            // After the last segment there is no slash, so this is past the end.
+            let Some(rest) = self.text.get(start..) else {
+                break;
+            };
+            let end = start + rest.iter().position(is_slash).unwrap_or(rest.len());
+            *mark = Mark {
+                end,
+                hash: names::hash(self.text, start, end),
+                ..Mark::unset()
+            };
+            start = end + 1;
+        }
+        #[cfg(test)]
+        super::table::visits::moved(from.abs_diff(slash) + start - slash);
+        Some(())
     }
 }
 

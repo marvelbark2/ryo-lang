@@ -67,14 +67,21 @@ fn get<'r>(path: &'r str, query: Option<&'r str>) -> Target<'r> {
     }
 }
 
-/// What has to hold of a `Location`, whatever it was made from.
+/// What has to hold of a `Location`, whatever it was made from. Clients leave
+/// out tabs and the ends of lines, so what is safe is so without them.
 fn is_safe(location: &str) -> bool {
     let path = location.split('?').next().unwrap();
     path.starts_with('/')
         && !path.starts_with("//")
+        && !location.contains(|c: char| c.is_ascii_control())
         && !path.contains('\\')
         && !path.to_ascii_lowercase().contains("%5c")
         && !path.to_ascii_lowercase().contains("%2f")
+}
+
+fn has_dots(path: &str) -> bool {
+    let path = path.to_ascii_lowercase().replace("%2e", ".");
+    path.split('/').any(|s| s == "." || s == "..")
 }
 
 fn config() -> Config {
@@ -110,7 +117,15 @@ proptest! {
         if let Found::Redirect(location) = table.find(&get(&path, query.as_deref())) {
             prop_assert!(is_safe(&location), "{} leads to {}", path, location);
             let query = query.map(|q| format!("?{q}")).unwrap_or_default();
-            prop_assert_eq!(location + "/", path[..path.len() - 1].to_owned() + &query + "/");
+            let shorter = path[..path.len() - 1].to_owned();
+            prop_assert_eq!(&location, &(shorter.clone() + &query));
+            // Whoever goes there comes to a route, or to nothing if there are
+            // dots, but is not sent on.
+            match table.find(&get(&shorter, None)) {
+                Found::Route(..) => {}
+                Found::NotFound => prop_assert!(has_dots(&shorter), "{}", shorter),
+                other => prop_assert!(false, "{} leads to {:?}", location, other),
+            }
         }
     }
 
@@ -119,7 +134,7 @@ proptest! {
     fn any_text_has_an_answer(
         path in any::<String>(),
         host in any::<String>(),
-        odd in vec(select(vec!["/", "%", "%f", "%C3", "\r", "\0", "é", "\u{10ffff}", "?", "]", ":", "8"]), 0..12),
+        odd in vec(select(vec!["/", "/", "%", "%f", "%C3", "%u0041", "\r", "\r\n", "\t", "\0", "é", "\u{10ffff}", "?", "]", ":", "8"]), 0..12),
         upgrade in any::<bool>(),
     ) {
         let table = greedy();

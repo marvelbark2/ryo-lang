@@ -3,12 +3,16 @@
 //!
 //! One open table holds all of them, half empty at least, so a look costs one
 //! cache line as a rule, whatever the number of names. It is filled in the
-//! order of the nodes and the names, so equal plans make equal tables.
+//! order of the nodes and the names, so equal plans make equal tables. A text
+//! that is the name of several children is stored once, so its place stands for
+//! it.
 //!
 //! The hash has no secret. Only the program's names are stored, so no client
 //! can fill a chain; what a client can choose is to look at the longest one
 //! that the program made itself. A hash that is equal decides nothing: the
 //! texts are compared.
+
+use std::collections::BTreeMap;
 
 /// The parent under which hosts stand. No node has this number.
 pub(super) const HOSTS: u32 = u32::MAX;
@@ -32,7 +36,7 @@ struct Slot {
 pub(super) struct Names {
     /// A power of two of them.
     slots: Box<[Slot]>,
-    /// All names, one after the other.
+    /// All texts, one after the other, each of them once.
     text: Box<str>,
 }
 
@@ -57,19 +61,23 @@ impl Names {
         };
         let mut slots = vec![empty; (names.len() * 2).next_power_of_two().max(2)];
         let mut text = String::new();
+        let mut places = BTreeMap::new();
         for name in names {
             let mut at = first(name.parent, name.hash, slots.len());
             while slots[at].child != EMPTY {
                 at = (at + 1) % slots.len();
             }
+            let place = *places.entry(name.text).or_insert_with(|| {
+                text.push_str(name.text);
+                text.len() - name.text.len()
+            });
             slots[at] = Slot {
                 hash: name.hash,
                 parent: name.parent,
                 child: name.child,
-                at: text.len(),
+                at: place,
                 len: name.text.len(),
             };
-            text.push_str(name.text);
         }
         Names {
             slots: slots.into(),
@@ -77,9 +85,11 @@ impl Names {
         }
     }
 
-    /// The child of `parent` whose name has this hash and `is` it.
+    /// The child of `parent` whose name has this hash and `is` it. That is
+    /// asked of the place of a name, which is the same for equal ones and for no
+    /// others, and of its text.
     #[inline]
-    pub fn get(&self, parent: u32, hash: u64, is: impl Fn(&[u8]) -> bool) -> Option<u32> {
+    pub fn get(&self, parent: u32, hash: u64, is: impl Fn(usize, &[u8]) -> bool) -> Option<u32> {
         let mut at = first(parent, hash, self.slots.len());
         loop {
             let slot = &self.slots[at];
@@ -88,12 +98,31 @@ impl Names {
             }
             if slot.hash == hash
                 && slot.parent == parent
-                && is(&self.text.as_bytes()[slot.at..slot.at + slot.len])
+                && is(slot.at, &self.text.as_bytes()[slot.at..slot.at + slot.len])
             {
                 return Some(slot.child);
             }
             at = (at + 1) & (self.slots.len() - 1);
         }
+    }
+}
+
+#[cfg(test)]
+impl Names {
+    /// Each name's parent and child.
+    pub fn children(&self) -> impl Iterator<Item = (u32, u32)> {
+        let used = self.slots.iter().filter(|slot| slot.child != EMPTY);
+        used.map(|slot| (slot.parent, slot.child))
+    }
+
+    /// The most slots in a row that are used. The last is beside the first.
+    pub fn longest_run(&self) -> usize {
+        let twice = self.slots.iter().chain(&self.slots);
+        let runs = twice.scan(0, |run, slot| {
+            *run = if slot.child == EMPTY { 0 } else { *run + 1 };
+            Some(*run)
+        });
+        runs.max().unwrap_or(0)
     }
 }
 

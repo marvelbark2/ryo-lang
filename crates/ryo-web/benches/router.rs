@@ -35,7 +35,7 @@ const TEN: [(&str, Method, Verb, &str); 10] = [
     ("literal", Method::Get, Verb::Get, "/new"),
 ];
 
-/// 200 names of five to 21 letters.
+/// 200 names of six to 21 characters.
 fn resources() -> Vec<String> {
     let owners = [
         "customer",

@@ -7,7 +7,11 @@
 //! path.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
+use proptest::prelude::*;
+use proptest::sample::select;
+use proptest::test_runner::Config;
 use ryo_http::api::{
     ConnectionInfo, HeadParts, Headers, Method, RequestHead, Scheme, TrustedProxies,
     UpgradeProtocol, Version,
@@ -131,8 +135,11 @@ fn target<'r>(host: &'r str, request: &'r str) -> Target<'r> {
 
 /// An answer as text: `r3 0=new` is route 3, whose first input is `new`.
 fn answer(table: &Table, host: &str, request: &str) -> String {
-    let found = table.find(&target(host, request));
-    let (id, captures) = match &found {
+    text_of(&table.find(&target(host, request)))
+}
+
+fn text_of(found: &Found<'_, '_>) -> String {
+    let (id, captures) = match found {
         Found::Route(id, captures) => (format!("r{}", id.0), captures),
         Found::Socket(id, captures) => (format!("s{}", id.0), captures),
         Found::Redirect(location) => return format!("308 {location}"),
@@ -277,6 +284,35 @@ fn all_control_characters() {
             assert_eq!(is_refused, is_control, "{b}");
         }
     }
+}
+
+/// A path without a `%` is decoded only if it has a byte that could be
+/// refused. Which bytes those are is said in two places.
+#[test]
+fn a_character_without_an_escape() {
+    let table = table(&["get /{x}"]);
+    for b in 0..=0x7f_u8 {
+        let c = char::from(b);
+        let expected = match c {
+            // Two segments, one that is refused, and what is no escape.
+            '/' | '\\' => String::from("404"),
+            '%' => "400".into(),
+            '\t' | '\n' => format!("r0 0=a{c}b"),
+            _ if c.is_ascii_control() => "400".into(),
+            _ => format!("r0 0=a{c}b"),
+        };
+        let path = format!("/a{c}b");
+        let target = Target {
+            path: &path,
+            query: None,
+            ..target("", "GET /")
+        };
+        assert_eq!(text_of(&table.find(&target)), expected, "{path:?}");
+    }
+    check(
+        &table,
+        &[("GET /a\r\nb", "r0 0=a\r\nb"), ("GET /a\r", "400")],
+    );
 }
 
 #[test]
@@ -483,30 +519,36 @@ fn the_verb_goes_before_the_pattern_and_the_host() {
     }
 }
 
+/// Another text with the hash of `name` and its length, a multiple of eight.
+/// All of it is the same but for the last 16 bytes.
+fn with_the_hash_of(name: &str) -> String {
+    // Of those the last eight can make up for any difference in the first: what
+    // goes into the last step is the exclusive or of the two.
+    let (before, end) = name.split_at(name.len() - 16);
+    let number = |text: &str| u64::from_le_bytes(text.as_bytes().try_into().unwrap());
+    let blocks = before.as_bytes().chunks(8);
+    let before_end = blocks.fold(name.len() as u64, |hash, block| {
+        mix(hash, u64::from_le_bytes(block.try_into().unwrap()))
+    });
+    let step = |first: &str| mix(before_end, number(first));
+    let other = (0..).find_map(|n: u32| {
+        let first = format!("{n:08}");
+        let last = number(&end[8..]) ^ step(&end[..8]) ^ step(&first);
+        let last = String::from_utf8(last.to_le_bytes().into()).ok()?;
+        let is_plain = last.bytes().all(|b| b.is_ascii_alphanumeric());
+        is_plain.then(|| format!("{before}{first}{last}"))
+    });
+    let other = other.unwrap();
+    assert_ne!(other, name);
+    let whole = |text: &str| hash(text.as_bytes(), 0, text.len());
+    assert_eq!(whole(&other), whole(name));
+    other
+}
+
 /// A client that knows the hash can make a segment with the hash of a name.
 #[test]
 fn a_segment_with_the_hash_of_a_name() {
-    let name = "customer-invoice";
-    let whole = |text: &str| hash(text.as_bytes(), 0, text.len());
-    // Of 16 bytes the last eight can make up for any difference in the first:
-    // what goes into the last step is the exclusive or of the two.
-    let step = |text: &str| {
-        let first: [u8; 8] = text.as_bytes()[..8].try_into().unwrap();
-        mix(16, u64::from_le_bytes(first))
-    };
-    let last = u64::from_le_bytes(name.as_bytes()[8..].try_into().unwrap());
-    let other = (0..)
-        .find_map(|n: u32| {
-            let first = format!("{n:08}");
-            let last = last ^ step(name) ^ step(&first);
-            let last = String::from_utf8(last.to_le_bytes().into()).ok()?;
-            let is_plain = last.bytes().all(|b| b.is_ascii_alphanumeric());
-            is_plain.then(|| first + &last)
-        })
-        .unwrap();
-    assert_ne!(other, name);
-    assert_eq!(whole(&other), whole(name));
-
+    let other = with_the_hash_of("customer-invoice");
     let table = table(&["get /customer-invoice", "get /{x}"]);
     assert_eq!(answer(&table, "", "GET /customer-invoice"), "r0");
     assert_eq!(
@@ -515,10 +557,33 @@ fn a_segment_with_the_hash_of_a_name() {
     );
 }
 
+/// What a segment is compared with at one node says nothing about the name at
+/// another one.
+#[test]
+fn two_names_with_one_hash() {
+    let name = "customer-invoice";
+    let other = with_the_hash_of(name);
+    // Also where the marks have moved.
+    for before in ["", &"/p".repeat(1_100)] {
+        let first = format!("get {before}/a/{name}/1");
+        let second = format!("get {before}/{{x}}/{other}/2");
+        let table = table(&[&first, &second]);
+        for (path, expected) in [
+            (format!("/a/{name}/1"), "r0"),
+            (format!("/a/{other}/2"), "r1 0=a"),
+            // The search comes to both names, and only one of them is right.
+            (format!("/a/{name}/2"), "404"),
+            (format!("/a/{other}/1"), "404"),
+        ] {
+            assert_eq!(answer(&table, "", &format!("GET {before}{path}")), expected);
+        }
+    }
+}
+
 #[test]
 fn a_hash_depends_on_the_segment_alone() {
     let text = "/0123456789abcdefghijklmnopqrstuvwxyz-0123456789/";
-    let mut hashes = std::collections::BTreeSet::new();
+    let mut hashes = BTreeSet::new();
     let mut count = 0;
     for start in 0..text.len() {
         for end in start..=text.len() {
@@ -697,6 +762,14 @@ fn no_redirect_to_another_host() {
             ("GET /%2Fevil.test/", "404"),
             ("GET /%2F/", "404"),
             ("GET /evil.test/", "308 /evil.test"),
+            // Browsers leave out a tab and the end of a line, so without the
+            // escapes these would be `//evil.test`.
+            ("GET /\t/evil.test/", "308 /%09/evil.test"),
+            ("GET /\n/evil.test/", "308 /%0A/evil.test"),
+            ("GET /\r\n/evil.test/", "308 /%0D%0A/evil.test"),
+            ("GET /%09/evil.test/", "308 /%09/evil.test"),
+            ("GET /a/?\r\nb: \0\x7f/é", "308 /a?%0D%0Ab: %00%7F/é"),
+            ("GET /é b/", "308 /é b"),
         ],
     );
 }
@@ -1041,6 +1114,7 @@ fn the_error_page_of_a_group() {
         ("/office/..", Some(1)),
         ("/officer", None),
         ("/office%2Fbeds", None),
+        ("/%zz/office", None),
         ("/office%00/x", None),
         ("/OFFICE", None),
         ("//office", None),
@@ -1134,29 +1208,148 @@ fn a_search_comes_to_each_node_once() {
     let long = format!("/{}", "a/".repeat(8_000) + "a");
     let twelve = "/a".repeat(12);
     visits::take();
-    for (request, kinds, expected) in [
+    // The few that lead to the `ws` and the `post`, and those beside them.
+    let others = 20;
+    for (request, most, expected) in [
         // One way down, although there are 4,096.
-        (format!("GET {twelve}"), 0, "r0"),
+        (format!("GET {twelve}"), 13, "r0"),
         // Nothing has this length, so all nodes of the kind are looked at, and
-        // then those of all kinds.
-        (format!("GET {twelve}/a"), 2, "404"),
-        (format!("GET {long}"), 2, "404"),
-        (format!("UPGRADE GET {long}"), 3, "404"),
-        (format!("GET {long}/"), 1, "404"),
-        ("GET /b/b/b/b/b/b/b/b/b/b/b/b/b".into(), 2, "404"),
+        // then those of the other kinds, but not of this one again.
+        (format!("GET {twelve}/a"), nodes + others, "404"),
+        (format!("GET {long}"), nodes + others, "404"),
+        (format!("UPGRADE GET {long}"), nodes + others, "404"),
+        (format!("GET {long}/"), nodes, "404"),
+        (
+            "GET /b/b/b/b/b/b/b/b/b/b/b/b/b".into(),
+            nodes + others,
+            "404",
+        ),
     ] {
         assert_eq!(answer(&table, "y.test", &request), expected);
         let visits = visits::take();
-        assert!(
-            visits <= (kinds * nodes).max(13),
-            "{visits} of {nodes}: {request}"
-        );
+        assert!(visits <= most, "{visits} of {nodes}: {request}");
     }
     // A tree without a route of the kind is passed over: there are five nodes
     // on the way to the `post`, and those beside them.
     assert_eq!(answer(&table, "y.test", "POST /a/a/a/a/a/"), "404");
     let visits = visits::take();
     assert!(visits <= 15, "{visits}");
+}
+
+fn config() -> Config {
+    Config {
+        failure_persistence: None,
+        ..Config::default()
+    }
+}
+
+/// Routes with different patterns in any order, all of whose parameters have
+/// the same name.
+fn any_routes() -> impl Strategy<Value = Vec<String>> {
+    let segment = select(vec!["/a", "/a", "/b", "/c", "/{x}", "/{x}", "/{x}"]);
+    let segments = proptest::collection::vec(segment, 0..6);
+    let start = select(vec!["get ", "get ", "post ", "ws ", "get x.test ", "page "]);
+    let rest = select(vec!["", "", "/{p...}"]);
+    let route = (start, segments, rest).prop_map(|(start, segments, rest)| {
+        let path = segments.concat() + rest;
+        let path = match start {
+            "page " => path.replace(['{', '}', '.'], ""),
+            _ => path,
+        };
+        start.to_owned() + if path.is_empty() { "/" } else { &path }
+    });
+    let routes = proptest::collection::btree_set(route, 0..40);
+    routes.prop_map(Vec::from_iter).prop_shuffle()
+}
+
+proptest! {
+    #![proptest_config(config())]
+
+    /// If there is an order of the nodes in which each step leads forward, no
+    /// search comes to one a second time, whatever it is that it looks for.
+    #[test]
+    fn no_way_through_a_table_comes_back(routes in any_routes()) {
+        let table = table(&routes.iter().map(String::as_str).collect::<Vec<_>>());
+        let steps = table.steps();
+        let mut ways_to = vec![0; table.node_count()];
+        let mut from = vec![Vec::new(); table.node_count()];
+        for (a, b) in steps {
+            ways_to[b as usize] += 1;
+            from[a as usize].push(b as usize);
+        }
+        // Takes away what no step leads to, until nothing is left.
+        let mut first: Vec<usize> = (0..ways_to.len()).filter(|n| ways_to[*n] == 0).collect();
+        let mut taken = 0;
+        while let Some(node) = first.pop() {
+            taken += 1;
+            for next in &from[node] {
+                ways_to[*next] -= 1;
+                if ways_to[*next] == 0 {
+                    first.push(*next);
+                }
+            }
+        }
+        prop_assert_eq!(taken, table.node_count());
+    }
+}
+
+/// Many nodes with a child under one name, which the segment is or is not: it
+/// is compared with the name once, and not at each of them.
+#[test]
+fn a_long_name_is_compared_once() {
+    let name = "customer-invoice".repeat(100);
+    let mut routes = twelve_levels("get");
+    for route in &mut routes {
+        *route = format!("{route}/{name}/end");
+    }
+    let table = table(&routes.iter().map(String::as_str).collect::<Vec<_>>());
+    let twelve = "/a".repeat(12);
+    // Of the segments on the way there are a few bytes more.
+    visits::take_bytes();
+    let request = format!("GET {twelve}/{name}/no");
+    assert_eq!(answer(&table, "", &request), "404");
+    assert!(visits::take() > 2 * 4_096);
+    let bytes = visits::take_bytes();
+    assert!(bytes <= name.len() + 100, "{bytes}");
+    // One with the hash of the name, and equal to it up to the last block.
+    let other = with_the_hash_of(&name);
+    let request = format!("GET {twelve}/{other}/no");
+    assert_eq!(answer(&table, "", &request), "404");
+    let bytes = visits::take_bytes();
+    assert!(bytes >= name.len(), "{bytes}");
+    assert!(bytes <= name.len() + 100, "{bytes}");
+}
+
+/// Names as programs have them, and some that would be bad for a hash that
+/// leaves something out.
+#[test]
+fn a_name_is_found_at_once() {
+    // Twice as many just fit into 16,384 slots.
+    const COUNT: usize = 8_000;
+    let under_one = |n| format!("get /item-{n}");
+    let under_many = |n| format!("get /{n}/new");
+    let on_a_way = |n: usize| format!("get {}", "/a".repeat(n));
+    let hosts = |n| format!("get host-{n}.test /");
+    let long = |n| format!("get /{}{n:05}{0}", "x".repeat(40));
+    let numbers = |n: usize| {
+        let bytes = [n >> 12, n >> 6, n].map(|n| char::from(b'0' + (n & 63) as u8));
+        format!("get /{}", String::from_iter(bytes).replace('/', "~"))
+    };
+    let tables: [(&str, Vec<String>); 6] = [
+        ("under one node", (0..COUNT).map(under_one).collect()),
+        ("under many", (0..COUNT).map(under_many).collect()),
+        ("one way", vec![on_a_way(COUNT)]),
+        ("hosts", (0..COUNT).map(hosts).collect()),
+        ("long", (0..COUNT).map(long).collect()),
+        ("short", (0..COUNT).map(numbers).collect()),
+    ];
+    for (what, routes) in tables {
+        let table = table(&routes.iter().map(String::as_str).collect::<Vec<_>>());
+        // In a table that is nearly half full, chance alone makes chains of
+        // about 30.
+        let look = table.longest_look();
+        assert!(look <= 100, "{what}: {look}");
+    }
 }
 
 #[test]
@@ -1176,6 +1369,152 @@ fn a_pattern_of_a_thousand_segments() {
     assert!(answer(&table, "", &request).starts_with("r2 0=a/a/a"));
     let request = format!("HEAD {literals}/?q");
     assert_eq!(answer(&table, "", &request), format!("308 {literals}?q"));
+}
+
+/// The same routes and the same requests, once as they are, and then all
+/// of them under so many segments that some have no mark, or none has.
+#[test]
+fn a_search_goes_back_beyond_the_marks() {
+    let routes = [
+        ("get", "/a/{x}/a/bb"),
+        ("get", "/{x}/bb/a"),
+        ("get", "/a/bb/{x}/{y}"),
+        ("get", "/a/a/a/a"),
+        ("get", "/{x}/{y}/{z}/bb"),
+        ("get", "/{x}/{y}/bb/{z}"),
+        ("get", "/a/a/{p...}"),
+        ("get", "/bb/{p...}"),
+        ("get", "/a"),
+        ("post", "/a/bb/a"),
+        ("ws", "/{x}/a/{y}"),
+    ];
+    let under = |prefix: &str| {
+        let routes = routes.map(|(verb, path)| format!("{verb} {prefix}{path}"));
+        table(&routes.each_ref().map(String::as_str))
+    };
+    // All paths of one to four segments, with a slash at the end and without.
+    let mut paths = vec![String::new()];
+    let mut from = 0;
+    for _ in 0..4 {
+        let to = paths.len();
+        for n in from..to {
+            for segment in ["/a", "/bb", "/ccc"] {
+                paths.push(format!("{}{segment}", paths[n]));
+            }
+        }
+        from = to;
+    }
+    paths.extend(paths.clone().iter().skip(1).map(|path| format!("{path}/")));
+    let plain = under("");
+    for depth in [
+        28, 29, 30, 31, 32, 33, 1_021, 1_022, 1_023, 1_024, 1_025, 1_100, 1_534, 1_536,
+    ] {
+        let prefix = "/p".repeat(depth);
+        let deep = under(&prefix);
+        for path in paths.iter().skip(1) {
+            for method in ["GET", "POST", "UPGRADE GET", "OPTIONS"] {
+                let expected = answer(&plain, "", &format!("{method} {path}"));
+                let found = answer(&deep, "", &format!("{method} {prefix}{path}"));
+                assert_eq!(
+                    found.replace(&prefix, ""),
+                    expected,
+                    "{depth} {method} {path}"
+                );
+            }
+        }
+    }
+}
+
+/// Where the marks belong to a part of the path only, they move with a search,
+/// and not for each node that it comes to: a long segment is not read at each.
+#[test]
+fn marks_do_not_move_for_each_node() {
+    // The ways part where the marks have moved, or right where they have to.
+    for depth in [1_100, 1_018] {
+        let prefix = "/p".repeat(depth);
+        // 256 of the ways: what is after the eighth level is the same in all.
+        let ways = twelve_levels("get").into_iter().take(256);
+        let below = |route: String| route.replacen("get ", &format!("get {prefix}"), 1);
+        let routes: Vec<String> = ways.map(|route| below(route) + "/short").collect();
+        let table = table(&routes.iter().map(String::as_str).collect::<Vec<_>>());
+        let path = format!("{prefix}{}/{}", "/a".repeat(12), "x".repeat(14_000));
+        visits::take();
+        visits::take_bytes();
+        assert_eq!(answer(&table, "", &format!("GET {path}")), "404");
+        let (visits, bytes) = (visits::take(), visits::take_bytes());
+        assert!(visits > depth + 512, "{visits}");
+        assert!(bytes > 14_000, "{bytes}");
+        assert!(bytes <= 2 * path.len(), "{bytes} bytes for {visits} nodes");
+    }
+}
+
+/// What a mark knows of one segment says nothing about the next one that it is
+/// for: here the same mark is for two that are 512 segments apart.
+#[test]
+fn a_mark_that_moved_knows_nothing() {
+    let name = "customer-invoice";
+    let other = with_the_hash_of(name);
+    let path = |far: &str| {
+        let (before, between) = ("/p".repeat(520), "/p".repeat(511));
+        format!("{before}/{name}{between}/{far}/end")
+    };
+    let table = table(&[&format!("get {}", path(name))]);
+    assert_eq!(answer(&table, "", &format!("GET {}", path(name))), "r0");
+    assert_eq!(answer(&table, "", &format!("GET {}", path(&other))), "404");
+}
+
+/// If a search goes far up and down again and again, the marks have to go with
+/// it. It comes to at least 256 nodes for each time.
+#[test]
+fn how_often_the_marks_move() {
+    let prefix = "/p".repeat(600);
+    let ways = twelve_levels("get").into_iter().take(32);
+    let end = "/a".repeat(1_200);
+    let below = |route: String| route.replacen("get ", &format!("get {prefix}"), 1);
+    let routes: Vec<String> = ways.map(|route| below(route) + &end).collect();
+    let table = table(&routes.iter().map(String::as_str).collect::<Vec<_>>());
+    let path = format!("{prefix}{}{}/x", "/a".repeat(12), "/a".repeat(1_199));
+    visits::take();
+    visits::take_bytes();
+    visits::take_moves();
+    assert_eq!(answer(&table, "", &format!("GET {path}")), "404");
+    let (visits, bytes) = (visits::take(), visits::take_bytes());
+    assert!(visits > 32 * 1_200, "{visits}");
+    // They did move for each of the ways, and each time a part was read twice
+    // at most.
+    assert!(bytes > 32 * 1_024, "{bytes}");
+    let (times, moves) = (1 + visits / 256, visits::take_moves());
+    assert!(moves <= times, "{moves} times for {visits} nodes");
+    assert!(
+        bytes <= times * 2 * path.len(),
+        "{bytes} for {visits} nodes"
+    );
+}
+
+/// A search that goes back in small steps, over more segments than there are
+/// marks: they have to reach as far to the left as they do to the right.
+#[test]
+fn marks_for_a_long_way_back() {
+    let depth = 2_400;
+    let turns = (0..depth).step_by(16).map(|at| "/a".repeat(at) + "/{x}/b");
+    let routes: Vec<String> = turns
+        .chain([format!("{}/b", "/a".repeat(depth))])
+        .map(|path| format!("get {path}"))
+        .collect();
+    let table = table(&routes.iter().map(String::as_str).collect::<Vec<_>>());
+    let path = "/a".repeat(depth + 1);
+    visits::take();
+    visits::take_bytes();
+    visits::take_moves();
+    assert_eq!(answer(&table, "", &format!("GET {path}")), "404");
+    let (visits, bytes) = (visits::take(), visits::take_bytes());
+    assert!(visits > depth + depth / 16, "{visits}");
+    let (times, moves) = (1 + visits / 256, visits::take_moves());
+    assert!(moves <= times, "{moves} times for {visits} nodes");
+    assert!(
+        bytes <= times * 2 * path.len(),
+        "{bytes} for {visits} nodes"
+    );
 }
 
 #[test]

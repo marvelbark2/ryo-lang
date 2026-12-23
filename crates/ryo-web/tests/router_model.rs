@@ -327,7 +327,9 @@ fn model_find(rows: &[(u32, &Row)], ask: &Target<'_>) -> Answer {
         });
         if is_there {
             let query = ask.query.map(|q| format!("?{q}")).unwrap_or_default();
-            return Answer::Redirect(format!("{shorter}{query}"));
+            // Such a character is only in a path that no server passes on.
+            let location = format!("{shorter}{query}").replace('\t', "%09");
+            return Answer::Redirect(location);
         }
     }
     if path.iter().any(|s| s.is_empty() || s == "." || s == "..") {

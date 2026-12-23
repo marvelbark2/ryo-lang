@@ -37,6 +37,9 @@
 //! - A rest parameter takes one segment at least, and none that is empty. So
 //!   `/{path...}` does not match `/`, and a redirect never leads to a
 //!   location that begins with two slashes, which would be another host.
+//! - A redirect gives the path and the query back as they came, but for a
+//!   control character without an escape: it gets one, since clients leave a tab
+//!   and the end of a line out of an address. `ryo-http` lets none through.
 //! - A request that offers an upgrade is one for the socket routes first, and
 //!   for those of its method if none of them matches.
 //! - A path with nothing but a socket route gives 426 for every method but
@@ -52,14 +55,18 @@
 //! which a name is found by its hash, so with most programs its time depends
 //! on the length of the path alone, and not on the number of routes. Patterns
 //! that overlap can make it go back. It then follows links that were made with
-//! the trie: it does not recurse and keeps no list. Whatever is asked, for one
-//! kind of route it comes to each node at most once, looks at no long segment
-//! again, and passes by what has no route of that kind.
+//! the trie: it does not recurse and keeps no list. There is a search for each
+//! kind of route that a request asks for, and if none matches, one for all other
+//! kinds. None of them comes to a node twice, and each passes by a tree that has
+//! no such route. However many nodes have a child with one name, a segment is
+//! compared with that name once for each time that it is read.
 //!
-//! [`Table::find`] allocates for a path that has an escape and for a redirect.
-//! It does so in one other case: if a pattern has a literal after its first
-//! 1,024 segments, a path of more than 2 KiB needs a list of where the segments
-//! end that is too long for the stack.
+//! [`Table::find`] allocates for a path that has an escape and for a redirect,
+//! and for nothing else. What it knows of the segments is on the stack, for
+//! 1,024 of them at most. If a pattern has a literal after that many segments,
+//! and a path is as long, a part of the path is read again when a search leaves
+//! those 1,024: no more often than once for each search, and once for each 256
+//! nodes that it comes to.
 //!
 //! # Alternatives rejected
 //!
@@ -143,7 +150,8 @@ pub enum Found<'t, 'r> {
     /// 308: the request is for a route, but for the slash at its end. The text
     /// is that of the header `Location`, a path and maybe a query, both with
     /// their escapes as they were received. It begins with exactly one slash,
-    /// so it never leads to another host.
+    /// so it never leads to another host. *Interim:* a control character that
+    /// came without an escape, which `ryo-http` does not let through, has one.
     Redirect(String),
     /// 204: what the path accepts, for an `OPTIONS`.
     Options(Allow),
