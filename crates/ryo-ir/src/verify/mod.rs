@@ -46,7 +46,8 @@
 //!    6. each block that it goes to: [`Reason::EdgesDisagree`];
 //! 7. the maps of the sites, in the order of the sites, and of each one
 //!    [`Reason::EmptyInHandler`], [`Reason::OwnedMap`] and
-//!    [`Reason::LiveMap`].
+//!    [`Reason::LiveMap`]. Of several registers for which a map is wrong it
+//!    is the one with the lowest number.
 //!
 //! So a map is only spoken of in a function whose code is right: a mistake
 //! in the code nearly always makes a map wrong too, and the code is where
@@ -67,8 +68,9 @@
 //!   the others. At a handler it is what the handler keeps, and the failure.
 //! - *Which other registers may be empty*, and *of which that borrow the
 //!   content may be gone*: the least sets that hold on every edge, found in
-//!   sweeps over the blocks (`graph.rs`). They grow, so union is all that is
-//!   needed; "written on every way" would need intersection.
+//!   sweeps over the blocks (`graph.rs`), and for what these leave by taking
+//!   blocks out of the graph (`shrink.rs`). They grow, so union is all that
+//!   the sweeps need; "written on every way" would need intersection.
 //! - *Which registers are read later*, for a function with sites that wait:
 //!   the same against the edges.
 //!
@@ -84,20 +86,40 @@
 //! have in common; sites next to each other are never compared as a whole:
 //! what was known at the last one is passed over. So long code with
 //! many registers full, many edges into one block, handlers inside each
-//! other, many registers that borrow from one owner that is changed often
-//! (its borrowers are one range), and loops inside each other (a fact goes
-//! out of all of them in one sweep and into all of them in the next) stay in
-//! that bound; the tests double each of them and count.
+//! other, and many registers that borrow from one owner that is changed often
+//! (its borrowers are one range) stay in that bound.
 //!
-//! The bound is lost where sets meet that share nothing: many edges between
-//! blocks, each with other registers written on the way to it, and these
-//! scattered over the numbers. Then an edge costs one step for each 64
-//! registers, and all of them, at worst, *edges × registers / 64* for a
-//! sweep. The sweeps are few; only for cycles that can be entered in several
-//! places, which no front end makes, do they grow in number, at worst with
-//! the loops. In memory it is the same product at worst, and in proportion to
-//! the code otherwise. Nothing is recursive but the walk through a set, which
-//! is six levels deep at most.
+//! So do loops, inside each other or not, whatever leaves them and where, and
+//! most cycles that can be entered in several places. A function without
+//! loops is settled by one sweep over its blocks and an ordinary one by few.
+//! For one that is not after three times its blocks and edges, the blocks are
+//! taken out of the graph one by one (`shrink.rs`), at a bounded number of
+//! set operations for each. The tests double each of these shapes and count.
+//!
+//! There are two ways out of that bound:
+//!
+//! - *Sets that share nothing*: many edges between blocks, each with other
+//!   registers written on the way to it, and these scattered over the
+//!   numbers. Then a set operation costs one step for each 64 registers, and
+//!   there are some of them for each edge. A set of its own for an edge costs
+//!   as much memory; without this it is in proportion to the code.
+//! - *Blocks that cannot be taken out at that price*: cycles that go through
+//!   each other so that every block has many ways in and many out, more than
+//!   any front end makes of a program. By turns they are visited, and taken
+//!   out at a higher price, so that a function takes little longer than the
+//!   shorter of the two would: the set operations are for each pair of a way
+//!   in and a way out, and no longer for each edge. Only when sixteen times
+//!   as many ways have been made as there were blocks and edges is what is
+//!   left visited to the end, each block again for what is new to it: at
+//!   worst twice for every register. No function is known that comes to this:
+//!   long rows, grids, layers that go back and forth, graphs made at random
+//!   and these together took at most some twenty visits for each block, and
+//!   about a quarter of the ways that there may be.
+//!
+//! Where one function does both, they multiply.
+//!
+//! Nothing is recursive but the walk through a set, which is six levels deep
+//! at most.
 //!
 //! It allocates: a few lists for each function, and nodes of sets for one
 //! with more than 256 registers.
@@ -127,6 +149,7 @@ mod graph;
 mod growth;
 mod maps;
 mod set;
+mod shrink;
 
 use core::fmt;
 
@@ -359,7 +382,7 @@ fn checked(env: &(impl Env + ?Sized), f: &Function) -> Result<Work, (At, Reason)
         return Err((None, Reason::NoCheck(BlockId(b))));
     }
     let owned = flow::check(&code, &graph, f.signature().params.len())?;
-    let later = maps::Later::of(&code, &graph, f);
+    let later = maps::Later::of(&code, &graph, f, graph.enough(&code));
     maps::check(&code, f, &owned, &later)?;
     Ok(Work {
         along: owned.visits,

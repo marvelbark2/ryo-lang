@@ -6,7 +6,7 @@ use crate::image::ImageErrorKind;
 use crate::lir::builder::BuildError;
 use crate::lir::id::{BlockId, FuncId, Reg};
 
-/// Why [`parse`](super::parse) or [`assemble`](super::assemble) refuses a
+/// Why [`parse`](super::parse()) or [`assemble`](super::assemble) refuses a
 /// text: the first thing that is wrong with it. A block or the owner of a
 /// register can be named before it stands in the text; that there is none is
 /// found when the last could have stood, and the place is where it was named.

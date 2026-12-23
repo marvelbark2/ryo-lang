@@ -1,6 +1,6 @@
 //! LIR as text: a printer, and a parser that takes what it prints.
 //!
-//! [`print()`] writes the functions of an image, [`parse`] reads them back.
+//! [`print()`] writes the functions of an image, [`parse()`] reads them back.
 //! Golden files compare the text, tests of the verifier, the interpreter and
 //! the compilers write their functions in it. [`assemble`] reads code that is
 //! written by hand, without the maps, which it computes.
@@ -12,12 +12,15 @@
 //! # The grammar
 //!
 //! A line is one function's first line, a declaration, a block or an
-//! instruction. Blanks between two things mean nothing, and neither does the
-//! indentation; an index, a position and a part of a text with its places are
-//! one thing each, with no blank in them. Lines without anything are skipped.
-//! A comment goes from `;` to the end of its line. In what follows, `[ … ]`
-//! may be left out, `{ … }` stands any number of times, `|` separates
-//! alternatives, and what is in quotes stands as it is.
+//! instruction. Blanks (spaces, tabs and carriage returns) between two things
+//! mean nothing, and neither does the indentation. A word goes on as long as
+//! small letters, digits and `_` follow, so there has to be a blank between
+//! it and a word or an index behind it. An index, a type with its `?`, a
+//! position and a part of a text with its places are one thing each, with no
+//! blank in them. Lines without anything are skipped. A comment goes from `;`
+//! to the end of its line. In what follows, `[ … ]` may be left out, `{ … }`
+//! stands any number of times, `|` separates alternatives, and what is in
+//! quotes stands as it is.
 //!
 //! ```text
 //! text      = { function }
@@ -71,9 +74,13 @@
 //! - *A set* has its registers in ascending order. It is written whole, or
 //!   left out if it is empty.
 //! - *A name* is in double quotes. In it, `\"`, `\\`, `\n`, `\r`, `\t` and
-//!   `\u{…}`, with up to six hexadecimal digits, stand for one character. The
-//!   control characters, those that turn the direction of a text or end a
-//!   line, and the byte order mark have to be escaped.
+//!   `\u{…}`, with one to six hexadecimal digits, stand for one character.
+//!   What a reader would not see has to be escaped: control characters, those
+//!   that turn the direction of a text or end a line, and those that are not
+//!   shown: U+00AD, U+034F, U+061C, U+115F, U+1160, U+17B4, U+17B5, U+180B to
+//!   U+180F, U+200B to U+200F, U+2028 to U+202E, U+2060 to U+206F, U+3164,
+//!   U+FE00 to U+FE0F, U+FEFF, U+FFA0, U+FFF0 to U+FFFB, U+1BCA0 to U+1BCA3,
+//!   U+1D173 to U+1D17A and U+E0000 to U+E0FFF.
 //!
 //! ## Operands
 //!
@@ -153,7 +160,7 @@
 //!
 //! # What the parser refuses
 //!
-//! [`parse`] refuses what is not this grammar, what
+//! [`parse()`] refuses what is not this grammar, what
 //! [`Image::read`](crate::image::Image::read) would refuse, and a signature
 //! that is not the declared one: the kinds of [`ParseErrorKind`]. It takes
 //! what only [`crate::verify`] refuses, so that a malformed function can be
@@ -185,7 +192,9 @@
 //! image has *n*. The parser makes each set from the one before, so what it
 //! keeps in memory is in proportion to the code again. A block that is named
 //! before it stands in the text is looked at when the function ends; only
-//! the largest so far is kept for that. Nothing here recurses.
+//! the largest so far is kept for that. Of what a comment names only as much
+//! is looked at as is written, so a long text costs its length once and not on
+//! each line that names it. Nothing here recurses.
 //!
 //! The printer allocates room for the longest set and the longest comment,
 //! the parser what the function needs and a few lists for each instruction.

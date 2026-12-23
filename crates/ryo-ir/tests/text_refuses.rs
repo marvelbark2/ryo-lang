@@ -9,7 +9,7 @@ mod world;
 
 use ryo_ir::image::{Image, ImageBuilder, ImageErrorKind};
 use ryo_ir::lir::builder::BuildErrorKind;
-use ryo_ir::lir::func::{Param, Signature};
+use ryo_ir::lir::func::{Function, Param, Signature};
 use ryo_ir::lir::id::{BlockId, FuncId, Reg, TypeId};
 use ryo_ir::lir::ty::TyRef;
 use ryo_ir::text::{ParseError, ParseErrorKind as K, assemble, parse};
@@ -79,7 +79,7 @@ fn marked(text: &str) -> (String, u32, u32) {
     (out, line, column)
 }
 
-type Parsed = Result<Vec<(FuncId, ryo_ir::lir::func::Function)>, ParseError>;
+type Parsed = Result<Vec<(FuncId, Function)>, ParseError>;
 
 #[track_caller]
 fn refused(by: impl Fn(&str, &ImageBuilder) -> Parsed, env: &ImageBuilder, text: &str, kind: K) {
@@ -495,6 +495,82 @@ fn a_file_is_looked_for_in_the_image() {
     };
 }
 
+/// A character that is part of nothing, in the place of each one of the text
+/// by turns, and in front of it: the error stands at it or at the beginning
+/// of the thing that it is in, counted in characters.
+#[test]
+fn a_wrong_character_is_refused_where_it_stands() {
+    let env = world();
+    let name = "\"é→ 😀 \\u{1f600}\"";
+    let text = RIGHT.replace("\"it\"", name);
+    let text = text.replacen("r2 = copy r1", "r2 = copy r1 ; é→ 😀", 1);
+    parse(&text, &env).unwrap_or_else(|e| panic!("{e}"));
+    let chars: Vec<char> = text.chars().collect();
+    let (mut line, mut column) = (1, 1);
+    let mut seen = 0;
+    for (i, &c) in chars.iter().enumerate() {
+        for in_place in [true, false] {
+            let after = &chars[i + usize::from(in_place)..];
+            let wrong = chars[..i].iter().chain(['é'].iter()).chain(after);
+            let wrong: String = wrong.collect();
+            let before = text.lines().nth(line - 1).unwrap_or_default();
+            let before: Vec<char> = before.chars().take(column - 1).collect();
+            if before.contains(&';') {
+                // A comment; without the end of its line it has the next too.
+                let is_read = parse(&wrong, &env).is_ok();
+                assert_eq!(is_read, !(in_place && c == '\n'), "{wrong}");
+                continue;
+            }
+            let quotes = before.iter().filter(|c| **c == '"').count();
+            let e = match parse(&wrong, &env) {
+                Err(e) => e,
+                // In a comment, and in a name but for what is escaped there.
+                Ok(_) => {
+                    assert!(
+                        before.contains(&';') || quotes == 1,
+                        "{line}:{column}\n{wrong}"
+                    );
+                    continue;
+                }
+            };
+            seen += 1;
+            let found = e.column as usize;
+            assert_eq!(e.line as usize, line, "column {column}: {e}\n{wrong}");
+            assert!(found <= column, "{line}:{column}: {e}\n{wrong}");
+            // From there to the character it is one thing. Only a name has
+            // blanks in it.
+            let between = &before[found - 1..];
+            let is_one = !between.iter().any(|c| " ,()[]{}<>=".contains(*c));
+            assert!(is_one || quotes == 1, "{line}:{column}: {e}\n{wrong}");
+        }
+        (line, column) = if c == '\n' {
+            (line + 1, 1)
+        } else {
+            (line, column + 1)
+        };
+    }
+    assert!(seen > 1_500, "{seen}");
+}
+
+/// What `parse` takes has the form that an image asks for: only the number of
+/// a file can be wrong. And its text is read as the same function.
+fn becomes_an_image(mut functions: Vec<(FuncId, Function)>) {
+    let mut b = world();
+    functions.extend(parse(world::HELPERS, &b).unwrap());
+    for (id, f) in functions {
+        b.define(id, f);
+    }
+    match b.finish() {
+        Ok(image) => {
+            world::there_and_back(&image);
+        }
+        Err(e) => {
+            let is_file = matches!(e.kind, ImageErrorKind::Index { what: "file", .. });
+            assert!(is_file, "{e}");
+        }
+    }
+}
+
 /// Nothing panics, whatever the text is: the right one with something cut
 /// out of it, put twice, or put elsewhere, in all places.
 #[test]
@@ -509,8 +585,14 @@ fn a_damaged_text_is_refused_or_read() {
             let end = (at + len).min(RIGHT.len());
             for piece in pieces {
                 let text = format!("{}{piece}{}", &RIGHT[..at], &RIGHT[end..]);
-                let read_by = [parse(&text, &env).is_ok(), assemble(&text, &env).is_ok()];
-                read += read_by.iter().filter(|r| **r).count();
+                read += usize::from(assemble(&text, &env).is_ok());
+                if let Ok(functions) = parse(&text, &env) {
+                    read += 1;
+                    // One without its function has nothing to be put in.
+                    if !functions.is_empty() {
+                        becomes_an_image(functions);
+                    }
+                }
             }
         }
     }

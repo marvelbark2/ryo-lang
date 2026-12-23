@@ -1005,6 +1005,444 @@ fn each_way_to_break_a_rule_is_shown() {
     assert_eq!(broken.len(), 8);
 }
 
+/// A site that writes a register which was full, with a handler for its
+/// errors inside one for all that fails.
+const INSIDE: &str = r#"
+fn f5 "it" function src0:9:0 direct (t4 borrow, t1 borrow) -> (t1)
+  r0: ref t4
+  r1: t1
+  r2: t1
+  r3: t1
+  r4: own t4
+  r5: own failure
+  r6: own failure
+  h0: cleanup b2 r5 keeps (r4)
+  h1: catch b1 r6 outer h0
+b0:
+  r2 = const k1
+  r3 = const k1
+  r4 = retain r0
+  r3 = call f0, (r4) @ src0:9:1 h1 owned (r4)
+  release r4
+  return (r3)
+b1:
+  release r6
+  return (r2)
+b2:
+  release r4
+  r1 = copy r2
+  rethrow r5 @ src0:9:2
+"#;
+
+/// It goes round through the cleanup of its own check.
+const ROUND: &str = r#"
+fn f5 "it" function src0:9:0 direct (t4 borrow) -> (t1)
+  r0: ref t4
+  r1: t1
+  r2: own failure
+  h0: cleanup b2 r2
+b0:
+  jump b1
+b1:
+  signal_check hold @ src0:9:1 h0
+  r1 = call f0, (r0) @ src0:9:2
+  return (r1)
+b2:
+  release r2
+  jump b1
+"#;
+
+/// Both ways of a list's end go to one block.
+const EITHER: &str = r#"
+fn f5 "it" function src0:9:0 direct (t13 borrow) -> (t1)
+  r0: ref t13
+  r1: t1
+  r2: t1
+  r3: ref t4
+b0:
+  r2 = const k1
+  r1 = const k1
+  r3 = list_next r0, r1, b1, b2
+b1:
+  r2 = len r3
+  jump b2
+b2:
+  return (r2)
+"#;
+
+/// What it borrows is lost on one of two ways and borrowed again behind them.
+const LOST: &str = r#"
+fn f5 "it" function src0:9:0 direct (t13 move, t1 borrow, t4 borrow) -> (t1)
+  r0: own t13
+  r1: t1
+  r2: ref t4
+  r3: ref(r0) t4
+  r4: own t4
+  r5: t0
+b0:
+  r3 = list_get r0, r1, proved=false @ src0:9:1 owned (r0)
+  r5 = le r1, r1
+  branch r5, b1, b2
+b1:
+  r4 = retain r2
+  list_append r0, r4 @ src0:9:2 owned (r0)
+  jump b2
+b2:
+  r3 = list_get r0, r1, proved=false @ src0:9:3 owned (r0)
+  r1 = len r3
+  release r0
+  return (r1)
+"#;
+
+/// Two calls fail into one handler, which reads what is borrowed anew
+/// between them.
+const TWICE: &str = r#"
+fn f5 "it" function src0:9:0 direct (t13 move, t1 borrow, t4 borrow) -> (t1)
+  r0: own t13
+  r1: t1
+  r2: ref t4
+  r3: ref(r0) t4
+  r4: own t4
+  r5: t1
+  r6: own failure
+  h0: catch faults b1 r6 keeps (r0)
+b0:
+  r3 = list_get r0, r1, proved=false @ src0:9:1 owned (r0)
+  r5 = call f0, (r2) @ src0:9:2 h0 owned (r0)
+  r4 = retain r2
+  list_append r0, r4 @ src0:9:3 owned (r0)
+  r3 = list_get r0, r1, proved=false @ src0:9:4 owned (r0)
+  r5 = call f0, (r2) @ src0:9:5 h0 owned (r0)
+  release r0
+  return (r5)
+b1:
+  release r6
+  r5 = len r3
+  release r0
+  return (r5)
+"#;
+
+/// Two handlers that keep one text and read what is borrowed from it.
+const TWO: &str = r#"
+fn f5 "it" function src0:9:0 direct (t4 borrow) -> (t1)
+  r0: ref t4
+  r1: own t4
+  r2: ref(r1) t4
+  r3: t1
+  r4: own failure
+  r5: own failure
+  h0: catch faults b1 r4 keeps (r1)
+  h1: catch faults b2 r5 keeps (r1)
+b0:
+  r1 = retain r0
+  r2 = copy r1
+  r3 = call f0, (r0) @ src0:9:1 h0 owned (r1)
+  r3 = call f0, (r0) @ src0:9:2 h1 owned (r1)
+  release r1
+  return (r3)
+b1:
+  release r4
+  r3 = len r2
+  release r1
+  return (r3)
+b2:
+  release r5
+  r3 = len r2
+  release r1
+  return (r3)
+"#;
+
+/// It has a moved parameter and does nothing with it.
+const DROPS: &str = r#"
+fn f5 "it" function src0:9:0 direct (t4 move) -> ()
+  r0: own t4
+b0:
+  release r0
+  return ()
+"#;
+
+/// Its wait holds a text, what is borrowed from it, and a number.
+const OF_TWO: &str = r#"
+fn f5 "it" function src0:9:0 suspending (t4 borrow) -> (t1)
+  r0: ref t4
+  r1: own t4
+  r2: ref(r1) t4
+  r3: t1
+  r4: t1
+b0:
+  r1 = retain r0
+  r2 = copy r1
+  r3 = const k1
+  signal_check hold @ src0:9:1 owned (r1) live (r1, r2, r3)
+  r4 = len r2
+  release r1
+  return (r3)
+"#;
+
+/// Its waits write what was full, and release or leave what they hold.
+const LATER: &str = r#"
+fn f5 "it" function src0:9:0 suspending (t4 borrow, t1 borrow) -> (t1)
+  r0: ref t4
+  r1: t1
+  r2: own t4
+  r3: own t4
+  r4: t1
+  r5: own failure
+  h0: catch faults b1 r5
+b0:
+  r4 = const k1
+  r2 = retain r0
+  r3 = retain r0
+  signal_check deliver @ src0:9:1 owned (r2, r3) live (r0, r1, r2)
+  r4 = call f0, (r0) @ src0:9:2 h0 owned (r2, r3)
+  signal_check deliver @ src0:9:3 owned (r2, r3) live (r0, r2)
+  release r2
+  fault internal, r0 @ src0:9:4 owned (r3)
+b1:
+  release r5
+  return (r1)
+"#;
+
+/// Beside the 60: what else is said of the flow and of the maps, each
+/// sentence by a function that breaks it alone.
+fn more() -> Vec<Case> {
+    let empty = |r| Is(Reason::Empty(r));
+    let not_there = |h, r| Is(Reason::EmptyInHandler { handler: h, reg: r });
+    let live = |reg, missing| Is(Reason::LiveMap { reg, missing });
+    vec![
+        case(
+            "what the failed site writes is empty, though it was full before",
+            INSIDE,
+            ("  return (r2)", "  return (r3)"),
+            at(1, 1),
+            empty(R3),
+        ),
+        case(
+            "and it is in the handler further out",
+            INSIDE,
+            ("r1 = copy r2", "r1 = copy r3"),
+            at(2, 1),
+            empty(R3),
+        ),
+        case(
+            "what the handler further out keeps is not full yet",
+            INSIDE,
+            (
+                "  r4 = retain r0\n",
+                "  r3 = call f0, (r0) @ src0:9:1 h1\n  r4 = retain r0\n",
+            ),
+            at(0, 2),
+            not_there(H0, R4),
+        ),
+        case(
+            "nothing that it takes fails into it",
+            INSIDE,
+            ("r3 = call f0, (r4) @", "r3 = int_add r1, r1 @"),
+            None,
+            Is(Reason::Unreached(BlockId(1))),
+        ),
+        case(
+            "a handler of errors takes no signal",
+            ROUND,
+            ("h0: cleanup b2", "h0: catch faults b2"),
+            None,
+            Is(Reason::Unreached(BlockId(2))),
+        ),
+        case(
+            "a check behind the way back is none",
+            ROUND,
+            (
+                "  signal_check hold @ src0:9:1 h0\n  r1 = call f0, (r0) @ src0:9:2\n",
+                "  r1 = call f0, (r0) @ src0:9:2 h0\n  signal_check hold @ src0:9:1\n",
+            ),
+            None,
+            Is(Reason::NoCheck(BlockId(1))),
+        ),
+        case(
+            "one block on both ways has the element on one of them",
+            EITHER,
+            ("r1, b1, b2", "r1, b1, b1"),
+            at(1, 0),
+            empty(R3),
+        ),
+        case(
+            "what is gone on one way is gone",
+            LOST,
+            (
+                "  r3 = list_get r0, r1, proved=false @ src0:9:3 owned (r0)\n",
+                "",
+            ),
+            at(2, 0),
+            Is(Reason::Borrowed { owner: R0, by: R3 }),
+        ),
+        case(
+            "what is gone where one of two sites fails is gone",
+            TWICE,
+            (
+                "  r3 = list_get r0, r1, proved=false @ src0:9:4 owned (r0)\n",
+                "",
+            ),
+            at(1, 1),
+            Is(Reason::Borrowed { owner: R0, by: R3 }),
+        ),
+        case(
+            "a handler does not keep what the one before it keeps",
+            TWO,
+            ("b2 r5 keeps (r1)", "b2 r5"),
+            at(2, 1),
+            Is(Reason::Borrowed { owner: R1, by: R2 }),
+        ),
+        case(
+            "a return that is all there is",
+            DROPS,
+            ("  release r0\n", ""),
+            at(0, 0),
+            Is(Reason::LostCount(R0)),
+        ),
+        case(
+            "of two that a map lacks it is the first, whatever they hold",
+            OF_TWO,
+            ("live (r1, r2, r3)", "live (r1)"),
+            at(0, 3),
+            live(R2, true),
+        ),
+        case(
+            "a wait does not keep what it finds in its own handler",
+            LATER,
+            ("live (r0, r1, r2)", "live (r0, r2)"),
+            at(0, 3),
+            live(R1, true),
+        ),
+        case(
+            "nor what is written before it is read",
+            LATER,
+            ("live (r0, r1, r2)", "live (r0, r1, r2, r4)"),
+            at(0, 3),
+            live(R4, false),
+        ),
+        case(
+            "a release reads",
+            LATER,
+            ("live (r0, r2)", "live (r0)"),
+            at(0, 5),
+            live(R2, true),
+        ),
+        case(
+            "what the handler of a site before it reads is not read later",
+            LATER,
+            ("live (r0, r2)", "live (r0, r1, r2)"),
+            at(0, 5),
+            live(R1, false),
+        ),
+    ]
+}
+
+#[test]
+fn each_sentence_has_a_function_that_breaks_it() {
+    assert_eq!(check(&more()).len(), 16);
+}
+
+/// Of several faults the first is given, in the order that the notes state:
+/// what is asked of an instruction alone, then what flows, by the order of a
+/// search from the first block, then the maps, by the order of the sites.
+#[test]
+fn the_first_of_several_is_given() {
+    // The search has b2 before b1 in its order. The handler keeps what no
+    // site has.
+    let text = r#"
+fn f5 "it" function src0:9:0 direct (t4 borrow, t0 borrow) -> (t1)
+  r0: ref t4
+  r1: t0
+  r2: own t4
+  r3: t1
+  r4: own failure
+  r5: ref t4
+  h0: cleanup b3 r4 keeps (r2)
+b0:
+  r3 = call f0, (r0) @ src0:8:1
+  branch r1, b1, b2
+b1:
+  r3 = call f0, (r0) @ src0:9:1 h0
+  return (r3)
+b2:
+  r3 = call f0, (r0) @ src0:9:2 h0
+  r3 = call f0, (r0) @ src0:9:3 h0
+  return (r3)
+b3:
+  release r2
+  rethrow r4 @ src0:9:4
+"#;
+    let given = |text: &str| {
+        let r = verify(&world::image(text)).expect_err("it is wrong");
+        (r.place, r.reason)
+    };
+    let with = |text: &str, one: &str, other: &str| {
+        assert_eq!(text.matches(one).count(), 1, "{one}");
+        text.replace(one, other)
+    };
+    let not_kept = Reason::EmptyInHandler {
+        handler: H0,
+        reg: R2,
+    };
+    let wrong_map = Reason::OwnedMap {
+        reg: R2,
+        missing: false,
+    };
+    assert_eq!(given(text), (at(1, 0), not_kept.clone()));
+    // A wrong map at the same site, at a later one, and at one before it.
+    for site in ["9:1 h0", "9:3 h0"] {
+        let text = with(text, site, &format!("{site} owned (r2)"));
+        assert_eq!(given(&text), (at(1, 0), not_kept.clone()));
+    }
+    let text = with(text, "8:1", "8:1 owned (r2)");
+    assert_eq!(given(&text), (at(0, 0), wrong_map));
+    // What flows is said before them, wherever it stands.
+    let read = "  r3 = len r5\n";
+    let text = with(&text, "9:1 h0\n", &format!("9:1 h0\n{read}"));
+    assert_eq!(given(&text), (at(1, 1), Reason::Empty(Reg(5))));
+    let text = with(&text, "9:3 h0\n", &format!("9:3 h0\n{read}"));
+    assert_eq!(given(&text), (at(2, 2), Reason::Empty(Reg(5))));
+    // Before that, what is asked of an instruction alone, and before all,
+    // what is asked of the declarations.
+    let text = with(&text, "rethrow r4 @ src0:9:4", "jump b0");
+    assert_eq!(given(&text), (at(3, 1), Reason::ToStart));
+    let text = with(&text, "r5: ref t4", "r5: ref t1");
+    let first = given(&text);
+    assert!(
+        matches!(first, (None, Reason::Register(Reg(5), _))),
+        "{first:?}"
+    );
+}
+
+/// On the second way a register is what it was: one that was full before is
+/// full there too.
+#[test]
+fn the_end_of_a_list_leaves_the_last_element() {
+    let right = EITHER.replace("  r1 = const k1\n", "  r1 = const k1\n  r3 = const k0\n");
+    let either = right
+        .replace("r1, b1, b2", "r1, b1, b1")
+        .replace("  jump b2\nb2:\n  return (r2)\n", "  return (r2)\n");
+    for text in [right, either] {
+        verify(&world::image(&text)).unwrap_or_else(|r| panic!("{r}\n{text}"));
+        world::assembled(&text);
+    }
+}
+
+/// The unwinding is no use: what it alone releases need not be in a live map,
+/// and may be.
+#[test]
+fn a_live_map_may_have_what_is_owned() {
+    let more = [
+        ("live (r0, r1, r2)", "live (r0, r1, r2, r3)"),
+        ("live (r0, r2)", "live (r0, r2, r3)"),
+    ];
+    for (one, other) in more {
+        assert_eq!(LATER.matches(one).count(), 1);
+        let image = world::image(&LATER.replacen(one, other, 1));
+        verify(&image).unwrap_or_else(|r| panic!("{r}"));
+    }
+}
+
 /// Beside the 60: what is written twice because it is updated, and what was
 /// borrowed from the failure that the handler found before.
 #[test]

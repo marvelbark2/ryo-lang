@@ -32,11 +32,23 @@ fn accept(what: &str, image: &Image) {
     }
 }
 
+/// The same for what the builder made. Its text without the maps gives the
+/// builder the same function again.
+fn accept_built(what: &str, image: &Image) {
+    accept(what, image);
+    let text = world::without_maps(&world::print(image));
+    let again = text::assemble(&text, image).unwrap_or_else(|e| panic!("{what}: {e}\n{text}"));
+    assert_eq!(again.len(), image.functions().len());
+    for (id, f) in &again {
+        assert!(image.function(*id) == Some(f), "{what}: {id}\n{text}");
+    }
+}
+
 /// Code without maps, by the builder. What it makes is printed and read, so
 /// the parser has the maps from the text.
 fn accept_text(what: &str, code: &str) -> String {
     let image = world::assembled(code);
-    accept(what, &image);
+    accept_built(what, &image);
     let mut text = String::new();
     let id = FuncId(5);
     let f = image.function(id).expect("the function of the text");
@@ -157,6 +169,34 @@ b2:
     accept_text("a plain register", code);
 }
 
+/// A loop over a list that grows in it: the element is gone each time, and
+/// the next step of the loop borrows another.
+#[test]
+fn an_element_of_a_list_that_grows_in_its_loop() {
+    let code = r#"
+fn f5 "grow" function src0:9:0 direct (t13 move, t1 borrow) -> (t1)
+  r0: own t13
+  r1: t1
+  r2: t1
+  r3: ref(r0) t4
+  r4: own t4
+b0:
+  r2 = copy r1
+  jump b1
+b1:
+  r3 = list_next r0, r2, b2, b3
+b2:
+  signal_check deliver @ src0:9:1
+  r4 = retain r3
+  list_append r0, r4 @ src0:9:2
+  jump b1
+b3:
+  release r0
+  return (r2)
+"#;
+    accept_text("a list that grows", code);
+}
+
 /// The list that could not grow is the list it was, so the handler may read
 /// the element that was borrowed from it.
 #[test]
@@ -199,16 +239,81 @@ b1:
     assert_eq!((r.place, r.reason), (Some((BlockId(0), 3)), gone));
 }
 
+/// As many parameters as a function can have, all of them moved, and used and
+/// released in a loop that waits in many places and fails into a handler,
+/// with as many registers more.
+#[test]
+fn many_parameters_and_many_sites_that_wait() {
+    let n = 255;
+    let params = vec!["t4 move"; n].join(", ");
+    let mut code = format!("fn f5 \"many\" function src0:9:0 suspending ({params}) -> (t1)\n");
+    (0..2 * n).for_each(|r| code += &format!("  r{r}: own t4\n"));
+    let [flag, sum, failure] = [2 * n, 2 * n + 1, 2 * n + 2];
+    code += &format!("  r{flag}: t0\n  r{sum}: t1\n  r{failure}: own failure\n");
+    code += &format!("  h0: cleanup b3 r{failure}\nb0:\n");
+    (n..2 * n).for_each(|r| code += &format!("  r{r} = retain r{}\n", r - n));
+    code += &format!("  r{sum} = const k1\n  jump b1\nb1:\n");
+    code += "  signal_check deliver @ src0:9:1 h0\n";
+    for r in 0..2 * n {
+        code += &format!("  r{flag} = le r{sum}, r{sum}\n");
+        code += "  call_wait f3, () @ src0:9:2 h0\n";
+        // Half of them are given away and come back.
+        if r % 2 == 0 {
+            code += &format!("  call f1, (move r{r}) @ src0:9:3 h0\n");
+            code += &format!("  r{r} = retain r{}\n", r + 1);
+        }
+    }
+    code += &format!("  branch r{flag}, b1, b2\nb2:\n");
+    (0..2 * n).for_each(|r| code += &format!("  release r{r}\n"));
+    code += &format!("  return (r{sum})\nb3:\n");
+    // The handler releases some of those that are never away itself, the
+    // unwinding the others.
+    (0..2 * n).filter(|r| r % 6 == 1).for_each(|r| {
+        code += &format!("  release r{r}\n");
+    });
+    code += &format!("  rethrow r{failure} @ src0:9:4\n");
+    let text = accept_text("many parameters", &code);
+    assert!(
+        text.contains("h0: cleanup b3 r512 keeps (r1, r7, r13, "),
+        "{text}"
+    );
+}
+
+/// Every list that an instruction can have, without elements.
+#[test]
+fn lists_without_elements() {
+    let code = r#"
+fn f5 "nothing" function src0:9:0 suspending (t1 borrow) -> ()
+  r0: t1
+  r1: own t13
+  r2: own t15
+  r3: own t4
+b0:
+  r1 = new_list ()
+  r2 = new_map {}
+  r3 = text_build [] @ src0:9:1
+  parallel [] @ src0:9:2
+  release r1
+  release r2
+  release r3
+  call_wait f3, () @ src0:9:3
+  switch r0, [], b1
+b1:
+  return ()
+"#;
+    accept_text("empty lists", code);
+}
+
 #[test]
 fn the_examples() {
     for e in examples::all() {
-        accept(e.name, &e.image);
+        accept_built(e.name, &e.image);
     }
 }
 
 #[test]
 fn what_the_builder_makes() {
-    programs::for_each_program(|_, image| accept("a program", image));
+    programs::for_each_program(|_, image| accept_built("a program", image));
 }
 
 /// A site in the text of a function: where it stands, and its line.

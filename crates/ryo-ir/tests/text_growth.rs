@@ -141,3 +141,40 @@ fn constants_that_share_their_parts() {
         assert!(text.lines().all(|l| l.chars().count() < 100), "{text}");
     });
 }
+
+/// Long names and a long text, plain to the end, that every line names in its
+/// comment.
+#[test]
+fn many_lines_that_name_a_long_text() {
+    within_the_limit(|| {
+        let n = 50_000;
+        let long = "é".repeat(500_000);
+        let mut b = ImageBuilder::new([0; 32]);
+        b.add_file("a.ryo");
+        let ty = b.add_type(
+            &*long,
+            Kind::List {
+                elem: TyRef::of(TypeId::INT),
+            },
+        );
+        let value = ConstValue::Str(long.clone().into());
+        b.add_constant(Constant::new(TypeId::STR, value));
+        b.declare(Signature::direct([], []));
+        let mut code = format!("fn f0 \"{long}\" function src0:0:0 direct () -> ()\n");
+        code += "  r0: ref t4\n";
+        (1..n).for_each(|r| writeln!(code, "  r{r}: own {ty}").unwrap());
+        code += "b0:\n";
+        code += &"  r0 = const k0\n  call f0, () @ src0:1:0\n".repeat(n);
+        code += "  return ()\n";
+        for (id, f) in parse(&code, &b).unwrap() {
+            b.define(id, f);
+        }
+        let image = b.finish().unwrap();
+        let mut text = String::new();
+        print(&mut text, &image).unwrap();
+        // The name is whole in the first line.
+        let mut lines = text.lines().map(|l| l.chars().count());
+        assert!(lines.next().unwrap() > long.chars().count());
+        assert!(lines.all(|n| n < 100));
+    });
+}

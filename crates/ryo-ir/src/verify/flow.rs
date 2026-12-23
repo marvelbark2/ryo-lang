@@ -11,18 +11,19 @@ use core::ops::Range;
 use super::code::{Act, Code, Event, NONE, Step};
 use super::graph::{Graph, Sweeps, Way};
 use super::set::{Pending, Set, Through};
+use super::shrink::settle;
 use super::{At, Reason};
 use crate::lir::id::{BlockId, HandlerId, Reg};
 
 type Result<T> = core::result::Result<T, (At, Reason)>;
 
-/// What may be wrong with a register that is not owned where a block begins.
-#[derive(Clone)]
-struct May {
+/// What may be wrong with the registers that are not owned, by the block in
+/// whose beginning it is.
+pub(super) struct May {
     /// Those that may be empty. What it says of owned ones means nothing.
-    empty: Set,
+    pub(super) empty: Vec<Set>,
     /// Those whose content may be gone.
-    gone: Set,
+    pub(super) gone: Vec<Set>,
 }
 
 /// The owned registers that are full.
@@ -38,7 +39,7 @@ pub(super) struct Owned {
     /// The first site where a register is not full that a handler keeps, by
     /// its number, with the handler and the register.
     pub(super) not_kept: Option<(u32, HandlerId, Reg)>,
-    /// How often the blocks were visited for the sets of [`May`].
+    /// How often blocks were visited for the sets of [`May`].
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) visits: usize,
 }
@@ -55,44 +56,55 @@ pub(super) enum Change {
     Full(u32),
 }
 
-/// What may be wrong where each block begins.
-fn may(code: &Code, g: &Graph, params: usize) -> (Vec<May>, usize) {
+/// What may be wrong where each block begins, and how often the blocks were
+/// visited to find it. `enough` is that of [`Graph::enough`]; what is found
+/// does not hang on it.
+pub(super) fn may(code: &Code, g: &Graph, params: usize, enough: usize) -> (May, usize) {
     let n = code.slots.len();
-    let nothing = May {
-        empty: Set::new(n),
-        gone: Set::new(n),
+    let nothing = vec![Set::new(n); code.blocks()];
+    let mut may = May {
+        empty: nothing.clone(),
+        gone: nothing,
     };
-    let mut at = vec![nothing; code.blocks()];
-    at[0].empty.fill(0..code.slots.owned, true);
+    let first = &mut may.empty[0];
+    first.fill(0..code.slots.owned, true);
     for r in 0..params {
-        at[0].empty.remove(code.slots.slot(Reg(r as u32)));
+        first.remove(code.slots.slot(Reg(r as u32)));
     }
-    for (b, h) in code.entry_of.iter().enumerate() {
+    for (gone, h) in may.gone.iter_mut().zip(&code.entry_of) {
         if let Some(h) = h {
-            at[b].gone = code.handlers[h.index()].gone.clone();
+            *gone = code.handlers[h.index()].gone.clone();
         }
     }
-    let visits = Sweeps::run(code, g, Way::Along, None, |b, sweeps| {
-        let here = at[b as usize].clone();
+    let sweeps = Sweeps::run(code, g, Way::Along, None, enough, |b, sweeps| {
+        let here = (may.empty[b as usize].clone(), may.gone[b as usize].clone());
         let (mut empty, mut gone) = (Through::default(), Through::default());
         let ways = code.ways(b);
         for (i, e) in ways.iter().enumerate() {
             let follows = i + 1 < ways.len();
-            let empty = empty.go(&here.empty, &e.kill, &e.empty, follows);
-            let gone = gone.go(&here.gone, &e.kill, &e.gone, follows);
-            let there = &mut at[e.to as usize];
-            if there.empty.add(&empty) | there.gone.add(&gone) {
+            let empty = empty.go(&here.0, &e.kill, &e.empty, follows);
+            let gone = gone.go(&here.1, &e.kill, &e.gone, follows);
+            let there = e.to as usize;
+            if may.empty[there].add(&empty) | may.gone[there].add(&gone) {
                 sweeps.mark(e.to);
             }
         }
+        ways.len()
     });
-    (at, visits)
+    let mut visits = sweeps.visits;
+    if !sweeps.is_done() {
+        // What the edges themselves add is there since the first sweep.
+        let blocks = 0..code.blocks() as u32;
+        let ways = blocks.flat_map(|b| code.ways(b).iter().map(move |e| (b, e.to, e.kill.clone())));
+        visits += settle(&g.order, ways, &mut [&mut may.empty, &mut may.gone]);
+    }
+    (may, visits)
 }
 
 /// Goes through every block, in the order of the search from the first one,
 /// and gives the first instruction that uses or writes what it may not.
 pub(super) fn check(code: &Code, g: &Graph, params: usize) -> Result<Owned> {
-    let (may, visits) = may(code, g, params);
+    let (may, visits) = may(code, g, params, g.enough(code));
     let nothing = Set::new(code.slots.len());
     let mut starts: Vec<Option<Set>> = vec![None; code.blocks()];
     let mut first = nothing.clone();
@@ -132,9 +144,8 @@ pub(super) fn check(code: &Code, g: &Graph, params: usize) -> Result<Owned> {
         if let Some(full) = &starts[b as usize] {
             c.full = full.clone();
         }
-        let at = &may[b as usize];
-        c.empty = at.empty.clone();
-        c.gone = at.gone.clone();
+        c.empty = may.empty[b as usize].clone();
+        c.gone = may.gone[b as usize].clone();
         c.began = c.now;
         let from = c.log.len();
         let mut last = None;

@@ -31,7 +31,7 @@ pub fn print(out: &mut impl Write, image: &Image) -> fmt::Result {
 /// made of it. The image gives the names in the comments.
 ///
 /// Like everything that walks a function, it relies on the form that a
-/// function from an image, from [`parse`](super::parse) and from
+/// function from an image, from [`parse`](super::parse()) and from
 /// [`FuncBuilder`](crate::lir::builder::FuncBuilder) has.
 pub fn print_function(
     out: &mut impl Write,

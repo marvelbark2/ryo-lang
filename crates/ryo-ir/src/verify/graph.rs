@@ -58,6 +58,14 @@ impl Graph {
         self.enter[a as usize] <= at && at <= self.leave[a as usize]
     }
 
+    /// How much an analysis looks at before it leaves what is not settled to
+    /// [`super::shrink`]: three times each block and each edge, and in a small
+    /// function some more. To count the blocks alone would not do: one with
+    /// many ways out can be visited in each sweep.
+    pub(super) fn enough(&self, code: &Code) -> usize {
+        3 * (self.order.len() + code.edges.len()) + 100
+    }
+
     /// A block of a cycle of which no edge is checked: the one where the
     /// search closes it, which for a loop is where the loop begins.
     pub(super) fn unchecked(&self, code: &Code) -> Option<u32> {
@@ -252,7 +260,10 @@ pub(super) enum Way {
 /// have to go through each loop around it, or into each inside it, and one
 /// such sweep would bring it one loop farther. So the sweeps take turns with
 /// ones in the order of [`Preds::inwards`]: facts go outwards in one sweep
-/// and inwards in the next, all together.
+/// and inwards in the next, all together. That settles what programs have,
+/// but there are loops in which both orders bring a fact only one loop
+/// farther. So after [`Graph::enough`] the rest is left to
+/// [`super::shrink`].
 pub(super) struct Sweeps {
     /// Whether each block is to be visited, now or in the next sweep.
     marked: Vec<bool>,
@@ -264,9 +275,23 @@ pub(super) struct Sweeps {
     here: u32,
     /// How often a block was visited.
     pub(super) visits: usize,
+    /// The visits, and the ways that were looked at in them.
+    work: usize,
 }
 
 impl Sweeps {
+    fn new(blocks: usize) -> Sweeps {
+        Sweeps {
+            marked: vec![false; blocks],
+            now: BinaryHeap::new(),
+            next: Vec::new(),
+            place: vec![0; blocks],
+            here: 0,
+            visits: 0,
+            work: 0,
+        }
+    }
+
     /// Says that what a block is told has changed.
     pub(super) fn mark(&mut self, b: u32) {
         if core::mem::replace(&mut self.marked[b as usize], true) {
@@ -280,24 +305,23 @@ impl Sweeps {
         }
     }
 
+    pub(super) fn is_done(&self) -> bool {
+        self.next.is_empty()
+    }
+
     /// Calls `visit` with every block, and again with each that it marks,
-    /// until none is left.
+    /// until none is left or it has looked at enough. It gives how many ways
+    /// it looked at.
     pub(super) fn run(
         code: &Code,
         g: &Graph,
         way: Way,
         preds: Option<&Preds>,
-        mut visit: impl FnMut(u32, &mut Sweeps),
-    ) -> usize {
-        let n = code.blocks();
-        let mut s = Sweeps {
-            marked: vec![true; n],
-            now: BinaryHeap::new(),
-            next: Vec::new(),
-            place: vec![0; n],
-            here: 0,
-            visits: 0,
-        };
+        enough: usize,
+        mut visit: impl FnMut(u32, &mut Sweeps) -> usize,
+    ) -> Sweeps {
+        let mut s = Sweeps::new(code.blocks());
+        s.marked.fill(true);
         let mut plain = g.order.clone();
         if way == Way::Against {
             plain.reverse();
@@ -308,11 +332,11 @@ impl Sweeps {
             // Marked by a block after its own turn, it comes again.
             s.marked[b as usize] = false;
             s.visits += 1;
-            visit(b, &mut s);
+            s.work += 1 + visit(b, &mut s);
         }
         s.now.clear();
-        if s.next.is_empty() {
-            return s.visits;
+        if s.is_done() || s.work >= enough {
+            return s;
         }
         let own;
         let preds = match preds {
@@ -326,23 +350,48 @@ impl Sweeps {
         if way == Way::Along {
             nested.reverse();
         }
-        for order in [&nested, &plain].into_iter().cycle() {
-            if s.next.is_empty() {
+        s.by_turns([&nested, &plain], enough, &mut visit);
+        s
+    }
+
+    /// The same for some of the blocks, in this order and against it.
+    pub(super) fn both_ways(
+        blocks: usize,
+        some: &[u32],
+        enough: usize,
+        mut visit: impl FnMut(u32, &mut Sweeps) -> usize,
+    ) -> Sweeps {
+        let mut s = Sweeps::new(blocks);
+        some.iter().for_each(|b| s.mark(*b));
+        let back: Vec<u32> = some.iter().rev().copied().collect();
+        s.by_turns([some, &back], enough, &mut visit);
+        s
+    }
+
+    /// Visits what is marked, and what becomes so, in sweeps by these orders
+    /// in turn, until none is left or it has looked at enough.
+    fn by_turns(
+        &mut self,
+        orders: [&[u32]; 2],
+        enough: usize,
+        visit: &mut impl FnMut(u32, &mut Sweeps) -> usize,
+    ) {
+        for order in orders.into_iter().cycle() {
+            if self.is_done() || self.work >= enough {
                 break;
             }
-            s.go_by(order);
-            let marked = core::mem::take(&mut s.next);
-            let places = marked.iter().map(|b| Reverse(s.place[*b as usize]));
-            s.now.extend(places);
-            while let Some(Reverse(place)) = s.now.pop() {
+            self.go_by(order);
+            let marked = core::mem::take(&mut self.next);
+            let places = marked.iter().map(|b| Reverse(self.place[*b as usize]));
+            self.now.extend(places);
+            while let Some(Reverse(place)) = self.now.pop() {
                 let b = order[place as usize];
-                s.here = place;
-                s.marked[b as usize] = false;
-                s.visits += 1;
-                visit(b, &mut s);
+                self.here = place;
+                self.marked[b as usize] = false;
+                self.visits += 1;
+                self.work += 1 + visit(b, self);
             }
         }
-        s.visits
     }
 
     fn go_by(&mut self, order: &[u32]) {

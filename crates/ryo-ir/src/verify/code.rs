@@ -214,8 +214,9 @@ pub(super) struct Edge {
     pub(super) handler: Option<HandlerId>,
     /// Whether a `signal_check` stands before what takes it.
     pub(super) checked: bool,
-    /// What the block writes before it is taken. For a handler that several
-    /// sites of the block fail into, before the first of them.
+    /// What the block writes before it is taken, and a failure the register
+    /// of its handler. For a handler that several sites of the block fail
+    /// into, what is written before the first of them.
     pub(super) kill: Set,
     pub(super) empty: Set,
     pub(super) gone: Set,
@@ -335,7 +336,7 @@ impl Code {
                 let before = kept.clone();
                 self.slots.go(&mut kept, record);
                 if !all.is_empty() {
-                    before.difference(&kept, &mut |owner, is_kept| {
+                    before.difference(&kept, |owner, is_kept| {
                         gone.fill(self.slots.borrowers(owner), !is_kept);
                     });
                 }
@@ -425,11 +426,13 @@ impl Code {
                             }
                             _ => {
                                 *known = Some((self.edges.len(), gone.clone()));
+                                let mut kill = kill.clone();
+                                kill.insert(self.handlers[h.index()].failure);
                                 self.edges.push(Edge {
                                     to: f.handlers()[h.index()].entry.0,
                                     handler: Some(h),
                                     checked,
-                                    kill: kill.clone(),
+                                    kill,
                                     empty: nothing.clone(),
                                     gone: gone.clone(),
                                 });

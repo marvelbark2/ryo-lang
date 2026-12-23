@@ -4,13 +4,16 @@
 //! The sites are gone through in their order. What a map has, what is full
 //! and what is read later are each a bit of the register, and all of them
 //! change from site to site by what differs from the last one: in the map,
-//! that is its record. So nothing is compared as a whole; the registers for
-//! which a map is wrong are counted.
+//! that is its record. The bits of 64 registers are one word, and the words
+//! in which a map is wrong are counted. So nothing is compared as a whole,
+//! and many registers that are full at one site and empty at the next cost a
+//! step for 64 of them. A block without a site is not looked at.
 
 use super::code::{Act, Code, Maps, NONE, Step};
 use super::flow::{Change, Owned};
 use super::graph::{Graph, Preds, Sweeps, Way};
-use super::set::{Set, Through};
+use super::set::{Set, Through, step};
+use super::shrink::settle;
 use super::{At, Reason};
 use crate::lir::func::Function;
 use crate::lir::id::{BlockId, Reg};
@@ -19,15 +22,17 @@ use crate::lir::sets::Record;
 /// What is read later.
 pub(super) struct Later {
     /// At each site that waits, in their order, what its live map must have.
-    sites: Vec<Set>,
-    /// How often the blocks were visited.
+    pub(super) sites: Vec<Set>,
+    /// How often blocks were visited for this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) visits: usize,
 }
 
 impl Later {
     /// Nothing is found out for a function without a site that waits.
-    pub(super) fn of(code: &Code, g: &Graph, f: &Function) -> Later {
+    /// `enough` is that of [`Graph::enough`]; what is found does not hang on
+    /// it.
+    pub(super) fn of(code: &Code, g: &Graph, f: &Function, enough: usize) -> Later {
         let mut later = Later {
             sites: Vec::new(),
             visits: 0,
@@ -52,28 +57,35 @@ impl Later {
 
         let preds = Preds::of(code);
         let nothing = Set::new(n);
-        later.visits = Sweeps::run(code, g, Way::Against, Some(&preds), |b, sweeps| {
+        let sweeps = Sweeps::run(code, g, Way::Against, Some(&preds), enough, |b, sweeps| {
             let mut here = before[b as usize].clone();
             let mut through = Through::default();
             let mut last: Option<Set> = None;
             let ways = code.ways(b);
             for (i, e) in ways.iter().enumerate() {
-                let mut there = before[e.to as usize].clone();
-                if let Some(h) = e.handler {
-                    there.remove(code.handlers[h.index()].failure);
-                }
-                let read = through.go(&there, &e.kill, &nothing, i + 1 < ways.len());
+                let there = &before[e.to as usize];
+                let read = through.go(there, &e.kill, &nothing, i + 1 < ways.len());
                 let was = here.clone();
                 here.add_since(&read, last.as_ref().map(|l| (&was, l)));
                 last = Some(read);
             }
-            if !here.same(&before[b as usize]) {
-                before[b as usize] = here;
-                for (p, _) in preds.to(b) {
-                    sweeps.mark(*p);
-                }
+            if here.same(&before[b as usize]) {
+                return ways.len();
             }
+            before[b as usize] = here;
+            let to = preds.to(b);
+            to.iter().for_each(|(p, _)| sweeps.mark(*p));
+            ways.len() + to.len()
         });
+        later.visits = sweeps.visits;
+        if !sweeps.is_done() {
+            let order: Vec<u32> = g.order.iter().rev().copied().collect();
+            let ways = order.iter().flat_map(|b| {
+                let ways = code.ways(*b).iter();
+                ways.map(move |e| (e.to, *b, e.kill.clone()))
+            });
+            later.visits += settle(&order, ways, &mut [&mut before]);
+        }
 
         // Once more through each block that has such a site, from its end.
         let handlers: Vec<Set> = f
@@ -139,25 +151,24 @@ impl Later {
     }
 }
 
-/// The register is full after the moves of the site.
-const FULL: u8 = 1;
-/// The owned map has it.
-const OWNED: u8 = 2;
-/// It is read later.
-const READ: u8 = 4;
-/// The live map has it.
-const LIVE: u8 = 8;
+/// Which bit of a register says what: that it is full after the moves of the
+/// site; that the owned map has it; that it is read later; that the live map
+/// has it.
+const FULL: usize = 0;
+const OWNED: usize = 1;
+const READ: usize = 2;
+const LIVE: usize = 3;
 
 /// The registers of a map while its records are gone through.
 struct Map<'f> {
     records: Maps<'f>,
-    bit: u8,
+    bit: usize,
     /// Every register that the map has is among these, once or more often.
     named: Vec<u32>,
 }
 
 impl<'f> Map<'f> {
-    fn new(sets: &'f crate::lir::sets::RegSets, bit: u8) -> Map<'f> {
+    fn new(sets: &'f crate::lir::sets::RegSets, bit: usize) -> Map<'f> {
         Map {
             records: Maps::new(sets),
             bit,
@@ -167,84 +178,86 @@ impl<'f> Map<'f> {
 
     /// Goes on to the next site.
     fn next(&mut self, code: &Code, now: &mut Now) {
-        match self.records.next() {
-            None => {}
-            Some(Record::Changed(regs)) => {
-                for r in regs {
-                    let x = code.slots.slot(*r);
-                    self.named.push(x);
-                    now.toggle(x, self.bit);
-                }
-            }
+        let regs = match self.records.next() {
+            None => return,
+            Some(Record::Changed(regs)) => regs,
             Some(Record::Full(regs)) => {
                 // What the set had is taken out one by one: as many were
                 // named since the last full record.
                 for x in self.named.drain(..) {
                     now.put(x, self.bit, false);
                 }
-                for r in regs {
-                    let x = code.slots.slot(*r);
-                    self.named.push(x);
-                    now.put(x, self.bit, true);
-                }
+                regs
             }
+        };
+        for r in regs {
+            let x = code.slots.slot(*r);
+            self.named.push(x);
+            now.toggle(x, self.bit);
         }
     }
 }
 
-/// The bits of each register, by its slot.
+/// Four words for each 64 slots, one for each of the bits of a register.
+type Bits = [u64; 4];
+
 struct Now {
-    bits: Vec<u8>,
-    /// The first slot of an owned register.
-    owned: u32,
-    /// For how many registers each map is wrong.
+    words: Vec<Bits>,
+    /// In how many of them each map is wrong.
     wrong_owned: u32,
     wrong_live: u32,
 }
 
-/// Whether the owned map is wrong in an owned register.
-fn is_wrong_owned(bits: u8) -> bool {
-    (bits & FULL != 0) != (bits & OWNED != 0)
+/// For which registers the owned map is wrong. Only owned ones are ever full
+/// or in it.
+fn wrong_owned(bits: Bits) -> u64 {
+    bits[FULL] ^ bits[OWNED]
 }
 
-/// Whether the live map is wrong in a register: it lacks one that is read,
-/// or has one that nobody reads and the owned map does not have either.
-fn is_wrong_live(bits: u8) -> bool {
-    match (bits & READ != 0, bits & LIVE != 0) {
-        (true, live) => !live,
-        (false, live) => live && bits & OWNED == 0,
-    }
+/// For which registers the live map is wrong: it lacks one that is read, or
+/// has one that nothing reads and the owned map does not have either.
+fn wrong_live(bits: Bits) -> u64 {
+    bits[READ] & !bits[LIVE] | bits[LIVE] & !bits[READ] & !bits[OWNED]
 }
 
 impl Now {
     #[inline]
-    fn toggle(&mut self, x: u32, bit: u8) {
-        let old = self.bits[x as usize];
-        let new = old ^ bit;
-        self.bits[x as usize] = new;
-        if x >= self.owned {
-            self.wrong_owned += u32::from(is_wrong_owned(new));
-            self.wrong_owned -= u32::from(is_wrong_owned(old));
-        }
-        self.wrong_live += u32::from(is_wrong_live(new));
-        self.wrong_live -= u32::from(is_wrong_live(old));
+    fn set(&mut self, word: u32, bit: usize, to: u64) {
+        step();
+        let bits = &mut self.words[word as usize];
+        let old = *bits;
+        bits[bit] = to;
+        self.wrong_owned += u32::from(wrong_owned(*bits) != 0);
+        self.wrong_owned -= u32::from(wrong_owned(old) != 0);
+        self.wrong_live += u32::from(wrong_live(*bits) != 0);
+        self.wrong_live -= u32::from(wrong_live(old) != 0);
     }
 
     #[inline]
-    fn put(&mut self, x: u32, bit: u8, on: bool) {
-        if (self.bits[x as usize] & bit != 0) != on {
+    fn toggle(&mut self, x: u32, bit: usize) {
+        let old = self.words[x as usize / 64][bit];
+        self.set(x / 64, bit, old ^ 1 << (x % 64));
+    }
+
+    #[inline]
+    fn put(&mut self, x: u32, bit: usize, on: bool) {
+        if (self.words[x as usize / 64][bit] >> (x % 64) & 1 == 1) != on {
             self.toggle(x, bit);
         }
     }
 
+    /// Goes from what was full, or read later, to what is.
+    fn go(&mut self, bit: usize, from: &Set, to: &Set) {
+        from.words_apart(to, &mut |word, _, new| self.set(word, bit, new));
+    }
+
     /// The first register for which a map is wrong, and whether it lacks it.
-    fn first(&self, code: &Code, bit: u8, is_wrong: fn(u8) -> bool) -> Option<(Reg, bool)> {
-        let regs = (0..self.bits.len() as u32).map(Reg);
+    fn first(&self, code: &Code, bit: usize, wrong: fn(Bits) -> u64) -> Option<(Reg, bool)> {
+        let regs = (0..code.slots.len() as u32).map(Reg);
         regs.map(|r| (r, code.slots.slot(r)))
-            .filter(|(_, x)| bit == LIVE || *x >= self.owned)
-            .map(|(r, x)| (r, self.bits[x as usize]))
-            .find(|(_, bits)| is_wrong(*bits))
-            .map(|(r, bits)| (r, bits & bit == 0))
+            .map(|(r, x)| (r, self.words[x as usize / 64], x % 64))
+            .find(|(_, bits, i)| wrong(*bits) >> i & 1 == 1)
+            .map(|(r, bits, i)| (r, bits[bit] >> i & 1 == 0))
     }
 }
 
@@ -256,8 +269,7 @@ pub(super) fn check(
     later: &Later,
 ) -> Result<(), (At, Reason)> {
     let mut now = Now {
-        bits: vec![0; code.slots.len()],
-        owned: code.slots.owned,
+        words: vec![[0; 4]; code.slots.len().div_ceil(64)],
         wrong_owned: 0,
         wrong_live: 0,
     };
@@ -267,9 +279,13 @@ pub(super) fn check(
     let (mut full, mut read) = (&nothing, &nothing);
     let mut later = later.sites.iter();
     for b in 0..code.blocks() {
-        full.difference(&owned.starts[b], &mut |x, there| now.put(x, FULL, there));
+        let log = &owned.log[owned.logs[b].clone()];
+        if !log.iter().any(|c| matches!(c, Change::Site(_))) {
+            continue;
+        }
+        now.go(FULL, full, &owned.starts[b]);
         full = &owned.ends[b];
-        for change in &owned.log[owned.logs[b].clone()] {
+        for change in log {
             let n = match *change {
                 Change::Empty(x) => {
                     now.put(x, FULL, false);
@@ -293,7 +309,7 @@ pub(super) fn check(
             }
             owned_map.next(code, &mut now);
             if now.wrong_owned != 0
-                && let Some((reg, missing)) = now.first(code, OWNED, is_wrong_owned)
+                && let Some((reg, missing)) = now.first(code, OWNED, wrong_owned)
             {
                 return refuse(Reason::OwnedMap { reg, missing });
             }
@@ -302,11 +318,11 @@ pub(super) fn check(
             }
             live_map.next(code, &mut now);
             if let Some(next) = later.next() {
-                read.difference(next, &mut |x, there| now.put(x, READ, there));
+                now.go(READ, read, next);
                 read = next;
             }
             if now.wrong_live != 0
-                && let Some((reg, missing)) = now.first(code, LIVE, is_wrong_live)
+                && let Some((reg, missing)) = now.first(code, LIVE, wrong_live)
             {
                 return refuse(Reason::LiveMap { reg, missing });
             }

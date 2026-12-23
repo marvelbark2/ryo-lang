@@ -53,8 +53,9 @@ thread_local! {
     pub(super) static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// Counts a step, for the tests.
 #[inline]
-fn step() {
+pub(super) fn step() {
     #[cfg(test)]
     STEPS.set(STEPS.get() + 1);
 }
@@ -85,18 +86,6 @@ fn bits(from: u64, to: u64) -> u64 {
 fn first_of(a: u64, b: u64, base: u32) -> Option<u32> {
     let missing = a & !b;
     (missing != 0).then(|| base + missing.trailing_zeros())
-}
-
-/// Calls `f` with each number that is in one of two words and not in the
-/// other, and with whether it is in `new`.
-#[inline]
-fn changes(old: u64, new: u64, base: u32, f: &mut dyn FnMut(u32, bool)) {
-    let mut changed = old ^ new;
-    while changed != 0 {
-        let i = changed.trailing_zeros();
-        f(base + i, new >> i & 1 == 1);
-        changed &= changed - 1;
-    }
 }
 
 /// The leaf of these words, which is one of `old` if it has the same: so the
@@ -324,19 +313,22 @@ impl Part {
         })
     }
 
-    fn difference(&self, to: &Part, height: u32, base: u32, f: &mut dyn FnMut(u32, bool)) {
+    fn words_apart(&self, to: &Part, height: u32, base: u32, f: &mut dyn FnMut(u32, u64, u64)) {
         step();
         if self.same(to) {
             return;
         }
         if height == 1 {
             let (a, b) = (self.words(), to.words());
-            (0..FAN).for_each(|i| changes(a[i], b[i], base + 64 * i as u32, f));
+            (base / 64..)
+                .zip(a.iter().zip(b))
+                .filter(|(_, (a, b))| a != b)
+                .for_each(|(i, (a, b))| f(i, *a, *b));
             return;
         }
         for i in 0..FAN {
             let base = base + ((i as u32) << shift(height));
-            self.part(i).difference(to.part(i), height - 1, base, f);
+            self.part(i).words_apart(to.part(i), height - 1, base, f);
         }
     }
 }
@@ -495,6 +487,16 @@ impl Set {
         }
     }
 
+    /// This set without what `other` has.
+    pub(super) fn without(&self, other: &Set) -> Set {
+        Through::default().go(self, other, &Set::new_as(self), false)
+    }
+
+    /// What is in both.
+    pub(super) fn meet(&self, other: &Set) -> Set {
+        self.without(&self.without(other))
+    }
+
     /// The first number that `other` does not have. If an earlier state of
     /// the two is known in which there was none, it costs what changed since.
     #[inline]
@@ -524,17 +526,33 @@ impl Set {
         [one, two].into_iter().flatten().min()
     }
 
-    /// Calls `f` with each number that is in one of the two sets, in
-    /// ascending order, and with whether it is in `to`.
-    pub(super) fn difference(&self, to: &Set, f: &mut dyn FnMut(u32, bool)) {
+    /// Calls `f` for each 64 numbers of which one is in one of the two sets
+    /// alone, in ascending order: with their place, and with those that this
+    /// set has and those that `to` has, a bit each.
+    pub(super) fn words_apart(&self, to: &Set, f: &mut dyn FnMut(u32, u64, u64)) {
         match self {
             Set::Few(words) => {
                 step();
-                let to = to.few();
-                (0..FEW).for_each(|i| changes(words[i], to[i], 64 * i as u32, f));
+                (0..)
+                    .zip(words.iter().zip(to.few()))
+                    .filter(|(_, (a, b))| a != b)
+                    .for_each(|(i, (a, b))| f(i, *a, *b));
             }
-            Set::Tree(root, height) => root.difference(to.root(), *height, 0, f),
+            Set::Tree(root, height) => root.words_apart(to.root(), *height, 0, f),
         }
+    }
+
+    /// Calls `f` with each number that is in one of the two sets alone, in
+    /// ascending order, and with whether it is in `to`.
+    pub(super) fn difference(&self, to: &Set, mut f: impl FnMut(u32, bool)) {
+        self.words_apart(to, &mut |word, old, new| {
+            let mut changed = old ^ new;
+            while changed != 0 {
+                let i = changed.trailing_zeros();
+                f(64 * word + i, new >> i & 1 == 1);
+                changed &= changed - 1;
+            }
+        });
     }
 }
 
@@ -638,7 +656,7 @@ mod tests {
 
     fn elements(s: &Set) -> BTreeSet<u32> {
         let mut out = BTreeSet::new();
-        Set::new_as(s).difference(s, &mut |x, there| {
+        Set::new_as(s).difference(s, |x, there| {
             assert!(there);
             out.insert(x);
         });
@@ -711,8 +729,9 @@ mod tests {
     proptest! {
         #[test]
         fn a_set_is_what_was_put_in((bound, [(s, b), (t, c), (u, _)]) in sets()) {
-            // What is in both.
-            let s_and_u = Through::default().go(&s, &Through::default().go(&s, &u, &Set::new_as(&s), false), &Set::new_as(&s), false);
+            let s_and_u = s.meet(&u);
+            let both: BTreeSet<u32> = b.intersection(&elements(&u)).copied().collect();
+            prop_assert_eq!(elements(&s_and_u), both);
             prop_assert!(is_settled(&s));
             prop_assert_eq!(&elements(&s), &b);
             prop_assert_eq!(s.is_empty(), b.is_empty());
@@ -758,7 +777,7 @@ mod tests {
             prop_assert_eq!(s.first_difference(&t), apart.first().copied());
             let mut seen = Vec::new();
             let mut right = true;
-            s.difference(&t, &mut |x, there| {
+            s.difference(&t, |x, there| {
                 seen.push(x);
                 right &= there == c.contains(&x);
             });

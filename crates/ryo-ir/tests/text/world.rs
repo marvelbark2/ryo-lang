@@ -52,6 +52,19 @@ b0:
   return ()
 "#;
 
+/// A function `f5` with the signature of those in `shapes.rs`, for an image in
+/// which they can be read.
+pub const NOTHING: &str = r#"
+fn f5 "it" function src0:9:0 suspending (t4 borrow, t1 borrow, t0 borrow, t13 move) -> (t1)
+  r0: ref t4
+  r1: t1
+  r2: t0
+  r3: own t13
+b0:
+  release r3
+  return (r1)
+"#;
+
 /// A builder with the tables, in which the functions of these texts are
 /// declared, by their first lines.
 pub fn world(texts: &[&str]) -> ImageBuilder {
@@ -202,4 +215,19 @@ pub fn there_and_back(image: &Image) -> String {
     let again = again.finish().expect("the same image");
     assert!(print(&again) == text, "{text}");
     text
+}
+
+/// The text of functions without their maps, as [`text::assemble`] asks for.
+/// Nothing else in the text may look like one.
+pub fn without_maps(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        // A name can hold anything, and the first line has no map.
+        let maps = [" keeps (", " owned (", " live ("];
+        let start = maps.iter().filter_map(|m| line.find(m)).min();
+        let start = start.filter(|_| !line.starts_with("fn "));
+        out += &line[..start.unwrap_or(line.len())];
+        out.push('\n');
+    }
+    out
 }
