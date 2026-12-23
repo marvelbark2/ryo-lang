@@ -1,0 +1,7 @@
+type Stay { nights: int, guests: int, require nights>0 else "a night at least" }
+
+type Visit {
+  nights: int
+  guests: int
+  require nights * guests <= 90 else "a berth is let for ninety nights at most, counted for each guest on board"
+}

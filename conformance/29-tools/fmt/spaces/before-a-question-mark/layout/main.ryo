@@ -1,0 +1,1 @@
+type Berth { name?: str, ship: str?, days: [int?] }

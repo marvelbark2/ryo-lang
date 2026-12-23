@@ -1,0 +1,1 @@
+let berth = { name: "North Quay", length: 240, depth: 14, crane: "the tall one by the gate", lamps: 12 }

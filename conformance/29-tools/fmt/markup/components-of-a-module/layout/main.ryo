@@ -1,0 +1,5 @@
+get "/desk" with { public: true } {
+  <main>
+    <desk.Panel title="Today" />
+  </main>
+}

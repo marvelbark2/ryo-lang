@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment after an opening brace stays on its line"
+rules = ["R-29.2-T1-6", "R-2.3-1"]
+issues = ["SFI-270"]

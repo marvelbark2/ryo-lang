@@ -1,0 +1,1 @@
+fn word(n: int) -> str { if n == 0 { "none" } else if n == 1 { "one" } else { "many" } }

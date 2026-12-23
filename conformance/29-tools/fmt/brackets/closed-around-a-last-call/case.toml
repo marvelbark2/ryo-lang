@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a call whose last argument is a call that has to break does not break its own brackets"
+rules = ["R-29.2-T1-6", "G-call_args"]
+issues = ["SFI-270"]

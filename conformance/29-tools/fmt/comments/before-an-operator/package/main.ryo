@@ -1,0 +1,5 @@
+fn open(hour: int, holiday: bool) -> bool {
+  let yes = hour > 8 // not earlier
+      && !holiday
+  yes
+}

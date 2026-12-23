@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the names of a use have a comma each when their author began them on a new line"
+rules = ["R-29.2-T1-6", "G-use_decl"]
+issues = ["SFI-270"]

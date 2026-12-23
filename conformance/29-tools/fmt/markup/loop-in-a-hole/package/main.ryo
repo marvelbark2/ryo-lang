@@ -1,0 +1,7 @@
+fn Jars(names: [str]) -> html {
+  <ul>
+    {for name in names {
+      <li>{name}</li>
+    }}
+  </ul>
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a call whose last argument is a function with a broken body does not break its own brackets"
+rules = ["R-29.2-T1-6", "G-call_args", "G-lambda"]
+issues = ["SFI-270"]

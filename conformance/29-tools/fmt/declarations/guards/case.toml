@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a guard of a group is a line like a requirement in a body"
+rules = ["R-29.2-T1-6", "G-group_member", "G-require_stmt"]
+issues = ["SFI-270"]

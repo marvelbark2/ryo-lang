@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the attributes of a tag that fits share its line, wherever their author broke it"
+rules = ["R-29.2-T1-6", "G-attribute", "R-2.10-2"]
+issues = ["SFI-270"]

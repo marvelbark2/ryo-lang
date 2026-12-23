@@ -1,0 +1,14 @@
+type Boat { name: str, crew: int }
+
+fn moor(boat: Boat, berth: str, note: str) -> str { "{boat.name} at {berth}: {note}" }
+
+fn arrive() -> str {
+  moor(
+    {
+      name: "Ada"
+      crew: 4
+    },
+    "the second berth of the northern quay",
+    "she leaves again with the morning tide",
+  )
+}

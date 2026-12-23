@@ -1,0 +1,4 @@
+kind = "accept"
+title = "one blank stands between the verb, the path, the parameters, the options and the body"
+rules = ["R-29.2-T1-6", "G-PATH", "G-route_decl", "G-options"]
+issues = ["SFI-270"]

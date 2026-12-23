@@ -1,0 +1,4 @@
+client tides with { base: "https://tides.example" } {
+  fn at(place: str, day: date) -> [decimal] = get "/at/{place}" with { retries: 2 }
+  fn forget(place: str) = delete "/at/{place}"
+}

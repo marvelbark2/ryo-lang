@@ -1,0 +1,5 @@
+fn each_pair(low: str, high: str, step: (str, str) -> void) { step(low, high) }
+
+fn idle() {
+  each_pair("ebb", "flow") { low, high => }
+}

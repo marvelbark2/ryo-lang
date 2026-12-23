@@ -1,0 +1,8 @@
+fn Hours() -> html {
+  <p>
+  We open at   nine
+        and close at
+    <b>six</b>, but not
+  on Sundays.
+  </p>
+}

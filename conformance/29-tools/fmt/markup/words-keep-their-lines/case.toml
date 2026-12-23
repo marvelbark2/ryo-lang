@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the lines of a text are indented and neither joined nor parted, and the blanks between its words stay"
+rules = ["R-29.2-T1-6", "R-2.10-P4", "G-child"]
+issues = ["SFI-270"]

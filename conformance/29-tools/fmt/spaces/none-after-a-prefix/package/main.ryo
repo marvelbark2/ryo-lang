@@ -1,0 +1,1 @@
+fn below(depth: int, dry: bool) -> bool { ! dry && depth < - 3 }

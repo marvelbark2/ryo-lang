@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the brace of a record that its author began on a new line may stand in column 100 behind whole parameters"
+rules = ["R-29.2-T1-6", "G-fn_decl", "G-params", "G-record_type"]
+issues = ["SFI-270"]

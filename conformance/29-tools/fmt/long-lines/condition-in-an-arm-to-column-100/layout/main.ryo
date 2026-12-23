@@ -1,0 +1,6 @@
+fn sails(day: int, crew_is_complete: bool, tide_is_high: bool, papers_are_here: bool) -> bool {
+  match day {
+    12 => crew_is_complete && tide_is_high && papers_are_here && crew_is_complete != papers_are_here
+    _ => false
+  }
+}

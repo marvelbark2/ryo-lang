@@ -1,0 +1,11 @@
+fn sing(verse: str, times: (int) -> int) -> str { "{verse} {times(1)}" }
+
+fn evening() -> str {
+  sing("
+    The tide is low,
+    the boats lie still.
+  ", n => {
+    let more = n + 1
+    more * 2
+  })
+}

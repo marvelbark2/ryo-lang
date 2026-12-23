@@ -1,0 +1,11 @@
+type Spot { x: int, y: int }
+type Peak { ... Spot, height: int }
+
+fn raise(p: Peak) -> Peak { { ... p, height: p.height + 1 } }
+
+fn others(xs: [int]) -> int {
+  match xs {
+    [_, ... rest] => rest.len()
+    _ => 0
+  }
+}

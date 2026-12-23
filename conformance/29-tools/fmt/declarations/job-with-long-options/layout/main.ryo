@@ -1,0 +1,10 @@
+job remind(ship: str, berth: int) with {
+  retries: 2
+  backoff: 10s
+  timeout: 1m
+  unique: 1h
+  concurrency: 4
+  queue: "slow"
+} {
+  log.info("{ship} leaves {berth}")
+}

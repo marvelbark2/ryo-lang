@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment breaks the braces it stands in, though all would fit on one line without it"
+rules = ["R-29.2-T1-6", "R-2.3-1", "G-record_lit"]
+issues = ["SFI-270"]

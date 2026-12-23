@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the parameters of a client's function that do not fit stand on a line each with a comma after each"
+rules = ["R-29.2-T1-6", "G-client_fn", "G-params"]
+issues = ["SFI-270"]

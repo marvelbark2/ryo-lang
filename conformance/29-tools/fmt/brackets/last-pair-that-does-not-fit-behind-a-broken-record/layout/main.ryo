@@ -1,0 +1,16 @@
+type Crew { name: str, crew: int }
+
+fn label(street: str, door: int, floor: str) -> str { "{street} {door} {floor}" }
+
+fn moor_beside_the_northern_quay(ship: Crew, at: str) -> str { "{ship.name} {at}" }
+
+fn arrive() -> str {
+  moor_beside_the_northern_quay({
+    name: "Ada"
+    crew: 4
+  }, label(
+    "Upper Harbour Street, in the yard behind the old customs house and the tower",
+    14,
+    "second",
+  ))
+}

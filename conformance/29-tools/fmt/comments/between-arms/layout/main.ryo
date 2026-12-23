@@ -1,0 +1,9 @@
+fn size(cups: int) -> str {
+  match cups {
+    // An empty table.
+    0 => "none" // rare
+    // A guest alone.
+    1 => "one"
+    _ => "many"
+  }
+}

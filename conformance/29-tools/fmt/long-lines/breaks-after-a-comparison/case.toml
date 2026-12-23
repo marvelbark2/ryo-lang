@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a long comparison breaks after its operator"
+rules = ["R-29.2-T1-6", "G-compare", "G-compare_op", "R-2.9-2"]
+issues = ["SFI-270"]

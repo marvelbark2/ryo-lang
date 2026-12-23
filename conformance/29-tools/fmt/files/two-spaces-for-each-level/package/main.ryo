@@ -1,0 +1,6 @@
+fn stars(cloud: int) -> str {
+	if cloud > 3 {
+				return "none"
+    }
+        "many"
+}

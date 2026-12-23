@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a file that holds only white space becomes an empty file"
+rules = ["R-29.2-T1-6", "G-program"]
+issues = ["SFI-270"]

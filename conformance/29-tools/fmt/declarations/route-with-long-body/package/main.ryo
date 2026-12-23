@@ -1,0 +1,1 @@
+get "/harbour/rules" with { public: true } { "Every vessel reports to the harbour office before it leaves its berth." }

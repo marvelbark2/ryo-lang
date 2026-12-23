@@ -1,0 +1,11 @@
+fn Plan(mark: str) -> html {
+  <div>
+    <pre class="plan">
+  ~~~   ~~~  
+      <b   class = "here">{ mark }</b >
+
+
+   ^
+        </pre>
+  </div>
+}

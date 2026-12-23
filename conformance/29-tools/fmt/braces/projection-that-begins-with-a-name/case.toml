@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a broken projection has no commas, not even after a first name"
+rules = ["R-29.2-T1-6", "R-3.9-1g", "G-projection"]
+issues = ["SFI-270"]

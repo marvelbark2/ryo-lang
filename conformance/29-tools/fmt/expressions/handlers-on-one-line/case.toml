@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a short handler stays on the line of the call it guards"
+rules = ["R-29.2-T1-6", "G-catch_expr", "G-handler"]
+issues = ["SFI-270"]

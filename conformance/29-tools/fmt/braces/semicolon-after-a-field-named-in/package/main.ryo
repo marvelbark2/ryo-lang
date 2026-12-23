@@ -1,0 +1,6 @@
+type Door { in: int, out: int }
+
+fn inside(d: Door) -> int {
+  let came = d.in; let left = d.out;
+  came - left
+}

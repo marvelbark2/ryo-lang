@@ -1,0 +1,8 @@
+fn label(town: str, street: str) -> str { "{town}, {street}" }
+
+fn home(new: bool) -> str {
+  let old = label("Saint-Pierre-sur-Mer by the old lighthouse", "Upper Harbour Street, the second yard")
+  let make = (yard: int) => label("Saint-Pierre-sur-Mer by the new lighthouse", "Lower Harbour Street")
+  if new { return make(2) }
+  return label("Saint-Pierre-sur-Mer, no longer by any lighthouse", "Upper Harbour Street, the first yard")
+}

@@ -1,0 +1,6 @@
+let dawn = 6
+
+let noon = 12
+let dusk = 20
+
+let night = 23

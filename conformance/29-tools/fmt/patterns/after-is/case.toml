@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a test against a pattern has one blank on each side of its word"
+rules = ["R-29.2-T1-6", "G-compare", "G-pattern", "R-2.9-T1-1"]
+issues = ["SFI-270"]

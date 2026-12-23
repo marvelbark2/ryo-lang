@@ -1,0 +1,9 @@
+fn Chart(title: str, source: str, note: str) -> html { <p title={title}>{source}: {note}</p> }
+
+fn Tides() -> html {
+  <Chart
+    title="The tides of the northern harbour"
+    source="The harbour office"
+    note="Drawn every morning"
+  />
+}

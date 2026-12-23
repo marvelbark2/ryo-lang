@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the records of a broken list stay on one line each when they fit"
+rules = ["R-29.2-T1-6", "G-list_lit", "G-record_lit"]
+issues = ["SFI-270"]

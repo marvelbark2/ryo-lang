@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the lines inside an element with a long tag are one level deeper than its brackets"
+rules = ["R-29.2-T1-6", "G-element", "G-attribute"]
+issues = ["SFI-270"]

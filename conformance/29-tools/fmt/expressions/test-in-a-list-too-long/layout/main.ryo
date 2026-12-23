@@ -1,0 +1,5 @@
+fn is_harbour(name_of_the_town: str) -> bool {
+  let known = name_of_the_town in
+    ["Bergen", "Esbjerg", "Rotterdam", "Zeebrugge", "Bilbao", "Lisbon", "Cork"]
+  known
+}

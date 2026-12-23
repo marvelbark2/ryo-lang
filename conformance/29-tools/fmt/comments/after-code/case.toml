@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment after code stands one blank behind it, and its own text does not change"
+rules = ["R-29.2-T1-6", "R-2.3-1"]
+issues = ["SFI-270"]

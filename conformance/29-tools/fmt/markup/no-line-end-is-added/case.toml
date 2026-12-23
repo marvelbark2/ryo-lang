@@ -1,0 +1,4 @@
+kind = "accept"
+title = "children that share a line stay together, however long the line is"
+rules = ["R-29.2-T1-6", "G-content", "R-2.10-P4"]
+issues = ["SFI-270"]

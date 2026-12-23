@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an attribute whose author put its value on its own line keeps it there, and its tag is broken though it would fit"
+rules = ["R-29.2-T1-6", "G-attribute", "G-hole", "R-2.10-2"]
+issues = ["SFI-270"]

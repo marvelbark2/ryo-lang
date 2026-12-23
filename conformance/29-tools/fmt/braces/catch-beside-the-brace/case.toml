@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a catch goes on on the line of the brace or bracket before it"
+rules = ["R-29.2-T1-6", "G-catch_expr", "G-handler", "R-3.9-1c", "R-2.9-3"]
+issues = ["SFI-270"]

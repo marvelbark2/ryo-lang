@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a requirement in a type is laid out like a field, and its else goes to the next line when it does not fit"
+rules = ["R-29.2-T1-6", "G-invariant", "G-type_member"]
+issues = ["SFI-270"]

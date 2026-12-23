@@ -1,0 +1,9 @@
+fn price(town: str, street: str) -> int {
+  if town == street { throw NotFound("street") }
+  town.len()
+}
+
+fn price_or(low: int) -> int {
+  let found = price("Saint-Pierre-sur-Mer by the old lighthouse", "Upper Harbour Street") catch _ => low
+  found
+}

@@ -1,0 +1,5 @@
+fn due(berth: int) -> int {
+  let sum = // by the week
+    berth * 7
+  sum
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a block of one name alone that had its semicolon in front of the name has it behind the name"
+rules = ["R-29.2-T1-6", "R-3.9-1f", "G-block"]
+issues = ["SFI-270", "SFI-210"]

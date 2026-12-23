@@ -1,0 +1,7 @@
+fn Price(price: int) -> html {
+  <p>
+    {
+    price
+      }
+  </p>
+}

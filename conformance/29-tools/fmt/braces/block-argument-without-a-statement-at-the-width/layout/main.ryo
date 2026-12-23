@@ -1,0 +1,9 @@
+fn each_pair(low: str, high: str, step: (str, str) -> void) { step(low, high) }
+
+fn idle() {
+  each_pair("the ebb that sets before noon", "the flow that begins before evening") { low, high => }
+  each_pair(
+    "the ebb that sets before noon",
+    "the flow that begins before evenings",
+  ) { low, high => }
+}

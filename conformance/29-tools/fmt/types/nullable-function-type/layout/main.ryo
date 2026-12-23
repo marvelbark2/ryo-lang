@@ -1,0 +1,1 @@
+type Maker = { now: () -> int?, later: (() -> int)? }

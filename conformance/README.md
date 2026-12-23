@@ -31,6 +31,10 @@ its rules are compared with theirs, by
 cargo test -p ryo-syntax --test conformance
 ```
 
+The same test runs the formatter over the cases of `29-tools/fmt`. Each of them
+holds its program twice, as somebody wrote it and as it is to be laid out; the
+[README](29-tools/fmt/README.md) there describes the layout.
+
 Executing the cases needs the driver adapter (T-TL-01), which uses the
 driver-side mode selection of T-TL-03. Suites run through this command, the
 `ryo-conform` crate's own, rather than through `ryo test`: the `ryo` command

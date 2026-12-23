@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a short body that its author wrote on one line stays there"
+rules = ["R-29.2-T1-6", "G-block"]
+issues = ["SFI-270"]

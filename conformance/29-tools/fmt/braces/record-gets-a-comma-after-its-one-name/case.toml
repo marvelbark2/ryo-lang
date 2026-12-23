@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record of one name alone gets a comma when it has to be broken"
+rules = ["R-29.2-T1-6", "R-3.9-1f", "G-rec_entry"]
+issues = ["SFI-270", "SFI-210"]

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a call stays closed when the pair it ends with is too long behind the record as well"
+rules = ["R-29.2-T1-6", "G-call_args", "G-record_lit"]
+issues = ["SFI-270"]

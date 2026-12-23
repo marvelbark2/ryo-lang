@@ -1,0 +1,8 @@
+fn label(town: str, street: str) -> str { "{town}, {street}" }
+
+fn Home() -> html {
+  <p title={label(
+    "Bergen",
+    "Upper Harbour Street",
+  )}>Home</p>
+}

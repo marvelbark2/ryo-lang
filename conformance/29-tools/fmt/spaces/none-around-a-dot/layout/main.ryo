@@ -1,0 +1,3 @@
+fn letters(word: str, other: str?) -> int {
+  word.trim().len() + (other?.len() ?? 0)
+}

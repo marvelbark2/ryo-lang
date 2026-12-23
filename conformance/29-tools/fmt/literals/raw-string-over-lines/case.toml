@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the lines of a raw string do not move either, nor do the tabs in them"
+rules = ["R-29.2-T1-6", "R-2.7-P2"]
+issues = ["SFI-270"]

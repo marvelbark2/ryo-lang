@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a minus or an exclamation mark before an operand touches it"
+rules = ["R-29.2-T1-6", "G-unary"]
+issues = ["SFI-270"]

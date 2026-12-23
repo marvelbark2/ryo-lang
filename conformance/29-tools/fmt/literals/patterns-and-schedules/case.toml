@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the text of a pattern, of a schedule and of a command stays as it is"
+rules = ["R-29.2-T1-6", "R-2.7-T2-2", "R-2.7-T2-3", "R-2.7-T2-4"]
+issues = ["SFI-270"]
+needs = ["database"]

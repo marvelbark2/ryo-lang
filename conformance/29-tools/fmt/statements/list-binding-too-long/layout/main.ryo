@@ -1,0 +1,10 @@
+fn best(names: [str]) -> str {
+  let [
+    name_of_the_winner,
+    name_of_the_second,
+    name_of_the_third,
+    name_of_the_fourth,
+    ...the_others
+  ] = names
+  "{name_of_the_winner} {name_of_the_second} {name_of_the_third}, {the_others.len()} others"
+}

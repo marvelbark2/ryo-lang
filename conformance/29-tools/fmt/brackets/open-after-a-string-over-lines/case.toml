@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a call with a string of several lines before its last block has every argument on a line"
+rules = ["R-29.2-T1-6", "G-call_args", "R-2.7-T1-7"]
+issues = ["SFI-270"]

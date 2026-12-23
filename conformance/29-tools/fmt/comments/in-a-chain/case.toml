@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment in a chain stays between the same two calls, and the chain breaks at each of them"
+rules = ["R-29.2-T1-6", "R-2.3-1", "G-postfix", "R-2.9-3"]
+issues = ["SFI-270"]

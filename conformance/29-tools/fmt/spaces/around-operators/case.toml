@@ -1,0 +1,4 @@
+kind = "accept"
+title = "one blank stands on each side of an operator between two operands"
+rules = ["R-29.2-T1-6", "G-additive", "G-term", "G-compare", "G-and_expr", "G-or_expr", "G-coalesce"]
+issues = ["SFI-270"]

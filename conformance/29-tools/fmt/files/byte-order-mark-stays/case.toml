@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a file that begins with a byte order mark keeps it"
+rules = ["R-29.2-T1-6", "R-2.1-1"]
+issues = ["SFI-270"]

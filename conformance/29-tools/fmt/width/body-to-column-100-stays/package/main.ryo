@@ -1,0 +1,1 @@
+fn motto(town: str) -> str { "The town of {town} welcomes every vessel that comes in from the sea" }

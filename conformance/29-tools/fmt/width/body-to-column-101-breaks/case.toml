@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a function that would end in column 101 has its body on its own line"
+rules = ["R-29.2-T1-6"]
+issues = ["SFI-270"]

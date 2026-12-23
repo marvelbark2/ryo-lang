@@ -1,0 +1,5 @@
+fn book(nights: int) -> int {
+  require nights >= 1
+    else "one night at least"
+  nights
+}

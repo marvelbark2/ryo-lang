@@ -1,0 +1,10 @@
+fn crates_on(rows: [int]) -> int {
+  var sum = 0
+  for row in rows {
+    if row > 0 {
+      sum += row
+    }
+  // An empty row does not count.
+  }
+  sum
+}

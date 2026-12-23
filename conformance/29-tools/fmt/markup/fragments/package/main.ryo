@@ -1,0 +1,6 @@
+fn Receipt(code: str) -> html {
+  <>
+  <h2>Order {code}</h2>
+      It is on its way.<></>
+    </>
+}

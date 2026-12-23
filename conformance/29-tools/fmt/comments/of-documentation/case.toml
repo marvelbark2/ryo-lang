@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a documentation comment stays before its declaration, without the blanks at the ends of its lines"
+rules = ["R-29.2-T1-6", "R-2.3-2"]
+issues = ["SFI-270"]

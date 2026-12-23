@@ -1,0 +1,5 @@
+enum CoastalShippingDistrict { north, south }
+enum SeasonalWeatherWarning { calm, gale }
+enum PassengerVesselCategory { ferry, liner }
+
+type Sailings = map<CoastalShippingDistrict,map<SeasonalWeatherWarning,map<PassengerVesselCategory,int>>>

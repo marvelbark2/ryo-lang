@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a use too long for one line is written one name to a line with a comma after each"
+rules = ["R-29.2-T1-6", "G-use_decl"]
+issues = ["SFI-270"]

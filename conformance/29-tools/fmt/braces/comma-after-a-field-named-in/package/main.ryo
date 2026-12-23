@@ -1,0 +1,8 @@
+type Door { in: int, out: int, name: str }
+
+fn traffic(d: Door) -> Door.{ in, out } {
+  d.{
+    in,
+    out,
+  }
+}

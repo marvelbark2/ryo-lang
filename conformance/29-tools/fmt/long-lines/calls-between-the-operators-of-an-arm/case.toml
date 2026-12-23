@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the operators of an arm break around a row of calls, which stays whole even where it is still too long"
+rules = ["R-29.2-T1-6", "G-arm", "G-coalesce", "G-postfix", "R-2.9-3"]
+issues = ["SFI-270"]

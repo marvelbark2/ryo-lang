@@ -1,0 +1,8 @@
+fn size(cups: int) -> str {
+  match cups {
+    0 => "none"
+
+    1 => "one"
+    _ => "many"
+  }
+}

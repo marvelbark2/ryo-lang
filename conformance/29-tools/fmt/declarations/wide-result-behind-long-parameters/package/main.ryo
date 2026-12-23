@@ -1,0 +1,3 @@
+fn entry_of(ship: str, berth: int, nights: int, crew: int, flag: str, harbour: str, captain: str) -> { ship: str, berth: int, nights: int, crew: int, flag: str, harbour: str, captain: str, paid: bool } {
+  { ship, berth, nights, crew, flag, harbour, captain, paid: false }
+}

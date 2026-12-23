@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the semicolon stays in front of a function that ignores what it is given, for the wildcard would become a parameter of the block"
+rules = ["R-29.2-T1-6", "R-3.9-2", "G-trailing_block", "G-lambda_head"]
+issues = ["SFI-270"]

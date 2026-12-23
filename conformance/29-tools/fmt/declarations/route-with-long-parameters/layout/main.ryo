@@ -1,0 +1,10 @@
+get "/berths/{number}" (
+  number: int,
+  from: date?,
+  until: date?,
+  crew: int = 3,
+  flag: str = "none",
+  dry: bool = false,
+) with { public: true } {
+  "{number} {crew} {flag} {dry} {from == until}"
+}

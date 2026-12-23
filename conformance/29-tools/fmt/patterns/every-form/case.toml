@@ -1,0 +1,4 @@
+kind = "accept"
+title = "patterns have the blanks of the values they look like"
+rules = ["R-29.2-T1-6", "G-alt", "G-pat_fields", "G-field_pat", "G-list_pats", "G-pat_literal", "G-pat_range"]
+issues = ["SFI-270"]

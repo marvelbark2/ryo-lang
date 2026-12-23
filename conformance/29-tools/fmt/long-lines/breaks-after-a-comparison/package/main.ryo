@@ -1,0 +1,4 @@
+fn agreed(price_in_the_letter_of_may: int, price_in_the_book_of_the_harbour: int) -> bool {
+  let same = price_in_the_letter_of_may * 100 + 2500 == price_in_the_book_of_the_harbour * 100 - 1750
+  same
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a map too long for one line is written one entry to a line with a comma after each"
+rules = ["R-29.2-T1-6", "G-map_lit", "G-map_entry"]
+issues = ["SFI-270"]

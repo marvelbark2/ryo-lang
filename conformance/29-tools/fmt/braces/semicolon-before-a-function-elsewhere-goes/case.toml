@@ -1,0 +1,4 @@
+kind = "accept"
+title = "where a name before an arrow cannot be taken for a parameter of the braces, no semicolon stays in front of it"
+rules = ["R-29.2-T1-6", "R-3.9-1a", "R-3.9-2", "G-block", "G-trailing_block"]
+issues = ["SFI-270"]

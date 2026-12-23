@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the body of a context that does not fit stands on its own line"
+rules = ["R-29.2-T1-6", "G-context_decl"]
+issues = ["SFI-270"]

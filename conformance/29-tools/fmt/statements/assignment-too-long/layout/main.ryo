@@ -1,0 +1,8 @@
+fn bill(berth_for_the_week: int, water_and_power: int, crane_by_the_hour: int) -> int {
+  var due = 0
+  due += berth_for_the_week * 2 +
+    water_and_power * 3 +
+    crane_by_the_hour * 4 +
+    berth_for_the_week.div(7)
+  due
+}

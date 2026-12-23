@@ -1,0 +1,8 @@
+type Stay { harbour: str, berth: int, nights: int, crew: int, flag: str }
+
+fn told(stay: Stay) -> str {
+  match stay {
+    { harbour: "Bergen" | "Leith" | "Cork", berth: 1..12, nights: 1..14, crew, flag: "none" | "white" } => "{crew} men"
+    _ => "nobody"
+  }
+}

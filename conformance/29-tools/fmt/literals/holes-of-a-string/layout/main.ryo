@@ -1,0 +1,1 @@
+fn sum(a: int, b: int) -> str { "{a+b} is {  a  } and {b}" }

@@ -1,0 +1,2 @@
+type Plain { a: bool , b: int , c: decimal , d: float , e: str }
+type Large { a: bytes , b: time , c: date , d: duration , e: json , f: map < str,int >  }

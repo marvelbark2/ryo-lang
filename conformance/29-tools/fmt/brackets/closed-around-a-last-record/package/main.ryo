@@ -1,0 +1,7 @@
+type Boat { name: str, crew: int, flag: str, home: str }
+
+fn enter(book: str, boat: Boat) -> str { "{book}: {boat.name}" }
+
+fn arrive() -> str {
+  enter("arrivals", { name: "Ada of Bergen", crew: 4, flag: "red with a white cross", home: "the northern harbour of Bergen" })
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "names bound out of a record stand in braces like entries, and names bound out of a list in brackets"
+rules = ["R-29.2-T1-6", "G-let_stmt", "G-binding", "G-bind_field"]
+issues = ["SFI-270"]

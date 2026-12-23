@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a test has one blank on each side of its name"
+rules = ["R-29.2-T1-6", "G-test_decl"]
+issues = ["SFI-270"]

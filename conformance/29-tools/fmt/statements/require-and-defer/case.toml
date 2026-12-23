@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a requirement and a deferred call have one blank between their parts"
+rules = ["R-29.2-T1-6", "G-require_stmt", "G-defer_stmt", "G-unary"]
+issues = ["SFI-270"]

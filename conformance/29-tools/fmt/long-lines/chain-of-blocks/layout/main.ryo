@@ -1,0 +1,9 @@
+type Ship { name: str, length: int }
+
+fn names(ships: [Ship]) -> [str] {
+  ships.filter { it.length > 100 }
+    .map { it.name.trim() }
+    .filter { !it.is_empty() }
+    .map { it.upper() }
+    .sorted()
+}

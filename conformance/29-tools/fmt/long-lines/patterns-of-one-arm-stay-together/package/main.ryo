@@ -1,0 +1,6 @@
+fn is_harbour(town: str) -> bool {
+  match town {
+    "Bergen" | "Esbjerg" | "Rotterdam" | "Zeebrugge" | "Le Havre" | "Bilbao" | "Lisbon" | "Cork" | "Leith" => true
+    _ => false
+  }
+}

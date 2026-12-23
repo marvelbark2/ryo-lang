@@ -31,3 +31,8 @@ harness = false
 [[bench]]
 name = "lex"
 harness = false
+
+# The formatter: at least 20 MiB/s over a program of many items.
+[[bench]]
+name = "fmt"
+harness = false

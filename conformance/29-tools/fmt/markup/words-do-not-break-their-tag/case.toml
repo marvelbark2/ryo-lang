@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a tag that fits is not broken because the words after it do not"
+rules = ["R-29.2-T1-6", "G-element", "R-2.10-P4"]
+issues = ["SFI-270"]

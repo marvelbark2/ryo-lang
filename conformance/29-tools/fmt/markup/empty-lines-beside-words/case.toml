@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the empty lines beside words all stay"
+rules = ["R-29.2-T1-6", "R-2.10-P4"]
+issues = ["SFI-270"]

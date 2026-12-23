@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a body after a condition is a body whatever it holds, so a name alone needs no semicolon there"
+rules = ["R-29.2-T1-6", "R-3.9-1a", "G-if_expr"]
+issues = ["SFI-270", "SFI-210"]

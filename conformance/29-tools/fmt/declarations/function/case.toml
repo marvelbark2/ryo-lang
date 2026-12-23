@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the parts of a function's header have their blanks, and its name touches its brackets"
+rules = ["R-29.2-T1-6", "G-fn_decl", "G-params", "G-param", "G-type_params"]
+issues = ["SFI-270"]

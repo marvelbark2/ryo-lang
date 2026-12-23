@@ -1,0 +1,6 @@
+fn unlock(day: int) -> int {
+  defer log.info("done")
+  require day < 7 else NotFound("day")
+  if day == 3 { throw Conflict() }
+  day
+}

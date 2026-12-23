@@ -1,0 +1,10 @@
+fn Shelf() -> html {
+  <section>
+    <h2>Jars</h2>
+
+    <p>Plum</p>
+    <p>Fig</p>
+
+    <p>Quince</p>
+  </section>
+}

@@ -1,0 +1,7 @@
+fn label(town: str, street: str, door: int) -> str { "{town}, {street} {door}" }
+
+fn loud(text: str) -> str { text.upper() }
+
+fn home() -> str {
+  loud(label("Saint-Pierre-sur-Mer by the old lighthouse", "Upper Harbour Street, the second yard", 14))
+}

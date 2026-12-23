@@ -1,0 +1,5 @@
+fn notice(title: str, names: [str]) -> str { "{title}: {names.len()}" }
+
+fn arrivals() -> str {
+  notice("arrivals", ["Ada of Bergen", "Maid of Leith", "Star of Cork", "Rose of Lisbon", "Pearl of Bilbao", "Queen of Esbjerg"])
+}

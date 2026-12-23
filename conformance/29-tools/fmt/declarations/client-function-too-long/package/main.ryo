@@ -1,0 +1,3 @@
+client tides with { base: "https://tides.example" } {
+  fn at(place: str, day: date) -> [decimal] = get "/at/{place}" with { retries: 2, timeout: 3s, headers: ["x-unit": "metre"] }
+}

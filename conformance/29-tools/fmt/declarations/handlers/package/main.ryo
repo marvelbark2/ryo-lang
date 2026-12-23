@@ -1,0 +1,6 @@
+type Docked { ship: str, pier: int }
+
+fn note(d: Docked) { log.info(d.ship) }
+
+on Docked( d )with{name:"bell"}{log.info("ring for {d.ship}")}
+on Docked   with{name:"book"}=>note

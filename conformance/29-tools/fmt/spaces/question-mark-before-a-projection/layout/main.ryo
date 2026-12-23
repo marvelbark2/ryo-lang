@@ -1,0 +1,4 @@
+type Captain { name: str, years: int }
+type Ship { name: str, captain: Captain }
+
+type Crew = Ship.{ name, captain? .{ name } }

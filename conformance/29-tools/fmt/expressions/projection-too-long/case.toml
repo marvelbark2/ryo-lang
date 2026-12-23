@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a projection too long for one line is written one entry to a line, without commas, and the name before it stays beside it"
+rules = ["R-29.2-T1-6", "G-projection", "G-proj_entry"]
+issues = ["SFI-270"]

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the options of a group that do not fit stand on a line each without commas"
+rules = ["R-29.2-T1-6", "G-group_decl", "G-options"]
+issues = ["SFI-270"]

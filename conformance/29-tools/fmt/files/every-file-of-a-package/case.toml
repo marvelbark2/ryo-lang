@@ -1,0 +1,4 @@
+kind = "accept"
+title = "each source file of a package is laid out by itself"
+rules = ["R-29.2-T1-6", "G-use_decl", "G-module_path"]
+issues = ["SFI-270"]

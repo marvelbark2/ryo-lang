@@ -1,0 +1,12 @@
+table Stay {
+  name_of_the_ship: str
+  arrived_in_the_harbour: date
+  number_of_the_berth_she_took: int
+  name_of_the_captain: str
+  unique(
+    arrived_in_the_harbour,
+    number_of_the_berth_she_took,
+    name_of_the_captain,
+    name_of_the_ship
+  )
+}

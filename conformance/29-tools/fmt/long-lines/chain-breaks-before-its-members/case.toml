@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a row of calls too long for its line goes on with one call on each line, the first beside the name it begins with"
+rules = ["R-29.2-T1-6", "G-postfix", "G-suffix", "R-2.9-3"]
+issues = ["SFI-270"]

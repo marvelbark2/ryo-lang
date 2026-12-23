@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the words that name types are followed by their brackets, and the arguments have a blank after each comma"
+rules = ["R-29.2-T1-6", "G-builtin", "G-type_name", "G-type_args"]
+issues = ["SFI-270"]

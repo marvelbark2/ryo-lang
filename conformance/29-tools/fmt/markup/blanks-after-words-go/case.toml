@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a line of text loses the blanks it ended with"
+rules = ["R-29.2-T1-6", "R-2.10-5"]
+issues = ["SFI-270"]

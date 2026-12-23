@@ -1,0 +1,4 @@
+kind = "accept"
+title = "line ends among the arguments of a call in an attribute go when the call fits, and do not break the tag"
+rules = ["R-29.2-T1-6", "G-attribute", "G-hole", "G-call_args"]
+issues = ["SFI-270"]

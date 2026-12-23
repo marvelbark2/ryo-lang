@@ -1,0 +1,11 @@
+fn empty() -> {
+  ship: str
+  berth: int
+  nights: int
+  crew: int
+  flag: str
+  master: str
+  paid: bool
+} {
+  { ship: "none", berth: 0, nights: 0, crew: 0, flag: "none", master: "nobody", paid: true }
+}

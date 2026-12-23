@@ -1,0 +1,5 @@
+fn adder() -> (int) -> int { ; n => n + 1 }
+
+fn apply(make: (int) -> (int) -> int) -> int { make(3)(4) }
+
+fn seven() -> int { apply { a => ; b => a + b } }

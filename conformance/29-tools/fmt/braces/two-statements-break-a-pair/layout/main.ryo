@@ -1,0 +1,4 @@
+fn greet(name: str) {
+  log.info("a guest")
+  log.info(name)
+}

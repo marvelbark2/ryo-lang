@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the parameters of a function type that do not fit stand on a line each, without a comma after the last"
+rules = ["R-29.2-T1-6", "G-fn_type"]
+issues = ["SFI-270"]

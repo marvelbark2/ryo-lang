@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the columns, words and conditions of a table have one blank between their parts"
+rules = ["R-29.2-T1-6", "G-table_decl", "G-column", "G-column_mod", "G-index_decl", "G-unique_decl"]
+issues = ["SFI-270"]
+needs = ["database"]

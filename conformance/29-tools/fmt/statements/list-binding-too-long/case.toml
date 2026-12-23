@@ -1,0 +1,4 @@
+kind = "accept"
+title = "names bound out of a list that do not fit stand on a line each, without a comma after the last"
+rules = ["R-29.2-T1-6", "G-binding"]
+issues = ["SFI-270"]

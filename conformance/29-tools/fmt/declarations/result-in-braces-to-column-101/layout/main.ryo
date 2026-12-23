@@ -1,0 +1,7 @@
+fn ticket(
+  ship: str,
+  berth: int,
+  nights: int,
+) -> { ship: str, berth: int, nights: int, paid: bool } {
+  { ship, berth, nights, paid: false }
+}

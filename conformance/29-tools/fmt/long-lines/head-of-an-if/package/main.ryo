@@ -1,0 +1,5 @@
+fn sail(crew_is_complete: bool, tide_is_high: bool, papers_are_signed: bool) {
+  if crew_is_complete && tide_is_high && papers_are_signed && crew_is_complete == papers_are_signed {
+    log.info("farewell")
+  }
+}

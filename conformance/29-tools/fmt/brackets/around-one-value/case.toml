@@ -1,0 +1,4 @@
+kind = "accept"
+title = "round brackets around a value that does not fit have that value on its own line"
+rules = ["R-29.2-T1-6", "G-primary"]
+issues = ["SFI-270"]

@@ -1,0 +1,3 @@
+client tides with { base: "https://tides.example" } {
+  fn between(place: str, first_day: date, last_day: date, unit: str = "metre", steps: int = 24) -> [decimal] = get "/{place}"
+}

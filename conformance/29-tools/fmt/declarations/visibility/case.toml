@@ -1,0 +1,4 @@
+kind = "accept"
+title = "one blank stands between pub or private and the declaration"
+rules = ["R-29.2-T1-6", "G-item"]
+issues = ["SFI-270"]

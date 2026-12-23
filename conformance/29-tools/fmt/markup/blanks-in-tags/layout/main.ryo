@@ -1,0 +1,3 @@
+fn Note(word: str) -> html {
+  <p class="note" id='n' title={word}>{word}<br /><hr /><i></i></p>
+}

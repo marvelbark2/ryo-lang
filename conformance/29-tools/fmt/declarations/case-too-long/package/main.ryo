@@ -1,0 +1,4 @@
+enum Notice {
+  arrived(ship: str, berth: int, crew: int, flag: str = "none", from: str = "unknown", nights: int = 1)
+  cancelled
+}

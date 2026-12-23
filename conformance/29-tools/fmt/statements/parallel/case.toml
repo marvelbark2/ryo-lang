@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the branches of a parallel statement stand on a line each, and a single one may share the line of the braces"
+rules = ["R-29.2-T1-6", "G-parallel_stmt"]
+issues = ["SFI-270"]

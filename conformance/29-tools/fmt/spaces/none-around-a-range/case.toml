@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the dots of a range touch both ends, in an expression as in a type"
+rules = ["R-29.2-T1-6", "G-range", "G-range_spec"]
+issues = ["SFI-270"]

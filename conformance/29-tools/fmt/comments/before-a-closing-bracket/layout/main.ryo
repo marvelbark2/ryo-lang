@@ -1,0 +1,5 @@
+let harbours = [
+  "Bergen",
+  "Leith",
+  // More are being built.
+]

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "documentation comments on fields and cases are laid out as comments are"
+rules = ["R-29.2-T1-6", "R-2.3-2", "G-record_body", "G-enum_decl"]
+issues = ["SFI-270"]

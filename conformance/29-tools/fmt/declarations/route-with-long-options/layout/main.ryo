@@ -1,0 +1,9 @@
+get "/berths" with {
+  public: true
+  timeout: 5s
+  max_body: 1kb
+  rate_limit: rate(60, per: 1m)
+  cors: cors.any()
+} {
+  "twelve"
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "semicolons at the ends of lines and on lines of their own are taken away"
+rules = ["R-29.2-T1-6", "G-seps", "G-sep"]
+issues = ["SFI-270"]

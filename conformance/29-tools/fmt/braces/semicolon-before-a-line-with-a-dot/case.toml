@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a statement keeps its semicolon where the line below starts with a dot"
+rules = ["R-29.2-T1-6", "R-2.9-3", "R-2.9-P7"]
+issues = ["SFI-270"]

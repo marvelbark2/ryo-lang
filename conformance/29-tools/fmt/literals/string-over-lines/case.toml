@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the lines of a string do not move with the statement they belong to"
+rules = ["R-29.2-T1-6", "R-2.7-T1-7", "R-2.7-P3"]
+issues = ["SFI-270"]

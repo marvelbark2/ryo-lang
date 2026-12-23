@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a block argument that has parameters and nothing else closes up, though its author began a new line after the arrow"
+rules = ["R-29.2-T1-6", "G-trailing_block", "G-block_params"]
+issues = ["SFI-270"]

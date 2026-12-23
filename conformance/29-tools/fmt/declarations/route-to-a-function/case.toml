@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a route to a function has one blank on each side of its arrow"
+rules = ["R-29.2-T1-6", "G-route_decl", "G-qual_lower"]
+issues = ["SFI-270"]

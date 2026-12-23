@@ -1,0 +1,6 @@
+let none : [ int ] = [ ]
+let ages : map<str, int> = [ : ]
+
+fn pick( xs : [ int ] , at : int ) -> int { max ( xs[ at ] , ( 1 + at ) ) }
+
+fn ask( ) -> int { pick( [ 4 , 5 ] , 1 ) }

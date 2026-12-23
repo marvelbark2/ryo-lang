@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the marks of a fragment add a level like tags, and an empty fragment closes up"
+rules = ["R-29.2-T1-6", "G-fragment"]
+issues = ["SFI-270"]

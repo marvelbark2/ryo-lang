@@ -1,0 +1,5 @@
+use yard.{ northern_berths, southern_berths, western_berths, floating_cranes, standing_cranes, dry_docks }
+
+fn places() -> int {
+  northern_berths + southern_berths + western_berths + floating_cranes + standing_cranes + dry_docks
+}

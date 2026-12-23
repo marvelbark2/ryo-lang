@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment may be the last line of a file"
+rules = ["R-29.2-T1-6", "R-2.3-1"]
+issues = ["SFI-270"]

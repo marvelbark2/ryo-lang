@@ -1,0 +1,6 @@
+fn words_left(day: int, words_of_the_harbour_master: [str]) -> int {
+  match day {
+    1 => words_of_the_harbour_master.sorted().reversed().unique().sorted().reversed().unique().sorted().len()
+    _ => 0
+  }
+}

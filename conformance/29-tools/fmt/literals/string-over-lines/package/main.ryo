@@ -1,0 +1,7 @@
+fn verse() -> str {
+        let text = "
+      Ebb  
+        and flow
+    "
+        text
+}

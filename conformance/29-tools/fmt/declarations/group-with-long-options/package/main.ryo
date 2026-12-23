@@ -1,0 +1,3 @@
+group "/harbour" with { public: true, timeout: 5s, rate_limit: rate(60, per: 1m), cors: cors.any(), max_body: 1kb } {
+  get "/berths" { 12 }
+}

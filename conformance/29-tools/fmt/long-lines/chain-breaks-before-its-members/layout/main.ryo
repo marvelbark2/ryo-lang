@@ -1,0 +1,8 @@
+fn guests(names: [str]) -> str {
+  names.filter(n => n.len() > 3)
+    .map(n => n.trim().upper())
+    .sorted()
+    .unique()
+    .take(10)
+    .join(" and then ")
+}

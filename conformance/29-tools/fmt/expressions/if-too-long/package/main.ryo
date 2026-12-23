@@ -1,0 +1,3 @@
+fn notice(open: bool) -> str {
+  if open { "The harbour office is open today from eight in the morning until the last ship is gone." } else { "The harbour office is closed today and opens again tomorrow at eight in the morning, sharp." }
+}

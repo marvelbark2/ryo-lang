@@ -1,0 +1,5 @@
+enum Cargo { crates(count: int), sand }
+
+fn crates_on(deck: Cargo) -> int {
+  if deck   is   .crates( count )&&count>0{count}else{0}
+}

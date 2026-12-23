@@ -1,0 +1,4 @@
+kind = "accept"
+title = "of the empty lines between two statements at most one stays"
+rules = ["R-29.2-T1-6", "G-block", "R-2.9-P6"]
+issues = ["SFI-270"]

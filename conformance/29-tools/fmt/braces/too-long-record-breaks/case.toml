@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record that does not fit on its line is written one entry to a line"
+rules = ["R-29.2-T1-6", "G-record_lit", "G-rec_entry"]
+issues = ["SFI-270"]

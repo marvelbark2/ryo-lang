@@ -1,0 +1,4 @@
+fn level(day: int) -> int {
+  day + 3
+  // Nothing is added at night.
+}

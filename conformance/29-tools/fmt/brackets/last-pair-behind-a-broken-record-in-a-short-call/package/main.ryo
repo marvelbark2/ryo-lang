@@ -1,0 +1,11 @@
+type Boat { name: str, crew: int }
+
+fn label(street: str, door: int) -> str { "{street} {door}" }
+
+fn moor(boat: Boat, at: str) -> str { "{boat.name} {at}" }
+
+fn arrive() -> str {
+  moor({
+    name: "Ada", crew: 4
+  }, label("Upper Harbour Street", 14))
+}

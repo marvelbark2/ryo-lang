@@ -1,0 +1,6 @@
+/// How high the water stands.
+fn level(day: int) -> int {
+  let low = 3 // at noon
+
+  low + day
+}

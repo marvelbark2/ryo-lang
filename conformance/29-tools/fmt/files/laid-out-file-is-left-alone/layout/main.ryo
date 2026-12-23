@@ -1,0 +1,12 @@
+/// The parts of a day.
+enum Part { morning, noon, night }
+
+/// Names a part.
+fn part_of(hour: int) -> Part {
+  if hour < 11 { return .morning }
+
+  // Noon is long here.
+  if hour < 15 { .noon } else { .night }
+}
+
+get "/part/{hour}" (hour: int) with { public: true } { part_of(hour) }

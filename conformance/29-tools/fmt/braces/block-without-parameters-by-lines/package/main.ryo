@@ -1,0 +1,5 @@
+fn loud(words: [str]) -> [str] {
+  words.map   {
+  it.upper()
+  }
+}

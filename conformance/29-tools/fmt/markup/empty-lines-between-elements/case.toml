@@ -1,0 +1,4 @@
+kind = "accept"
+title = "of the empty lines between two elements at most one stays"
+rules = ["R-29.2-T1-6", "G-content", "R-2.10-P4"]
+issues = ["SFI-270"]

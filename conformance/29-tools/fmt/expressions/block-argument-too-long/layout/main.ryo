@@ -1,0 +1,5 @@
+fn letters(names: [str]) -> [str] {
+  names.map { name =>
+    "Dear {name}, the harbour is open again, and your berth is waiting for you. Farewell!"
+  }
+}

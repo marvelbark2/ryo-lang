@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a chain breaks before a projection that follows a call"
+rules = ["R-29.2-T1-6", "G-projection", "R-2.9-3"]
+issues = ["SFI-270"]

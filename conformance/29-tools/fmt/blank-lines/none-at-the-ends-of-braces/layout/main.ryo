@@ -1,0 +1,5 @@
+fn rest(day: int) -> bool {
+  let last = day == 7
+
+  last
+}

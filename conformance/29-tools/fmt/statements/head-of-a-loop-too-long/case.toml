@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the call in the head of a loop that does not fit breaks inside its brackets"
+rules = ["R-29.2-T1-6", "G-for_stmt", "G-head_expr"]
+issues = ["SFI-270"]

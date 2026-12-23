@@ -1,0 +1,12 @@
+fn told(towns: [str]) -> int {
+  match towns {
+    [
+      "Bergen" | "Esbjerg",
+      "Rotterdam" | "Zeebrugge",
+      "Le Havre" | "Bilbao",
+      "Lisbon",
+      ...the_other_towns
+    ] => the_other_towns.len()
+    _ => 0
+  }
+}

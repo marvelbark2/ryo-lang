@@ -1,0 +1,5 @@
+group "/harbour" with { public: true } {
+  get "/berths" { 12 }
+
+  get "/ships" { 3 }
+}

@@ -1,0 +1,3 @@
+type Mast { height: int, sails: int, }
+enum Wind { calm, gale, }
+let mast = { height: 9, sails: 2, }

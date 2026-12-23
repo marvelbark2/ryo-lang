@@ -1,0 +1,1 @@
+get   "/tides/{day}"(day:int)with{public:true}{day}

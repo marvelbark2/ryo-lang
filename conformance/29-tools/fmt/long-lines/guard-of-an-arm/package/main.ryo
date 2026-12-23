@@ -1,0 +1,6 @@
+fn farewell(day: int, crew_is_complete: bool, tide_is_high: bool, papers_are_here: bool) -> str {
+  match day {
+    n if crew_is_complete && tide_is_high && papers_are_here && n > 0 && n < 366 => "Fair winds to you."
+    _ => "Not today."
+  }
+}

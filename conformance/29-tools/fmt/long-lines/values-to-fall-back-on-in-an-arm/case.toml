@@ -1,0 +1,4 @@
+kind = "accept"
+title = "in an arm too the values to fall back on stand below each other, each two blanks deeper than the arm"
+rules = ["R-29.2-T1-6", "G-arm", "G-coalesce", "R-2.9-3"]
+issues = ["SFI-270"]

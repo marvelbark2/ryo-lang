@@ -1,0 +1,7 @@
+fn size(cups: int) -> str {
+  match cups {
+    0 => "none"
+    _ => "many"
+    // Nobody counts further.
+  }
+}

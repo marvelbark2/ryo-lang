@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an empty line between the elements of a list goes when the list fits on one line"
+rules = ["R-29.2-T1-6", "G-list_lit"]
+issues = ["SFI-270"]

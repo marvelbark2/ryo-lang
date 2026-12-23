@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a test whether a list holds a value breaks after its word, and the list stays whole when it fits below"
+rules = ["R-29.2-T1-6", "G-compare", "R-2.9-T1-1"]
+issues = ["SFI-270"]

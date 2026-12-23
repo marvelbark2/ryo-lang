@@ -1,0 +1,12 @@
+type Boat { name: str, crew: int }
+type House { street: str, door: int, floor: str }
+
+fn moor_beside_the_quay(boat: Boat, at: House) -> str { "{boat.name} {at.street}" }
+
+fn arrive() -> str {
+  moor_beside_the_quay({
+    name: "Ada", crew: 4
+  }, {
+    street: "Upper Harbour Street", door: 14, floor: "second"
+  })
+}

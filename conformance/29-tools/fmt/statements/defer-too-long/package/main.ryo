@@ -1,0 +1,4 @@
+fn unlock(day: int) -> int {
+  defer log.info("closed", { day: day, opened: "at eight in the morning", closed: "at six in the evening", by: "the harbour master" })
+  day + 1
+}

@@ -10,8 +10,15 @@
 //! is looked at: the suite command of `ryo-conform` runs whole cases once
 //! `ryo-driver` can check a program.
 //!
+//! The cases of `conformance/29-tools/fmt` are here too, against the formatter
+//! alone, since each holds the files of its program as they are to be laid out
+//! (§29.2): see [`layout_cases`].
+//!
 //! The manifests are read here with `toml`, not with the loader of
 //! `ryo-conform`: that crate stands above this one.
+
+#[path = "fmt/steps.rs"]
+mod steps;
 
 use ryo_base::SourceDb;
 use ryo_syntax::parse::decl;
@@ -184,4 +191,106 @@ fn declaration_cases() {
 #[test]
 fn markup_cases() {
     check("03-grammar/markup", 140);
+}
+
+/// The files below `dir` by their paths from there, which `/` divides.
+fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut paths = Vec::new();
+    if dir.is_dir() {
+        files(dir, &|_| true, &mut paths);
+    }
+    let read = |path: PathBuf| {
+        let name = path.strip_prefix(dir).expect("a path below it");
+        let name = name.to_str().expect("a UTF-8 path").replace('\\', "/");
+        (name, fs::read(&path).expect("a file"))
+    };
+    paths.into_iter().map(read).collect()
+}
+
+/// `line` for a message: as it is, or quoted if some of it cannot be seen.
+fn visible(line: &str) -> String {
+    let hidden = |c: char| c.is_control() || c == '\u{feff}';
+    if line.contains(hidden) || line.ends_with(' ') {
+        format!("{line:?}")
+    } else {
+        line.to_owned()
+    }
+}
+
+/// The lines from the first to the last in which two texts differ, those of
+/// `expected` after a `-` and those of `found` after a `+`.
+fn difference(expected: &[u8], found: &[u8]) -> String {
+    let lines = |bytes: &[u8]| -> Vec<String> {
+        let text = String::from_utf8_lossy(bytes);
+        text.split('\n').map(visible).collect()
+    };
+    let (expected, found) = (lines(expected), lines(found));
+    let pairs = expected.iter().zip(&found);
+    let before = pairs.take_while(|(a, b)| a == b).count();
+    let (expected, found) = (&expected[before..], &found[before..]);
+    let pairs = expected.iter().rev().zip(found.iter().rev());
+    let after = pairs.take_while(|(a, b)| a == b).count();
+    let mut out = format!("from line {}:", before + 1);
+    for (sign, lines) in [('-', expected), ('+', found)] {
+        for line in &lines[..lines.len() - after] {
+            out.push_str(&format!("\n    {sign} {line}"));
+        }
+    }
+    out
+}
+
+/// Each case holds the files of a program twice: in `package/` as somebody
+/// wrote them, and in `layout/`, under the same paths, as the formatter must
+/// leave them, byte for byte. It must leave those of `layout/` as they are,
+/// and change nothing in either that [`same`](ryo_syntax::fmt::same) can see.
+#[test]
+fn layout_cases() {
+    let root = suite().join("29-tools/fmt");
+    let named = |p: &Path| p.file_name().is_some_and(|n| n == "case.toml");
+    let mut manifests = Vec::new();
+    if root.is_dir() {
+        files(&root, &named, &mut manifests);
+    }
+    assert!(manifests.len() >= 80, "only {} cases", manifests.len());
+
+    let mut wrong = Vec::new();
+    for manifest in &manifests {
+        let dir = manifest.parent().expect("a case directory");
+        let id = dir.strip_prefix(&root).expect("a path below the cases");
+        let (package, layout) = (tree(&dir.join("package")), tree(&dir.join("layout")));
+        let mut failed = |name: &str, what: String| {
+            wrong.push(format!("{}: {name}: {what}", id.display()));
+        };
+        if !package.keys().any(|name| name.ends_with(".ryo")) {
+            failed("package", "it holds no source file".to_owned());
+        }
+        for name in layout.keys().filter(|name| !package.contains_key(*name)) {
+            failed(name, "it is in `layout/` only".to_owned());
+        }
+        for (name, source) in &package {
+            let Some(expected) = layout.get(name) else {
+                failed(name, "it is in `package/` only".to_owned());
+                continue;
+            };
+            // Only source files are formatted.
+            let found = if name.ends_with(".ryo") {
+                steps::rewrite(source)
+            } else {
+                Ok(source.clone())
+            };
+            match found {
+                Ok(found) if found == *expected => {}
+                Ok(found) => failed(name, difference(expected, &found)),
+                Err(steps::Kept::Refused(refusal)) => failed(name, refusal.to_string()),
+                Err(steps::Kept::Wrong(what)) => failed(name, what),
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} of {} cases:\n{}",
+        wrong.len(),
+        manifests.len(),
+        wrong.join("\n")
+    );
 }

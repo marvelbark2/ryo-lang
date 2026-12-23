@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a block argument without a statement is not broken: the call before it stays whole if the last brace is in column 100, and breaks if it is in column 101"
+rules = ["R-29.2-T1-6", "G-trailing_block", "G-block_params", "G-call_args"]
+issues = ["SFI-270"]

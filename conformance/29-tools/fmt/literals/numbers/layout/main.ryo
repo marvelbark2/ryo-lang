@@ -1,0 +1,1 @@
+let numbers = { a: 1_000, b: 0xFf, c: 0b1010_0001, d: 1.50, e: 1.0E3f, f: 90s, g: 2mb }

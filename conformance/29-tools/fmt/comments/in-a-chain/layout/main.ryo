@@ -1,0 +1,7 @@
+fn guests(names: [str]) -> str {
+  names.sorted()
+    .unique() // each name once
+    // and no more than two
+    .take(2)
+    .join(", ")
+}

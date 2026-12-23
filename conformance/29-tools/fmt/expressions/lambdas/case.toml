@@ -1,0 +1,4 @@
+kind = "accept"
+title = "every form of a function without a name keeps its brackets and has a blank after each comma"
+rules = ["R-29.2-T1-6", "G-lambda", "G-lambda_head", "G-lambda_param"]
+issues = ["SFI-270"]

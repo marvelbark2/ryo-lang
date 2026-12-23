@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a context has a blank after its colon and before its body"
+rules = ["R-29.2-T1-6", "G-context_decl"]
+issues = ["SFI-270"]

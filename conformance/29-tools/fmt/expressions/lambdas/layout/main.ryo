@@ -1,0 +1,6 @@
+fn use_all(f: (int) -> int, g: (int, int) -> int, h: () -> int) -> int { f(1) + g(2, 3) + h() }
+
+fn all() -> int {
+  let add = (a: int, b: int) => a + b
+  use_all(_ => 1, (a, b) => add(a, b), () => 4) + use_all((c) => c, (a, b) => a, () => 0)
+}

@@ -1,0 +1,6 @@
+fn greeting(day: int, on_the_door: str?, in_the_book: str?, on_the_letter: str?) -> str {
+  match day {
+    0 => on_the_door ?? in_the_book ?? on_the_letter ?? "the guest who did not leave a name at the desk"
+    _ => "nobody"
+  }
+}

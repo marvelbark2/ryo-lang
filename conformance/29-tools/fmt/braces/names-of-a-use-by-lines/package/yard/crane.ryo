@@ -1,0 +1,2 @@
+pub let berths = 4
+pub fn tallest() -> int { 60 }

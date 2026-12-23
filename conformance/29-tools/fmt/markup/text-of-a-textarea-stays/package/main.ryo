@@ -1,0 +1,6 @@
+fn Letter(name: str) -> html {
+      <textarea   name = "letter">
+  Dear { name },
+        we are open.
+   </textarea>
+}

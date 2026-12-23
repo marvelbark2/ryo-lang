@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a projection of a type is laid out like a record type"
+rules = ["R-29.2-T1-6", "G-type_proj", "G-tproj"]
+issues = ["SFI-270"]

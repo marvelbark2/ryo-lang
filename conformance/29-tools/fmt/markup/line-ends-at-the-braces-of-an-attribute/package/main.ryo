@@ -1,0 +1,5 @@
+fn Search(word: str) -> html {
+  <input name="harbour" value={
+  word
+      } required>
+}

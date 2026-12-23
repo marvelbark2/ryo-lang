@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a file that is laid out already does not change"
+rules = ["R-29.2-T1-6"]
+issues = ["SFI-270"]

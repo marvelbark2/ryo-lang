@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the fields of a case that does not fit stand on a line each with a comma after each"
+rules = ["R-29.2-T1-6", "G-case", "G-params"]
+issues = ["SFI-270"]

@@ -1,0 +1,7 @@
+fn plan() -> str {
+  let text = '
+	| {a}  |
+	|  {b} |
+'
+  text.trim()
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a question mark touches the type or the name before it"
+rules = ["R-29.2-T1-6", "G-type", "G-field"]
+issues = ["SFI-270"]

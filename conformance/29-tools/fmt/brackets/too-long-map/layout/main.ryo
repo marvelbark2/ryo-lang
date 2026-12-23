@@ -1,0 +1,8 @@
+let depths = [
+  "Bergen": 11,
+  "Esbjerg": 10,
+  "Rotterdam": 24,
+  "Zeebrugge": 17,
+  "Le Havre": 16,
+  "Bilbao": 21,
+]

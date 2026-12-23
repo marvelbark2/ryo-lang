@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the line ends inside a string stay as they are while those around it change"
+rules = ["R-29.2-T1-6", "R-2.1-2", "R-2.7-T1-7"]
+issues = ["SFI-270"]

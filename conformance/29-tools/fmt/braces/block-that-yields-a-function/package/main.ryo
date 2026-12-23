@@ -1,0 +1,3 @@
+fn apply(make: () -> (int) -> int) -> int { make()(3) }
+
+fn four() -> int { apply {;n=>n+1} }

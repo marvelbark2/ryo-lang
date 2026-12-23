@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the columns that are unique together stand on a line each when they do not fit, without a comma after the last"
+rules = ["R-29.2-T1-6", "G-unique_decl"]
+issues = ["SFI-270"]
+needs = ["database"]

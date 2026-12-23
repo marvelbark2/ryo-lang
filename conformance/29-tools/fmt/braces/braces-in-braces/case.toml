@@ -1,0 +1,4 @@
+kind = "accept"
+title = "each pair adds one level to the lines inside it"
+rules = ["R-29.2-T1-6", "G-block", "G-for_stmt"]
+issues = ["SFI-270"]

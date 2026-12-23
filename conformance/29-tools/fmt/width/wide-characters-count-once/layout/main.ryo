@@ -1,0 +1,5 @@
+fn label(town: str, street: str, door: int) -> str { "{town}, {street} {door}" }
+
+fn home() -> str {
+  label("東京都港区芝浦一丁目二番三号海岸通り倉庫街東棟", "北海道函館市末広町十四番地赤煉瓦倉庫群西側入口正面玄関前広場時計台下、海を見下ろす坂道の途中にある古い税関庁舎隣", 1472)
+}

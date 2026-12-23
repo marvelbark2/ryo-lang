@@ -1,0 +1,5 @@
+fn label(text: str, of: { harbour: str }) -> str { "{text} {of.harbour}" }
+
+fn sign(harbour: str) -> str {
+  label("Every ship that comes in from the sea reports to the harbour master of this place:", { harbour })
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a broken record keeps the comma after a first entry that is a name alone, or it would be a block"
+rules = ["R-29.2-T1-6", "R-3.9-1f", "G-rec_entry"]
+issues = ["SFI-270", "SFI-210"]

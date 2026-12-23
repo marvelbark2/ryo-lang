@@ -1,0 +1,4 @@
+kind = "accept"
+title = "lines inside an element stand one level deeper than its tags"
+rules = ["R-29.2-T1-6", "G-markup", "G-element", "G-content", "G-child"]
+issues = ["SFI-270"]

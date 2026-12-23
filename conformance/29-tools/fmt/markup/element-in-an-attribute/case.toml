@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an element in the hole of an attribute is laid out like any other value"
+rules = ["R-29.2-T1-6", "G-attribute", "G-tag_name"]
+issues = ["SFI-270"]

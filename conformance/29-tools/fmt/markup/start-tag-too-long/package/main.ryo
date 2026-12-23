@@ -1,0 +1,5 @@
+fn Search() -> html {
+  <form>
+    <input type="search" name="harbour" placeholder="Bergen, Leith or Cork" title="The name of a harbour" required>
+  </form>
+}

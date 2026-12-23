@@ -1,0 +1,8 @@
+fn Search() -> html {
+  <input
+    type="search"
+    name="q"
+
+    required
+  >
+}

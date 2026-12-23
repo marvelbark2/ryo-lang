@@ -1,0 +1,4 @@
+kind = "accept"
+title = "of the operators in a long arm only the loosest break, and what they join stays on a line when it fits"
+rules = ["R-29.2-T1-6", "G-arm", "G-or_expr", "R-3.10-T1-4", "R-3.10-T1-5"]
+issues = ["SFI-270"]

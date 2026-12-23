@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an error has blanks around its arrow, and its fields break like parameters"
+rules = ["R-29.2-T1-6", "G-error_decl"]
+issues = ["SFI-270"]

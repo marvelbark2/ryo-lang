@@ -1,0 +1,11 @@
+enum Stage { waiting, baking, done }
+
+fn Status(stage: Stage) -> html {
+  <p>
+    {match stage {
+      .waiting=><i>Waiting</i>
+      .baking=><b>In the oven</b>
+      .done=><>Ready</>
+    }}
+  </p>
+}

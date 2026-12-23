@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a mark that joins the letter before it counts as a character, so this line of 101 breaks"
+rules = ["R-29.2-T1-6", "R-2.4-4"]
+issues = ["SFI-270"]

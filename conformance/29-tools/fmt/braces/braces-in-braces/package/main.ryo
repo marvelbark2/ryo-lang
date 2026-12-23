@@ -1,0 +1,11 @@
+fn count(rows: [[int]]) -> int {
+var n = 0
+for row in rows {
+for cell in row {
+if cell > 0 {
+n += 1
+}
+}
+}
+n
+}

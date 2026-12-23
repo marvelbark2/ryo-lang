@@ -1,0 +1,4 @@
+kind = "accept"
+title = "one blank stands around the arrow of an arm and around the bar between patterns"
+rules = ["R-29.2-T1-6", "G-arm", "G-pattern"]
+issues = ["SFI-270"]

@@ -1,0 +1,5 @@
+type Mark = str(re"[A-Z] {2}  [0-9]+", ..20)
+
+job count_ships() with { every: cron"0 6,18 * * 1-5", transaction: false } {
+  log.info("ships", sh"ls   -l  {"a b"}".run().status)
+}

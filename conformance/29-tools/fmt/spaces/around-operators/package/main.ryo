@@ -1,0 +1,5 @@
+fn fits(low:int,high:int?,lit:bool)->bool{
+  let sum=low+2*low-low%3
+  let top=high??sum
+  lit&&top>=sum||top   !=   low/2
+}

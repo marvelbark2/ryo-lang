@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a long row of values to fall back on breaks before each operator between them"
+rules = ["R-29.2-T1-6", "G-coalesce", "R-2.9-3"]
+issues = ["SFI-270"]

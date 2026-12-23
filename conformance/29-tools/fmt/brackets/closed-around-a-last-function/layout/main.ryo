@@ -1,0 +1,6 @@
+fn total(xs: [int]) -> int {
+  xs.fold(0, (sum, x) => {
+    let twice = x * 2
+    sum + twice
+  })
+}

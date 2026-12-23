@@ -1,0 +1,10 @@
+fn label(town: str, street: str, door: int) -> str { "{town}, {street} {door}" }
+
+fn letter(to: str, text: str) -> str { "{to}: {text}" }
+
+fn invite() -> str {
+  letter(
+    label("Saint-Pierre", "Upper Harbour Street", 14),
+    "Come and see the ships on the first of May.",
+  )
+}

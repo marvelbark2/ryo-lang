@@ -1,0 +1,10 @@
+fn Head() -> html {
+  <head>
+    <style>
+  p{color:red}
+        </style>
+    <script>
+   if(a<b){ run( ) }
+      </script>
+  </head>
+}

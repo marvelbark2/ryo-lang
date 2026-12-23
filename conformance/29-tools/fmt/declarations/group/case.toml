@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a group of two members is broken so that each has its line, and one empty line between them stays"
+rules = ["R-29.2-T1-6", "G-group_decl", "G-group_member"]
+issues = ["SFI-270"]

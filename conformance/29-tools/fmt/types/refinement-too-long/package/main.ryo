@@ -1,0 +1,1 @@
+type Address = str(re"[A-Za-z0-9._-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*[.](example|test|invalid|localhost)", 6..254)

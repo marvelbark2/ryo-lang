@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an arm whose value is a block has the brace on its line, and the arrows of functions are not taken for its own"
+rules = ["R-29.2-T1-6", "G-arm", "R-3.9-4"]
+issues = ["SFI-270"]

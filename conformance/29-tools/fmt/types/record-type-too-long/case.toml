@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record type without a name too long for one line is written one field to a line"
+rules = ["R-29.2-T1-6", "G-record_type"]
+issues = ["SFI-270"]

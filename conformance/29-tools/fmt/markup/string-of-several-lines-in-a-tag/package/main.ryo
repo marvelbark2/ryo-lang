@@ -1,0 +1,4 @@
+fn Tip() -> html {
+    <p   title="Low tide
+      at noon"  class="tip">Tides</p>
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "one blank stands on each side of the arrow of a function without a name"
+rules = ["R-29.2-T1-6", "G-lambda", "G-lambda_head"]
+issues = ["SFI-270"]

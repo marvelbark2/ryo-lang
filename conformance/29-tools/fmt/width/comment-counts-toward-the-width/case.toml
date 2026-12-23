@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment after a call counts, so the call breaks when the comment ends in column 101"
+rules = ["R-29.2-T1-6", "R-2.3-1"]
+issues = ["SFI-270"]

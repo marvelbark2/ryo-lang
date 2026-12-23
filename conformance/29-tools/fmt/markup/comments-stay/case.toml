@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment in markup is indented with its first line, and its text does not change"
+rules = ["R-29.2-T1-6", "R-2.10-T1-3"]
+issues = ["SFI-270"]

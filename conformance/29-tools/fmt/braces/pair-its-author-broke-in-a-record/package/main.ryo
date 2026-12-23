@@ -1,0 +1,6 @@
+type Mast { height: int, sails: int }
+
+type Ship { name: str, mast: Mast }
+
+fn refit() -> Ship { { name: "Ada", mast: {
+height: 12, sails: 2 } } }

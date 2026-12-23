@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an arm does not break at the bars between its patterns, however long it is"
+rules = ["R-29.2-T1-6", "G-pattern", "R-2.9-3"]
+issues = ["SFI-270"]

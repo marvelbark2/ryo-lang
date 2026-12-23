@@ -1,0 +1,4 @@
+fn stay_of(ship: str, berth: int) -> { ship: str, // as it stands on her bow
+  berth: int } {
+  { ship, berth }
+}

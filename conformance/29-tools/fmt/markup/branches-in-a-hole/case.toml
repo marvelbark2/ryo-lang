@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an else in a hole stands on the level of the hole's line"
+rules = ["R-29.2-T1-6", "G-hole", "G-if_expr"]
+issues = ["SFI-270"]

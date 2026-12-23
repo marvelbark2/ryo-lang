@@ -1,0 +1,4 @@
+kind = "accept"
+title = "when a call in a call does not fit, the outer brackets break and the inner ones stay closed if they can"
+rules = ["R-29.2-T1-6", "G-call_args"]
+issues = ["SFI-270"]

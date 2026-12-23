@@ -1,0 +1,4 @@
+kind = "accept"
+title = "tabs and any other indentation become two spaces for each level"
+rules = ["R-29.2-T1-6", "R-2.1-4"]
+issues = ["SFI-270"]

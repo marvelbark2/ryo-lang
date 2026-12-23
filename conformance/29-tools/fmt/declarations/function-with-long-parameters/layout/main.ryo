@@ -1,0 +1,10 @@
+fn book(
+  harbour: str,
+  berth: int,
+  length: decimal,
+  crew: int = 3,
+  flag: str = "none",
+  nights: int = 1,
+) -> str {
+  "{harbour} {berth}: {length}, {crew}, {flag}, {nights}"
+}

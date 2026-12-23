@@ -1,0 +1,6 @@
+use yard.{
+  berths,
+  tallest,
+}
+
+fn reach() -> int { berths + tallest() }

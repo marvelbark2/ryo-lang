@@ -1,0 +1,5 @@
+kind = "accept"
+title = "a table too long for one line is written one member to a line, without commas"
+rules = ["R-29.2-T1-6", "G-table_decl", "G-table_member"]
+issues = ["SFI-270"]
+needs = ["database"]

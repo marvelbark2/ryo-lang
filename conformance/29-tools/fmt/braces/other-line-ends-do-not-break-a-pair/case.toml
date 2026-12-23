@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a line end elsewhere in the braces of a record does not keep them broken"
+rules = ["R-29.2-T1-6", "G-record_lit", "G-isep"]
+issues = ["SFI-270"]

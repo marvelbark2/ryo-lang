@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment between two closing braces stands on the level of what the outer pair holds"
+rules = ["R-29.2-T1-6", "R-2.3-1", "G-for_stmt", "G-if_expr"]
+issues = ["SFI-270"]

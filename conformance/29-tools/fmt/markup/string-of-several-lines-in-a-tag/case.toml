@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an attribute whose string has several lines does not break its tag"
+rules = ["R-29.2-T1-6", "G-attribute", "R-2.10-3"]
+issues = ["SFI-270"]

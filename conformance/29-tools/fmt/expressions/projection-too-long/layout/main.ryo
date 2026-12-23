@@ -1,0 +1,11 @@
+type Ship { name: str, crew: [str], home: { town: str, berth: int } }
+
+fn card(s: Ship) -> { name: str, crew: int, home: { town: str }, flag: str, note: str } {
+  s.{
+    name
+    crew: it.crew.len()
+    home.{ town }
+    flag: "none"
+    note: "she sails with the morning tide" + "."
+  }
+}

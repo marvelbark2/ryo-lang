@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a call too long with its record on one line opens when the pair it ends with fits behind the record"
+rules = ["R-29.2-T1-6", "G-call_args", "G-record_lit"]
+issues = ["SFI-270"]

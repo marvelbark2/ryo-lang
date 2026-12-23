@@ -1,0 +1,4 @@
+fn book(nights: int) -> int {
+  require nights >= 1 && nights <= 30 else "a berth is let for one night at least and for thirty nights at most"
+  nights
+}

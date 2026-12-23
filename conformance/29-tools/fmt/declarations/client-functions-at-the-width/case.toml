@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the path of a client's function counts as part of its header: one that ends in column 100 stays, one more breaks the parameters"
+rules = ["R-29.2-T1-6", "G-client_fn", "G-params", "G-list_type"]
+issues = ["SFI-270"]

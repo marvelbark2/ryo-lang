@@ -1,0 +1,1 @@
+type Ship { name: str, length: decimal, crew: int, flag: str = "none", built?: date, owner: str, harbour: str }

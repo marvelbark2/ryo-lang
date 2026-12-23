@@ -1,0 +1,5 @@
+type Ship { name: str, length: int, flag: str }
+
+fn longest(ships: [Ship]) -> [Ship.{ name, length }] {
+  ships.filter(s => s.length > 100 && s.flag != "none").sorted_by(s => s.length, .desc).{ name, length }
+}

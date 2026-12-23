@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a line in which nothing may break is longer than the width"
+rules = ["R-29.2-T1-6"]
+issues = ["SFI-270"]

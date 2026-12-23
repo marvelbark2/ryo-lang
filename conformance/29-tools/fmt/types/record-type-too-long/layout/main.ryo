@@ -1,0 +1,8 @@
+type Tour = {
+  start: str
+  days: int
+  guests: int
+  guide: { name: str, tongues: [str] }
+  price: decimal
+  bus: str?
+}

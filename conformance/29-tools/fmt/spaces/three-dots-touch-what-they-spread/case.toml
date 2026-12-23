@@ -1,0 +1,4 @@
+kind = "accept"
+title = "three dots touch the value, the type or the name after them"
+rules = ["R-29.2-T1-6", "G-spread", "G-rec_entry", "G-rest"]
+issues = ["SFI-270"]

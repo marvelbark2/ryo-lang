@@ -1,0 +1,6 @@
+fn sum(p: { x: int, y: int }, xs: [int]) -> int {
+  let{x,y:up,}=p
+  let   [first,...rest]=xs
+  let extra:int=x+up
+  extra + first + rest.len()
+}

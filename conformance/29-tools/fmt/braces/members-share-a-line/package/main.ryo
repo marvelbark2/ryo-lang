@@ -1,0 +1,7 @@
+type Mast { height: int
+  sails: int }
+
+enum Wind { calm
+  breeze
+  gale
+}

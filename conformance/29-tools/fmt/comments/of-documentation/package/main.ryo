@@ -1,0 +1,4 @@
+    /// How far the water comes.  
+    ///
+    /// * at noon 
+  fn level(day: int) -> int { day + 3 }

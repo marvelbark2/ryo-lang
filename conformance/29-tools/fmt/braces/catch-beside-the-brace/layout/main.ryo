@@ -1,0 +1,11 @@
+fn rate(name: str) -> int {
+  if name == "" { throw NotFound("rate") }
+  7
+}
+
+fn rate_or(name: str) -> int {
+  rate(name) catch {
+    NotFound => 1
+    _ => 2
+  }
+}

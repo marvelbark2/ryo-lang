@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a long sum breaks after its operators, for a line that began with one would not go on"
+rules = ["R-29.2-T1-6", "G-additive", "R-2.9-2"]
+issues = ["SFI-270"]

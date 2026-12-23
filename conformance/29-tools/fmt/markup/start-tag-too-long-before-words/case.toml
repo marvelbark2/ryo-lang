@@ -1,0 +1,4 @@
+kind = "accept"
+title = "words directly after a long tag stay directly after its bracket"
+rules = ["R-29.2-T1-6", "G-element", "G-attribute", "R-2.10-P4"]
+issues = ["SFI-270"]

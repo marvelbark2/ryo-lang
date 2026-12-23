@@ -1,0 +1,4 @@
+type Grade = int ( 1..5 )
+type Price = decimal(0.. ,scale : 2)
+type Code = str(re"[A-Z]+" , ..12)
+type Crew = [ str ] ( 1..9 )

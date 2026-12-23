@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an entry keeps its comma where the line below starts with a word that would join it to the entry"
+rules = ["R-29.2-T1-6", "R-2.9-3", "G-label", "G-word"]
+issues = ["SFI-270", "SFI-237"]

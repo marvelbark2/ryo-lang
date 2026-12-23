@@ -1,0 +1,5 @@
+type Floor = int( - 2 .. 40 )
+type Code = str( .. 12 )
+type Share = decimal( 0 ..< 1 )
+
+fn upstairs(at: int, top: int) -> bool { at in 1 .. top || at in 90 ..< 100 }

@@ -1,0 +1,7 @@
+fn pick(n: int) -> int {
+  match n {
+    0 => { let a = n + 1; a * 2 }
+    1 => [4, 5].map(x => x + n).len()
+    _ => 0
+  }
+}

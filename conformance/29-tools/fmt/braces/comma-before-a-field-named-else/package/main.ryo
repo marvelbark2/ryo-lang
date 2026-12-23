@@ -1,0 +1,5 @@
+type Fork {
+  size: int,
+  then: str,
+  else: str,
+}

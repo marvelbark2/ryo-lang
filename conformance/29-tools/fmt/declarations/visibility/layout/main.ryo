@@ -1,0 +1,3 @@
+pub let berths = 4
+private type Crane { reach: int }
+pub fn tallest() -> int { Crane(reach: 60).reach }

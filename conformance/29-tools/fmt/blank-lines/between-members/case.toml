@@ -1,0 +1,4 @@
+kind = "accept"
+title = "of the empty lines between the fields of a type at most one stays"
+rules = ["R-29.2-T1-6", "G-record_body"]
+issues = ["SFI-270"]

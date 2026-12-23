@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record that its author broke breaks the record and the body around it"
+rules = ["R-29.2-T1-6", "G-record_lit", "G-rec_entry"]
+issues = ["SFI-270"]

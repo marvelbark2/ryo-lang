@@ -1,0 +1,8 @@
+fn price(town: str) -> int {
+  if town == "" { throw NotFound("town") }
+  town.len()
+}
+
+fn worst() -> int { price("") catch e => e.status }
+fn low() -> int { price("") catch _ => 2 }
+fn lowest() -> int { price("") catch { NotFound => 3 } }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "both bodies of a choice are broken when neither fits beside what stands before it"
+rules = ["R-29.2-T1-6", "G-if_expr"]
+issues = ["SFI-270"]

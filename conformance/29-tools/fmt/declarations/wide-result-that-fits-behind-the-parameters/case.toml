@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record that ends in column 100 behind the closing bracket stays whole there, so even one short parameter gets a line of its own"
+rules = ["R-29.2-T1-6", "G-fn_decl", "G-params", "G-record_type"]
+issues = ["SFI-270"]

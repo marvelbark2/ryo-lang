@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record that would end in column 101 even behind the closing bracket is broken, and the parameters stay on their line"
+rules = ["R-29.2-T1-6", "G-fn_decl", "G-params", "G-record_type"]
+issues = ["SFI-270"]

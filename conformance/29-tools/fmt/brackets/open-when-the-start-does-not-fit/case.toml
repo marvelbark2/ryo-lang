@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a call whose first arguments do not fit before the last one's brace has every argument on a line"
+rules = ["R-29.2-T1-6", "G-call_args", "G-lambda"]
+issues = ["SFI-270"]

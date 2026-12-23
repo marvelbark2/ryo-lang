@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a chain does not break before a member that follows a field"
+rules = ["R-29.2-T1-6", "G-postfix", "G-suffix"]
+issues = ["SFI-270"]

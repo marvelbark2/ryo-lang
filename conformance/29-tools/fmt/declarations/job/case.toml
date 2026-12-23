@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the brackets of a job touch its name, and its options stand between them and the body"
+rules = ["R-29.2-T1-6", "G-job_decl", "G-options"]
+issues = ["SFI-270"]
+needs = ["database"]

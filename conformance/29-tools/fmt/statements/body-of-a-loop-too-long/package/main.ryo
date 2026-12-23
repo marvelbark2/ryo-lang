@@ -1,0 +1,3 @@
+fn greet(names: [str]) {
+  for name in names { log.info("Dear {name}, the harbour is open again and your berth is waiting for you.") }
+}

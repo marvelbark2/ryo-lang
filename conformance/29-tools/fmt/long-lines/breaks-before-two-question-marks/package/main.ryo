@@ -1,0 +1,4 @@
+fn greeting(name_on_the_door: str?, name_in_the_book: str?, name_on_the_letter: str?) -> str {
+  let name = name_on_the_door ?? name_in_the_book ?? name_on_the_letter ?? "the guest without a name"
+  "Dear {name}"
+}

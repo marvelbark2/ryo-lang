@@ -1,0 +1,9 @@
+      // How far the water comes.
+fn level(day: int) -> int {
+// Counted from the first of May.
+  let days = day - 1
+        // Every day adds one.
+
+        // Two at the full moon.
+  days + 3
+}

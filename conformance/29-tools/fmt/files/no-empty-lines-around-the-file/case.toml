@@ -1,0 +1,4 @@
+kind = "accept"
+title = "empty lines before the first declaration and after the last are taken away"
+rules = ["R-29.2-T1-6"]
+issues = ["SFI-270"]

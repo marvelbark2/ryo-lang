@@ -1,0 +1,6 @@
+type Stay { ship: str, berth: int, nights: int, crew: int, owner: str }
+
+fn bill(stay: Stay) -> str {
+  let { ship: name_of_the_ship, berth: number_of_the_berth, nights, crew: people_on_board, owner } = stay
+  "{name_of_the_ship} {number_of_the_berth} {nights} {people_on_board} {owner}"
+}

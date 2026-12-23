@@ -1,0 +1,3 @@
+fn run(work: () -> void) { work() }
+
+fn idle() { run(() => {;;}) }

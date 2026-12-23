@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the names of a use stand inside braces like entries, without a comma after the last"
+rules = ["R-29.2-T1-6", "G-use_decl", "G-use_name"]
+issues = ["SFI-270"]

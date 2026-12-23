@@ -1,0 +1,3 @@
+fn berths() -> int { 12 }
+
+get "/berths" with { public: true } => berths

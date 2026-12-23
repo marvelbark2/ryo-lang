@@ -1,0 +1,4 @@
+kind = "accept"
+title = "nothing breaks after an equals sign, an arrow or a return, so the brackets behind them do"
+rules = ["R-29.2-T1-6", "G-return_stmt", "G-let_stmt", "G-lambda", "R-2.9-P5"]
+issues = ["SFI-270"]

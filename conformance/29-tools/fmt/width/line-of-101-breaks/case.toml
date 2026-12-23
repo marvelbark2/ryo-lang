@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a call that would end in column 101 is broken"
+rules = ["R-29.2-T1-6"]
+issues = ["SFI-270"]

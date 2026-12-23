@@ -1,0 +1,14 @@
+fn entry_for(
+  ship: str,
+  berth: int,
+  nights: int,
+  crew: int,
+  flag: str,
+  harbour: str,
+  paid: bool,
+) -> {
+  ship: str
+  note: str
+} {
+  { ship, note: "{berth} {nights} {crew} {flag} {harbour} {paid}" }
+}

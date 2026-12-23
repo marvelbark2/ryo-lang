@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a call stays closed around two records when their author broke both, though the second would fit behind the first"
+rules = ["R-29.2-T1-6", "G-call_args", "G-record_lit"]
+issues = ["SFI-270"]

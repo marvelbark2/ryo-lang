@@ -1,0 +1,9 @@
+fn wait(days: int) -> int {
+  let first = days + 1
+
+  let second = first + 1
+  let third = second + 1
+
+
+  third
+}

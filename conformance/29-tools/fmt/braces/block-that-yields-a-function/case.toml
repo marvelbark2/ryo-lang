@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a block argument that begins with a function of one name without brackets keeps the semicolon before it, or that name would become its parameter"
+rules = ["R-29.2-T1-6", "R-3.9-2", "G-trailing_block"]
+issues = ["SFI-270"]

@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the name of an event has a blank before the brackets, the options and the arrow after it"
+rules = ["R-29.2-T1-6", "G-on_decl", "G-qual_upper"]
+issues = ["SFI-270"]
+needs = ["database"]

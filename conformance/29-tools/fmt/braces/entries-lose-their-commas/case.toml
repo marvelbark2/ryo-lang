@@ -1,0 +1,4 @@
+kind = "accept"
+title = "in broken braces each entry has a line, and no comma where a line end parts entries"
+rules = ["R-29.2-T1-6", "G-record_lit", "G-isep"]
+issues = ["SFI-270"]

@@ -1,0 +1,12 @@
+fn count(steps: [int]) -> decimal {
+  var sum: decimal = 0
+  for step in steps {
+    sum += step
+    sum -= 1
+  }
+  sum *= 3
+  sum /= 2
+  sum %= 7
+  sum = sum + 1
+  sum
+}

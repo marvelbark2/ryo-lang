@@ -1,0 +1,6 @@
+fn Shelf() -> html {
+  let list = <ul>
+    <li>Plum</li>
+  </ul>
+  <section>{list}</section>
+}

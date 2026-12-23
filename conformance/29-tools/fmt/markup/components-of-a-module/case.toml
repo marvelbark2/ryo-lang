@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the name of a component behind the name of its module stays whole"
+rules = ["R-29.2-T1-6", "G-tag_name"]
+issues = ["SFI-270"]

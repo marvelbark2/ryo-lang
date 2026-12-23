@@ -1,0 +1,5 @@
+type Docked { ship: str, pier: int }
+
+on Docked (d) with { name: "bell" } {
+  log.info("ring the bell twice for {d.ship}, who lies at pier {d.pier}")
+}

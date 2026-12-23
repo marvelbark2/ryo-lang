@@ -1,0 +1,4 @@
+kind = "accept"
+title = "empty brackets are not broken, so the record behind them is"
+rules = ["R-29.2-T1-6", "G-fn_decl", "G-record_type"]
+issues = ["SFI-270"]

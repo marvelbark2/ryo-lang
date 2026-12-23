@@ -1,0 +1,8 @@
+fn word_of(day: int, words_of_the_harbour_master: [str]) -> str {
+  match day {
+    1 => words_of_the_harbour_master.sorted().reversed().unique().sorted().reversed().unique().sorted().first()
+      ?? words_of_the_harbour_master.last()
+      ?? "silence"
+    _ => "none"
+  }
+}

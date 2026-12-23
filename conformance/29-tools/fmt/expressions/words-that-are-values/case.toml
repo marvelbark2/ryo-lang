@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the words for truth, falsehood and nothing are laid out like any value"
+rules = ["R-29.2-T1-6", "G-literal", "G-unary"]
+issues = ["SFI-270"]

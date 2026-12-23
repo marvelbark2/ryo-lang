@@ -1,0 +1,7 @@
+type Spot { x: int, y: int, z: int }
+
+fn flat(s: Spot) -> Spot.{ x, y } {
+  s.{
+    x, y,
+  }
+}

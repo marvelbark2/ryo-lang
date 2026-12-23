@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the conditions of a type that do not fit stand on a line each, without a comma after the last"
+rules = ["R-29.2-T1-6", "G-refinement"]
+issues = ["SFI-270"]

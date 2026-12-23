@@ -1,0 +1,3 @@
+fn Shelf() -> html {
+  <ul><li>Plum</li><li>Fig</li><li>Quince</li><li>Apricot</li><li>Medlar</li><li>Damson</li><li>Pear</li></ul>
+}

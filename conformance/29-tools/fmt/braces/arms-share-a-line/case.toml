@@ -1,0 +1,4 @@
+kind = "accept"
+title = "two arms share a line when the brace before them has none after it"
+rules = ["R-29.2-T1-6", "G-match_expr", "G-isep"]
+issues = ["SFI-270"]

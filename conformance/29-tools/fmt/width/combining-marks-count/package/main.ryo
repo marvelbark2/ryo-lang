@@ -1,0 +1,5 @@
+fn label(town: str, street: str, door: int) -> str { "{town}, {street} {door}" }
+
+fn home() -> str {
+  label("Iléééé de la Mérè Stéphénie", "Vieille allée des Chênes vénérés, cour 3", 1472)
+}

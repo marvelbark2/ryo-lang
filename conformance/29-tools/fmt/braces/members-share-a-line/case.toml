@@ -1,0 +1,4 @@
+kind = "accept"
+title = "fields and cases that stand on lines of their own share one when the brace has none after it"
+rules = ["R-29.2-T1-6", "G-record_body", "G-enum_decl", "G-isep"]
+issues = ["SFI-270"]

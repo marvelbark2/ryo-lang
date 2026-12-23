@@ -1,0 +1,3 @@
+error Aground->503
+error BerthTaken( berth:int )->409
+error TooLong(ship: str, length: decimal, longest_we_take: decimal, berth: int, harbour: str = "Leith") -> 422

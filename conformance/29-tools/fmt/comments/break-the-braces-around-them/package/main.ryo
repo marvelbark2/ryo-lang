@@ -1,0 +1,2 @@
+let origin = { x: 0, // from the west
+  y: 0 }

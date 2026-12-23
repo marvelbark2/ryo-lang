@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the place that is assigned has no blank around its dots and inside its brackets"
+rules = ["R-29.2-T1-6", "G-assign_stmt", "G-place"]
+issues = ["SFI-270"]

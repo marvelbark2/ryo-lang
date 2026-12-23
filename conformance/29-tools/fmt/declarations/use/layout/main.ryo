@@ -1,0 +1,5 @@
+use yard.{ berths, Crane, tallest }
+
+fn reach() -> int { berths + tallest() }
+
+fn new_crane() -> Crane { Crane(reach: 9) }

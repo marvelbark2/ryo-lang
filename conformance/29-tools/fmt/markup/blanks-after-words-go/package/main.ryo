@@ -1,0 +1,6 @@
+fn Hours() -> html {
+  <p>
+    We open at nine  
+    and close at six.	
+  </p>
+}

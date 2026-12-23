@@ -1,0 +1,10 @@
+type Song {
+  title: str
+  length_in_seconds: int
+  writer: str
+  singer: str
+  first_sung_in_public: date
+  place_of_birth: str
+}
+
+type LineOfTheCard = Song.{ title, length_in_seconds, writer, singer, first_sung_in_public, place_of_birth }

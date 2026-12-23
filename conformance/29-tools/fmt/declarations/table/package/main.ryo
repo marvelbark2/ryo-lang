@@ -1,0 +1,11 @@
+table Ship as "ships"{name:str   unique,length:int=0 as "metres" , berths:[Berth] via ship }
+
+table Berth {
+  number:int
+  ship:Ship  cascade
+  since:date?
+
+  unique( ship,number )
+  index  (since , number)
+  require number>0 else "berths are counted from one"
+}

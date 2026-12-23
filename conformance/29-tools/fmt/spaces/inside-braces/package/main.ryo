@@ -1,0 +1,5 @@
+type Spot{x:int,y:int}
+
+fn mirror(s:Spot)->Spot{{x:s.y,y:s.x}}
+
+fn across(s:Spot)->Spot.{x}{s.{x}}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an arm whose condition would end in column 101 breaks before its operators"
+rules = ["R-29.2-T1-6", "G-arm", "G-and_expr", "R-2.9-3"]
+issues = ["SFI-270"]

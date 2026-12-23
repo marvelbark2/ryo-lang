@@ -1,0 +1,9 @@
+fn Tides() -> html {
+  <a
+    href="https://tides.example/northern-harbour"
+    title="The tides of the northern harbour"
+    rel="author"
+  >
+    Tides
+  </a>
+}

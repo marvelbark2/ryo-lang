@@ -1,0 +1,6 @@
+fn greet(name: str, loud: bool) {
+  if loud {
+    log.info("a guest")
+    log.info(name)
+  }
+}

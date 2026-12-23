@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the scope of a route's parameter follows its type after one blank"
+rules = ["R-29.2-T1-6", "G-route_param"]
+issues = ["SFI-270"]
+needs = ["database"]

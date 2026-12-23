@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an element that begins behind an equals sign is indented from the line it begins on"
+rules = ["R-29.2-T1-6", "G-element", "G-let_stmt"]
+issues = ["SFI-270"]

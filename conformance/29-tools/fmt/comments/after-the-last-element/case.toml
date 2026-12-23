@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the comma a last element gets stands before the comment on its line"
+rules = ["R-29.2-T1-6", "R-2.3-1", "G-list_lit"]
+issues = ["SFI-270"]

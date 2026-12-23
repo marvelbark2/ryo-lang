@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a short match whose author wrote it on one line stays there with a comma between its arms"
+rules = ["R-29.2-T1-6", "G-match_expr", "G-arm"]
+issues = ["SFI-270"]

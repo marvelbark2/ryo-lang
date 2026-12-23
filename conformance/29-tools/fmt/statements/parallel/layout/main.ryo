@@ -1,0 +1,13 @@
+fn load(name: str) -> int {
+  sleep(1ms)
+  name.len()
+}
+
+fn both() -> int {
+  parallel {
+    let a = load("tides")
+    let b = load("ships")
+  }
+  parallel { let c = load("berths") }
+  a + b + c
+}

@@ -1,0 +1,9 @@
+fn Door(open: bool) -> html {
+  <p>
+    {if open {
+        <b>Come in</b>
+    } else {
+        <i>Closed</i>
+    }}
+  </p>
+}

@@ -1,0 +1,14 @@
+enum Move { sail(from: str, to: str, days: int, crew: int, flag: str), wait }
+
+fn told(m: Move) -> str {
+  match m {
+    .sail(
+      from: "Bergen" | "Leith" | "Cork",
+      to: "Lisbon" | "Bilbao",
+      days: 1..14,
+      crew,
+      flag: "none",
+    ) => "{crew} men"
+    _ => "nobody"
+  }
+}

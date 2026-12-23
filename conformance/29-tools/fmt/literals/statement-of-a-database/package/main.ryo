@@ -1,0 +1,9 @@
+table Ship { name: str, length: int }
+type Row { name: str }
+
+fn longer_than(metres: int) -> [Row] {
+      sql"
+          select name   from ship
+        where length > { metres }
+      ".all( Row )
+}

@@ -1,0 +1,9 @@
+fn first_word(lines: [str]) -> str? {
+  lines.find(l => l.starts_with("note"))
+    ?.replace("note", "")
+    ?.trim()
+    ?.split(" ")
+    ?.first()
+    ?.lower()
+    ?.trim_end()
+}

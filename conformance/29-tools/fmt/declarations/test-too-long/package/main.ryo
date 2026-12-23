@@ -1,0 +1,1 @@
+test "the words of a sentence are parted at the blanks" { expect_eq("low tide at noon".split(" ").len(), 4) }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a comment after an operator stays there, and the next operand stands one level deeper"
+rules = ["R-29.2-T1-6", "R-2.3-1", "G-additive", "R-2.9-2"]
+issues = ["SFI-270"]

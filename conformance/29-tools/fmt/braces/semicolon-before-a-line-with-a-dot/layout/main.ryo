@@ -1,0 +1,6 @@
+enum Signal { red, green }
+
+fn signal(name: str) -> Signal {
+  log.info(name);
+  .green
+}

@@ -1,0 +1,12 @@
+fn note(day: int) {
+  if day > 7 { return }
+  if day == 7 {
+    return
+  }
+  log.info("a working day")
+}
+
+fn days_left(day: int) -> int {
+  if day > 7 { return 0 }
+  7 - day
+}

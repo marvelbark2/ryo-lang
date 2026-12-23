@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the functions of a client have a blank around their arrows and equals signs, before the path and before the options"
+rules = ["R-29.2-T1-6", "G-client_decl", "G-client_fn"]
+issues = ["SFI-270"]

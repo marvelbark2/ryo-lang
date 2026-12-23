@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the arguments of a type are never broken, so their line may be too long"
+rules = ["R-29.2-T1-6", "G-type_args"]
+issues = ["SFI-270", "SFI-196"]

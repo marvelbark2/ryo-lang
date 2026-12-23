@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a loop that does not fit has its body on its own line"
+rules = ["R-29.2-T1-6", "G-for_stmt"]
+issues = ["SFI-270"]

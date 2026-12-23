@@ -1,0 +1,4 @@
+kind = "accept"
+title = "one blank stands inside each brace that holds something, and one before it"
+rules = ["R-29.2-T1-6", "G-record_lit", "G-projection", "G-type_proj", "R-3.9-1g"]
+issues = ["SFI-270"]

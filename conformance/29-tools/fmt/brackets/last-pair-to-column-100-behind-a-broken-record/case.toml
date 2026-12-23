@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a last pair that ends in column 100 behind the record, the call's own bracket included, still opens the call"
+rules = ["R-29.2-T1-6", "G-call_args", "G-record_lit"]
+issues = ["SFI-270"]

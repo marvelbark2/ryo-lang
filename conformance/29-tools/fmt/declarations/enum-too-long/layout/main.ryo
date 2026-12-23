@@ -1,0 +1,6 @@
+enum Notice {
+  arrived(ship: str, berth: int)
+  left(ship: str)
+  delayed(ship: str, hours: int = 1)
+  cancelled
+}

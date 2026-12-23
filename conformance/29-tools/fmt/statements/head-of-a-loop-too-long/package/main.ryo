@@ -1,0 +1,7 @@
+fn stops(from: str, to: str, over: str) -> [str] { [from, over, to] }
+
+fn travel() {
+  for stop in stops("the northern harbour of Bergen", "the southern harbour of Lisbon", "the Channel ports") {
+    log.info(stop)
+  }
+}

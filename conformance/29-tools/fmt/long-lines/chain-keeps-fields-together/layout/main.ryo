@@ -1,0 +1,11 @@
+type Ship { name: str }
+type Fleet { flagship: Ship }
+
+fn fleet(port: str) -> Fleet { { flagship: { name: port } } }
+
+fn banner() -> str {
+  fleet("the northern harbour")
+    .flagship.name.replace("northern", "southern")
+    .replace("harbour", "port")
+    .upper()
+}

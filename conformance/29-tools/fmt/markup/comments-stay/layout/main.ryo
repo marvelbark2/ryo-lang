@@ -1,0 +1,7 @@
+fn Shelf() -> html {
+  <ul>
+    <!--plum   and
+  fig   -->
+    <li>Plum</li><!-- last -->
+  </ul>
+}

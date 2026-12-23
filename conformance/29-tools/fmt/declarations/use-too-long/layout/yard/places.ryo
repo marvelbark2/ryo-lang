@@ -1,0 +1,6 @@
+pub let northern_berths = 4
+pub let southern_berths = 3
+pub let western_berths = 9
+pub let floating_cranes = 1
+pub let standing_cranes = 2
+pub let dry_docks = 2

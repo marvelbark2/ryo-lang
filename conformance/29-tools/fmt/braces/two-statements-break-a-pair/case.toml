@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a body of two statements is broken, and the semicolon between them goes"
+rules = ["R-29.2-T1-6", "G-statement", "G-block", "G-seps"]
+issues = ["SFI-270"]

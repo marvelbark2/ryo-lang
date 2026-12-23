@@ -1,0 +1,4 @@
+fn boxed(size: int) -> { size: int } {
+  let box = { size , }
+  box
+}

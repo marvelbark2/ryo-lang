@@ -1,0 +1,7 @@
+type Cart { lines: [{ sku: str, count: int }] }
+
+fn more(cart: Cart, at: int) -> Cart {
+  var next = cart
+  next . lines[ at ] . count+=1
+  next
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a list too long for one line is written one element to a line with a comma after each"
+rules = ["R-29.2-T1-6", "G-list_lit"]
+issues = ["SFI-270"]

@@ -1,0 +1,3 @@
+fn loud(words: [str]) -> [str] { words.filter { !it.is_empty() }.map { word => word.upper() } }
+
+fn sum(xs: [int]) -> int { xs.fold(0) { total, x => total + x } }

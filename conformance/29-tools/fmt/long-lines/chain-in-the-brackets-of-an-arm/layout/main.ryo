@@ -1,0 +1,13 @@
+fn size_of(words: [str]) -> int { words.len() }
+
+fn tally(ships: [str], at: int) -> int {
+  match at {
+    0 => size_of(
+      ships.filter(s => s.starts_with("the good ship"))
+        .map(s => s.trim().lower())
+        .filter(s => s != "")
+        .sorted(),
+    )
+    _ => 0
+  }
+}

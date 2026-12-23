@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the slash and the bracket that end a long tag stand together on a line of their own"
+rules = ["R-29.2-T1-6", "G-element", "G-attribute"]
+issues = ["SFI-270"]

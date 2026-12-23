@@ -1,0 +1,4 @@
+kind = "accept"
+title = "declarations that share a line are parted, and the semicolons between them go"
+rules = ["R-29.2-T1-6", "G-declaration", "G-program", "G-seps", "G-sep"]
+issues = ["SFI-270"]

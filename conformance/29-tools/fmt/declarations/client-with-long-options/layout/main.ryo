@@ -1,0 +1,8 @@
+client tides with {
+  base: "https://tides.example"
+  timeout: 3s
+  retries: 2
+  headers: ["x-unit": "metre"]
+} {
+  fn today() -> [decimal] = get "/today"
+}

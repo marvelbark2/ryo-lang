@@ -1,0 +1,11 @@
+fn steps(xs: [int]) -> int {
+  var n = 0
+  for   i,x   in   xs{n+=i*x}
+  for y in 1 .. 3{
+    if y==2{continue}
+    n+=y
+  }
+  while   n<100{ n*=2 }
+  while true{ break }
+  n
+}

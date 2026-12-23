@@ -1,0 +1,11 @@
+fn recite(first: str, last: str, step: (int) -> int) -> str { "{first} {step(1)} {last}" }
+
+fn verse() -> str {
+  recite(
+    "The ship that sails at dawn comes home,",
+    "and the one that sails at dusk does not.",
+    n => {
+      n + 1
+    },
+  )
+}

@@ -1,0 +1,3 @@
+fn guests(names: [str]) -> str {
+  names.sorted().take(2).join(", ")
+}

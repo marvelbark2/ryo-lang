@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a header that ends in column 100 with the brace of the body stays whole, the record it yields included"
+rules = ["R-29.2-T1-6", "G-fn_decl", "G-params", "G-record_type"]
+issues = ["SFI-270"]

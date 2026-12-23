@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the body of an event's handler that does not fit stands on its own line"
+rules = ["R-29.2-T1-6", "G-on_decl"]
+issues = ["SFI-270"]
+needs = ["database"]

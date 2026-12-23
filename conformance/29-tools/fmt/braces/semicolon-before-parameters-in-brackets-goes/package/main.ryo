@@ -1,0 +1,7 @@
+fn with_one(make: () -> (int) -> int) -> int { make()(3) }
+fn with_two(make: () -> (int, int) -> int) -> int { make()(3, 4) }
+fn with_none(make: () -> () -> int) -> int { make()() }
+
+fn four() -> int { with_one { ; (n) => n + 1 } }
+fn seven() -> int { with_two {;(a, b) => a + b } }
+fn five() -> int { with_none { ;; () => 5 } }

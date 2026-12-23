@@ -1,0 +1,7 @@
+fn Jars(names: [str]) -> html {
+  <ul>
+    {names.map(name => <li>
+      <b>{name}</b>
+    </li>)}
+  </ul>
+}

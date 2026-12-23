@@ -1,0 +1,3 @@
+fn lamp(lit: bool) -> str {
+  match lit { true => "on", false => "off" }
+}

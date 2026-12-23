@@ -1,0 +1,4 @@
+kind = "accept"
+title = "nothing changes between the tags of a pre element, neither its lines nor its tags and holes"
+rules = ["R-29.2-T1-6", "R-2.10-P5"]
+issues = ["SFI-270"]

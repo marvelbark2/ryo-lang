@@ -1,0 +1,9 @@
+type Kiln {
+  width: int
+
+
+  height: int
+  depth: int
+
+  shelves: int
+}

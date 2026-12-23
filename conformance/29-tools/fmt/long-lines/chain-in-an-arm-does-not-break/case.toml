@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a chain in an arm breaks inside its brackets, for a line that begins with a dot would begin an arm"
+rules = ["R-29.2-T1-6", "R-2.9-3", "G-arm"]
+issues = ["SFI-270"]

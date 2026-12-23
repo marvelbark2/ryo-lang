@@ -1,0 +1,7 @@
+fn spot(x: int, y: int) -> { x: int, y: int, z: int } {
+  let here = {
+    x, y,
+    z: 0,
+  }
+  here
+}

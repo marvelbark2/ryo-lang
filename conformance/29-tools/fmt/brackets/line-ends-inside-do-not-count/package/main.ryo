@@ -1,0 +1,8 @@
+fn area(width: int, depth: int) -> int { width * depth }
+
+fn floor() -> int {
+  area(
+    width: 3,
+    depth: 4,
+  )
+}

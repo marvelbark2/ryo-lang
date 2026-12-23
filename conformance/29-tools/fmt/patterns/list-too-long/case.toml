@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a pattern of a list too long for one line is written one part to a line, without a comma after the last"
+rules = ["R-29.2-T1-6", "G-list_pats", "G-rest"]
+issues = ["SFI-270"]

@@ -1,0 +1,5 @@
+fn total(xs: [int]) -> int { xs.filter(x=>x>1).fold(0,( sum,x )=>sum+x) }
+
+fn later(make: () -> int) -> int { make() }
+
+fn three() -> int { later(( )=>3) }

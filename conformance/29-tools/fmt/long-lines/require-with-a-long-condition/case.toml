@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the parts of a long requirement and its else stand one below the other"
+rules = ["R-29.2-T1-6", "G-require_stmt", "G-and_expr", "R-2.9-3"]
+issues = ["SFI-270"]

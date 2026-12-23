@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the code in the holes of a string stays as its author wrote it"
+rules = ["R-29.2-T1-6", "R-2.7-T1-1"]
+issues = ["SFI-270"]

@@ -1,0 +1,5 @@
+fn same(size: int) -> int {
+  let copy = { size
+  }
+  copy
+}

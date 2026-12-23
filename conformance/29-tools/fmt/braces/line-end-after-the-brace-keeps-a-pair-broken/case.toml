@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a body that its author began on a new line stays broken, however short it is"
+rules = ["R-29.2-T1-6", "G-block"]
+issues = ["SFI-270"]

@@ -1,0 +1,14 @@
+table Stay {
+  ship_name: str
+  arrived_in_the_harbour: date
+  left_the_harbour: date
+  number_of_the_berth: int
+  name_of_the_captain: str
+  index(
+    arrived_in_the_harbour,
+    left_the_harbour,
+    number_of_the_berth,
+    name_of_the_captain,
+    ship_name
+  )
+}

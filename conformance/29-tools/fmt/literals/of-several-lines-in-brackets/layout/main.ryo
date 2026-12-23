@@ -1,0 +1,8 @@
+fn sing(verse: str, times: int) -> str { verse.repeat(times) }
+
+fn evening() -> str {
+  sing("
+    The tide is low,
+    the boats lie still.
+    ", 2)
+}

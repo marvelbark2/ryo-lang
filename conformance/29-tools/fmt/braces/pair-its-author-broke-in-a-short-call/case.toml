@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record that only its author broke leaves the brackets of a short call closed"
+rules = ["R-29.2-T1-6", "G-call_args", "G-record_lit"]
+issues = ["SFI-270"]

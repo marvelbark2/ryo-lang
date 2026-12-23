@@ -1,0 +1,8 @@
+fn word(n: int) -> str {
+  match n {
+    0 => "nobody at all"
+    1 => "a single guest"
+    2 => "a pair of guests"
+    _ => "a table full of guests"
+  }
+}

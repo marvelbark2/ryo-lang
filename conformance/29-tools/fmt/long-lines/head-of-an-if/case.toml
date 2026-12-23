@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a condition that does not fit breaks at its operators, and the body is indented from the statement and not from them"
+rules = ["R-29.2-T1-6", "G-if_expr", "G-head_expr", "R-3.9-3"]
+issues = ["SFI-270"]

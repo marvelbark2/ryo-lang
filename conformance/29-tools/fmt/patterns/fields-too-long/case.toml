@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the fields of a pattern that do not fit stand on a line each with a comma after each"
+rules = ["R-29.2-T1-6", "G-pat_fields", "G-field_pat"]
+issues = ["SFI-270"]

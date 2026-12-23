@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an assignment whose sum does not fit breaks behind the operators of the sum"
+rules = ["R-29.2-T1-6", "G-assign_stmt", "G-additive"]
+issues = ["SFI-270"]

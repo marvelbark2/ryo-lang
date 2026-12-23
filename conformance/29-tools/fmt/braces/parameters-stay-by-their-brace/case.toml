@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the parameters of a block argument stay beside its brace, and the line end after their arrow keeps it broken"
+rules = ["R-29.2-T1-6", "G-trailing_block", "G-block_params", "R-3.9-2"]
+issues = ["SFI-270"]

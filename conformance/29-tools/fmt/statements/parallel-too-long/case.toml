@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a parallel statement of one branch that does not fit is broken"
+rules = ["R-29.2-T1-6", "G-parallel_stmt"]
+issues = ["SFI-270"]

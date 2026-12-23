@@ -1,0 +1,6 @@
+table Ship { name: str, stays: [Stay] }
+table Stay { ship: Ship cascade, berth: int }
+
+get "/ships/{ship}/stays/{stay}" (ship: Ship, stay: Stay in ship.stays) with { public: true } {
+  stay.{ id, berth }
+}

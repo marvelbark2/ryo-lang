@@ -1,0 +1,13 @@
+fn Page() -> html {
+  <div>
+    <pre>
+one
+</pre>
+    <script>
+two()
+</script>
+    <!-- three
+    four -->
+    <p>five</p>
+  </div>
+}

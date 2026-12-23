@@ -1,0 +1,8 @@
+type Mast {
+/// in metres
+height: int,   /// about
+      sails: int
+}
+
+enum Wind { /// none at all
+  calm, gale }

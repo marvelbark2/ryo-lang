@@ -1,0 +1,4 @@
+let sizes = [
+  1 // the smallest
+  , 2, 3
+]

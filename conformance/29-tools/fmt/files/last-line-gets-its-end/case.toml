@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a file whose last line has no end gets one"
+rules = ["R-29.2-T1-6"]
+issues = ["SFI-270"]

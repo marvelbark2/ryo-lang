@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the parameters of a route that do not fit stand on a line each with a comma after each"
+rules = ["R-29.2-T1-6", "G-route_decl", "G-route_params", "G-route_param"]
+issues = ["SFI-270"]

@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the text of a statement for the database stays as it is, blanks and holes included"
+rules = ["R-29.2-T1-6", "R-2.7-T2-1"]
+issues = ["SFI-270"]
+needs = ["database"]

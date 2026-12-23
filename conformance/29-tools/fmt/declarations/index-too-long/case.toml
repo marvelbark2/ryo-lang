@@ -1,0 +1,5 @@
+kind = "accept"
+title = "the columns of an index that does not fit stand on a line each, without a comma after the last"
+rules = ["R-29.2-T1-6", "G-index_decl"]
+issues = ["SFI-270"]
+needs = ["database"]

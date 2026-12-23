@@ -1,0 +1,5 @@
+let tide = "low"  
+ 	
+fn level() -> str { 
+  tide	
+}   

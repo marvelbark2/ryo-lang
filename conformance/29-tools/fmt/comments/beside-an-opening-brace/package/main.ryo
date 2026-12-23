@@ -1,0 +1,2 @@
+fn level(day: int) -> int {   // in feet
+    day + 3 }

@@ -1,0 +1,9 @@
+fn coat(degrees: int) -> str {
+  if degrees < 0 {
+    "fur"
+  } else if degrees < 15 {
+    "wool"
+  } else {
+    "none"
+  }
+}

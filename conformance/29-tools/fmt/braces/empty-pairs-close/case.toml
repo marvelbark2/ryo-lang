@@ -1,0 +1,4 @@
+kind = "accept"
+title = "braces with nothing but white space between them close up"
+rules = ["R-29.2-T1-6", "G-record_body", "G-block", "G-record_lit"]
+issues = ["SFI-270"]

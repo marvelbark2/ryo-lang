@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the body of a function is a body even when it is empty, so a semicolon in it goes"
+rules = ["R-29.2-T1-6", "R-3.9-1a", "G-fn_decl"]
+issues = ["SFI-270"]

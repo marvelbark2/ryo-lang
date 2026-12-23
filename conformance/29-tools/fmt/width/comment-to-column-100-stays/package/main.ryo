@@ -1,0 +1,3 @@
+fn label(town: str, door: int) -> str { "{town} {door}" }
+
+let home = label("Saint-Pierre-sur-Mer", 14) // the yellow house by the harbour offices, on the left

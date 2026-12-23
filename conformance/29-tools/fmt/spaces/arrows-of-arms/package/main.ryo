@@ -1,0 +1,7 @@
+fn word(n: int) -> str {
+  match n {
+    1     => "one"
+    2|3   =>"some"
+    _     => "many"
+  }
+}

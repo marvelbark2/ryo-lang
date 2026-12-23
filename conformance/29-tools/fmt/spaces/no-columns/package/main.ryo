@@ -1,0 +1,8 @@
+let low      = 1
+let very_low = 0
+
+type Mast {
+  height : int    // in metres
+  sails  : int    // at most
+  flag   : str
+}

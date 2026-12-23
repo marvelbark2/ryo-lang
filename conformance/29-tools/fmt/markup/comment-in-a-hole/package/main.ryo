@@ -1,0 +1,6 @@
+fn Price(price: int, fee: int) -> html {
+  <p>
+    {price + // the berth
+    fee}
+  </p>
+}

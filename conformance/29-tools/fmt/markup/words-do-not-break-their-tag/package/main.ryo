@@ -1,0 +1,3 @@
+fn Tides() -> html {
+  <a href="https://tides.example/northern-harbour" title="Tides">The tides of the northern harbour, day by day</a>
+}

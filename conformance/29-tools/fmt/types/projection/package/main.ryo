@@ -1,0 +1,7 @@
+type Head { title: str }
+type Song { title: str, seconds: int, writer: { name: str, born: date } }
+
+type Card = Song.{...Head,seconds ?,writer.{name},}
+type Line = Song.{
+  title, seconds,
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a chain breaks before a question mark with a dot as it does before a dot"
+rules = ["R-29.2-T1-6", "G-suffix", "R-2.9-3"]
+issues = ["SFI-270"]

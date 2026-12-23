@@ -1,0 +1,4 @@
+kind = "accept"
+title = "numbers keep the form their author gave them"
+rules = ["R-29.2-T1-6", "G-number", "G-DECIMAL", "G-FLOAT", "G-DURATION", "G-SIZE"]
+issues = ["SFI-270"]

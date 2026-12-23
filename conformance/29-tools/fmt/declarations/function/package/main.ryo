@@ -1,0 +1,2 @@
+fn   pair < A , B > ( left:A,right:B , ) -> { left:A,right:B }{ {left,right} }
+fn both()->{left:int,right:str}{pair(1,"a")}

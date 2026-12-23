@@ -1,0 +1,7 @@
+table Ship {
+  name: str(1..80) unique
+  length: int
+  flag: str = "none"
+  built: date?
+  index(flag, length)
+}

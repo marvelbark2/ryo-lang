@@ -1,0 +1,7 @@
+fn Dialog(foot: html, wide: bool, children: html) -> html {
+  <div hidden={!wide}>{children}<footer>{foot}</footer></div>
+}
+
+fn Saved() -> html {
+  <Dialog foot={ <button type = "button">Close</button> }   wide>Saved.</Dialog>
+}

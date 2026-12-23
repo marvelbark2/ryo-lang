@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a character that a screen shows twice as wide counts as one, so a line of 100 such stays"
+rules = ["R-29.2-T1-6", "R-2.4-4"]
+issues = ["SFI-270"]

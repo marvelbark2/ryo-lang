@@ -1,0 +1,11 @@
+fn load(name: str) -> int {
+  sleep(1ms)
+  name.len()
+}
+
+fn one() -> int {
+  parallel {
+    let tides_of_the_day = load("the tides of the northern harbour, hour by hour, for today")
+  }
+  tides_of_the_day
+}

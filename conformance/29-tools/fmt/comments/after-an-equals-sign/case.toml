@@ -1,0 +1,4 @@
+kind = "accept"
+title = "what follows a comment after an equals sign stands one level deeper"
+rules = ["R-29.2-T1-6", "R-2.3-1", "G-let_stmt", "R-2.9-2"]
+issues = ["SFI-270"]

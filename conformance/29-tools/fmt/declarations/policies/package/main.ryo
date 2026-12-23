@@ -1,0 +1,9 @@
+context office: str { req.header("x-office") ?? "" }
+
+table Paper {
+  office: str
+  closed: bool = false
+  secret_until: date?
+  policy read   = it.office==office
+  policy write  = it.office == office && !it.closed && it.secret_until == null || office == "the harbour master's office"
+}

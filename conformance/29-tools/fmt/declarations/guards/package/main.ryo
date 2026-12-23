@@ -1,0 +1,7 @@
+context master: bool { req.header("x-master") != null }
+
+group "/office" {
+  require   master
+      else Unauthorized()
+  get "/keys" { 3 }
+}

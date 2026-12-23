@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a documentation comment that a semicolon parts from the declaration below gets an empty line, so that it does not begin to describe it"
+rules = ["R-29.2-T1-6", "R-2.3-2", "G-seps"]
+issues = ["SFI-270"]
