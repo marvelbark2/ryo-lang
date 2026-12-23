@@ -10,8 +10,29 @@
 //! arithmetic have the offsets themselves; those that work by the type of a
 //! register name its [`Place`].
 //!
+//! All of it takes no more than a constant times the code. Nearly every table
+//! has entries for what an instruction names, or for a register or a handler.
+//! What an instruction does *not* name are the registers that are full while
+//! it runs: the image has them packed ([`ryo_ir::lir::sets`]), since a function
+//! with n sites and n registers that stay full would list n² of them. They are
+//! written out here ([`Full`]), for a failure to go by, as long as a function
+//! has [`ROOM`] for that. What is spent of it is what it takes to read them
+//! from the image, which is no less than what the lists take, so the time of
+//! a translation has the same bound as its memory. A function with a dozen
+//! full registers at each site has room for all of them.
+//!
+//! At the sites behind, a failure reads the map of the image. That costs a few
+//! allocations, and with hundreds of full registers far more than the rest of
+//! the failure: up to the square of their number, since
+//! [`ryo_ir::lir::sets::RegSets::get`] can copy the set for each change.
+//!
 //! ## Alternatives rejected
 //!
+//! - **What is full at each site written out always**: a function that makes
+//!   8,000 texts one after the other, and then a list of them, would take 260
+//!   MB, and more than a second at its first call.
+//! - **The maps of the image at every failure**: they are decoded into vectors.
+//!   A failure that goes through two small functions takes half as long again.
 //! - **The instructions themselves** ([`ryo_ir::lir::inst::Inst`]), decoded
 //!   each time or once: each access would go through the layout of the frame,
 //!   and a failure through the tables of handlers.
@@ -29,7 +50,7 @@ use core::marker::PhantomData;
 
 use ryo_ir::lir::abi::FaultKind;
 use ryo_ir::lir::func::{FuncKind, Pos};
-use ryo_ir::lir::id::{FuncId, NativeId, PlanId, TypeId};
+use ryo_ir::lir::id::{FuncId, HandlerId, NativeId, PlanId, Reg, TypeId};
 use ryo_ir::lir::operand::CheckMode;
 use ryo_ir::lir::ty::Ret;
 use ryo_rt::desc::DescId;
@@ -37,6 +58,11 @@ use ryo_rt::layout::{Repr, Slot};
 
 /// No site: what [`Body::site_of`] says of an instruction without one.
 pub(super) const NO_SITE: u32 = u32::MAX;
+
+/// How many registers a function reads as full, for each of its sites, on an
+/// average ([`Full`]). They are listed once, and once more at most for each
+/// class of failure that has a handler of its own.
+pub(super) const ROOM: usize = 16;
 
 /// A run of entries in one of the tables of a [`Body`].
 pub(super) struct List<T> {
@@ -131,6 +157,19 @@ impl Place {
             _ => None,
         }
     }
+
+    /// What has to be given back of an owned register when it is full.
+    pub(super) fn release(&self) -> Release {
+        Release {
+            at: self.at,
+            what: match self.holds {
+                Holds::Value { .. } => Counted::Object,
+                Holds::Failure => Counted::Failure,
+                Holds::Reader => Counted::Reader,
+                Holds::Mark | Holds::Cursor => unreachable!("an owned register without a count"),
+            },
+        }
+    }
 }
 
 /// What has to be given back, in a register that is full.
@@ -148,15 +187,22 @@ pub(super) enum Counted {
     Reader,
 }
 
-/// A handler, as one site reaches it with one class of failures.
+/// A handler.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Catch {
     /// The place of its first instruction.
     pub entry: u32,
     /// The register that receives the failure.
     pub failure: u32,
-    /// What it does not keep.
-    pub release: List<Release>,
+}
+
+/// What is full at a site, written out from the maps of the image.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Full {
+    /// The owned registers that are full during the instruction.
+    pub owned: List<Release>,
+    /// Those of them that the handler for each class does not keep.
+    pub given_up: [List<Release>; 3],
 }
 
 /// What a failure or a wait needs to know of an instruction.
@@ -167,18 +213,19 @@ pub(super) struct Site {
     pub pos: Pos,
     /// Whether it can wait, in this function.
     pub waits: bool,
-    /// Where it goes on after a failure: with an error, a fault, a signal.
-    pub catches: [Option<Catch>; 3],
-    /// The owned registers that are full during the instruction.
-    pub owned: List<Release>,
+    /// The handler that takes a failure: an error, a fault, a signal.
+    pub catches: [Option<HandlerId>; 3],
     /// Where the results of a call go, word by word.
     pub results: List<u32>,
-    /// In a debug build: the owned registers that are full before the
-    /// instruction, by their first words, ascending.
-    pub before: List<u32>,
+    /// What is full, if the function has room for it. Otherwise the maps of
+    /// the image say so, under the number of the site.
+    pub full: Option<Full>,
+    /// In a debug build: the owned registers that the instruction moves, by
+    /// their first words.
+    pub moved: List<u32>,
     /// In a debug build, for a site that can wait: the words of registers
-    /// that are neither owned nor read after the wait.
-    pub dead: List<u32>,
+    /// that are neither owned nor read after the wait, if there is room.
+    pub dead: Option<List<u32>>,
 }
 
 /// A field of a new object.
@@ -860,10 +907,12 @@ pub(crate) struct Body {
     /// The site of each op, or [`NO_SITE`].
     pub(super) site_of: Box<[u32]>,
     pub(super) sites: Box<[Site]>,
+    /// The handlers by their numbers.
+    pub(super) handlers: Box<[Catch]>,
     /// The registers by their numbers.
     pub(super) places: Box<[Place]>,
-    /// In a debug build, the first words of all owned registers, ascending.
-    pub(super) owned: Box<[u32]>,
+    /// In a debug build, all owned registers, each with its first word.
+    pub(super) owned: Box<[(Reg, u32)]>,
 
     // What the lists of ops and sites are runs of.
     pub(super) offsets: Vec<u32>,
@@ -900,6 +949,7 @@ impl Body {
             code_at: Box::default(),
             site_of: Box::default(),
             sites: Box::default(),
+            handlers: Box::default(),
             places: Box::default(),
             owned: Box::default(),
             offsets: Vec::new(),

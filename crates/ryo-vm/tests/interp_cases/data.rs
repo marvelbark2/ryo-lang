@@ -8,12 +8,13 @@ use ryo_ir::lir::ty::{FieldDecl, Kind, TyRef};
 use super::{Case, Kit, small_with};
 
 pub fn cases() -> Vec<Case> {
-    let mut all = vec![objects(), lists(), maps(), fields()];
+    let mut all = vec![objects(), lists(), maps(), fields(), null_fields()];
     all.extend(updates());
     all.extend(kept());
     all.extend(exchanges());
     all.extend(elements());
     all.push(append());
+    all.push(one_object());
     all.extend(sums());
     all.extend(errors());
     all.extend(walks());
@@ -201,6 +202,81 @@ fn fields() -> Case {
         "$plain => $\"1 true false true\"",
     );
     kit.run("every field is there", "$full => $\"2 false true false\"");
+    kit.finish()
+}
+
+/// An optional field of a nullable type can be there and be null, which is not
+/// the same as absent: it stays what it is where an object is copied, and is
+/// there after `store` and `exchange` put a null into it.
+fn null_fields() -> Case {
+    let mut kit = Kit::new("null fields");
+    let [int, str] = ["$int?", "$str?"].map(|t| kit.ty_ref(t));
+    kit.record(
+        "opt",
+        &[FieldDecl::optional("n", int), FieldDecl::optional("s", str)],
+    );
+    kit.constant("no_n", int, ConstValue::Null);
+    kit.constant("no_s", str, ConstValue::Null);
+    kit.code(
+        "fn $it function @1:0 direct ($opt borrow) -> ($str)
+          r0: ref $opt
+          r1: own $opt
+          r2: $bool
+          r3: $bool
+          r4: $int?
+          r5: $bool
+          r6: ref(r1) $str?
+          r7: $bool
+          r8: own $str
+          r9: own $str
+          r10: $int?
+          r11: ref $str?
+          r12: own $str?
+          r13: own $str?
+          r14: $int?
+        b0:
+          r1 = new_object $opt, {r0.0, r0.1}
+          r2 = field_present r1, .0
+          r3 = field_present r1, .1
+          r4 = field_get r1, .0
+          r5 = is_null r4
+          r6 = field_get r1, .1
+          r7 = is_null r6
+          r8 = text_build [r2, $\" \", r5, $\" / \", r3, $\" \", r7] @2:1
+          set_absent r1, .0 @2:2
+          set_absent r1, .1 @2:3
+          r2 = field_present r1, .0
+          r3 = field_present r1, .1
+          r9 = text_build [r8, $\" - \", r2, $\" \", r3] @2:4
+          release r8
+          r10 = const $no_n
+          store r1, .0, r10 @2:5
+          r11 = const $no_s
+          r12 = retain r11
+          r13 = exchange r1, .1, r12 @2:6
+          release r13
+          r2 = field_present r1, .0
+          r3 = field_present r1, .1
+          r14 = field_get r1, .0
+          r5 = is_null r14
+          r8 = text_build [r9, $\" - \", r2, $\" \", r5, $\" / \", r3] @2:7
+          release r9
+          release r1
+          return (r8)",
+    );
+    kit.object("absent", "$opt", "-, -");
+    kit.object("nulls", "$opt", "$no_n, $no_s");
+    kit.constant("some_n", int, ConstValue::Int(1));
+    kit.constant("some_s", str, ConstValue::Str("x".into()));
+    kit.object("both", "$opt", "$some_n, $some_s");
+    for (about, of, copied) in [
+        ("absent", "$absent", "false true / false true"),
+        ("there and null", "$nulls", "true true / true true"),
+        ("there", "$both", "true false / true false"),
+    ] {
+        let run = format!("{of} => $\"{copied} - false false - true true / true\"");
+        kit.run(about, &run);
+    }
     kit.finish()
 }
 
@@ -591,6 +667,53 @@ fn append() -> Case {
     kit.list("ab", "$strs", "$\"a\", $\"b\"");
     kit.run("to none", "$none, $\"x\" => $200");
     kit.run("to two", "$ab, $\"x\" => $402");
+    kit.finish()
+}
+
+/// One object in several places of one instruction: an element is put back
+/// where it is, goes to another place of its list and to the end of it, and a
+/// list is joined with itself. Then a change through one place does not show
+/// in the others.
+fn one_object() -> Case {
+    let mut kit = world("one object");
+    kit.code(
+        "fn $it function @1:0 direct ($rows move) -> ($rows)
+          r0: own $rows
+          r1: $int
+          r2: $int
+          r3: ref(r0) $row
+          r4: own $row
+          r5: own $row
+          r6: $int
+          r7: own $rows
+          r8: $bool
+        b0:
+          r1 = const $0
+          r2 = const $1
+          r3 = list_get r0, r1, proved=true @2:1
+          r4 = retain r3
+          store r0, [r1], r4 @3:1
+          r3 = list_get r0, r1, proved=true @4:1
+          r4 = retain r3
+          r5 = exchange r0, [r1], r4 @5:1
+          store r0, [r2], r5 @6:1
+          r3 = list_get r0, r1, proved=true @7:1
+          r4 = retain r3
+          list_append r0, r4 @8:1
+          r8 = eq r0, r0
+          check r8, $\"the same\" @9:1
+          r6 = const $9
+          store r0, [r1].0.1, r6 @10:1
+          r7 = concat r0, r0 @11:1
+          release r0
+          store r7, [r2].0.1, r6 @12:1
+          return (r7)",
+    );
+    kit.object("nine", "$pair", "$\"ann\", $9");
+    kit.object("plain9", "$row", "$nine, $ab, $ages, -, $no_pair, $dot");
+    let six = "$plain9, $plain9, $plain, $plain9, $plain, $plain";
+    kit.list("six", "$rows", six);
+    kit.run("two rows", "$rows2 => $six");
     kit.finish()
 }
 

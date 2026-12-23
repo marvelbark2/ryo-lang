@@ -15,9 +15,11 @@
 //!   a register of its own): the places would no longer be those of the
 //!   instructions, by which another back end is compared.
 
+use std::collections::HashMap;
+
 use ryo_ir::lir::abi::{FailureClass, Pass};
 use ryo_ir::lir::frame::FrameLayout;
-use ryo_ir::lir::func::{Function, Handler, Instr};
+use ryo_ir::lir::func::{Function, Instr};
 use ryo_ir::lir::id::{BlockId, ConstId, FieldId, FuncId, HandlerId, Reg, SiteId, TypeId};
 use ryo_ir::lir::inst::{Inst, Role};
 use ryo_ir::lir::operand::{FieldInit, Step as Path, TextPart};
@@ -43,6 +45,26 @@ pub(super) fn desc(t: TypeId) -> DescId {
 /// What a debug build only needs.
 const CHECKED: bool = cfg!(debug_assertions);
 
+/// What it takes to read a set of `n` registers from a map of the image, as a
+/// number of registers written to a list. A set is packed as what has changed
+/// at up to `n` / 6 sites, and the whole of it can be copied for each.
+fn reading(n: usize) -> usize {
+    n.saturating_add(n.saturating_mul(n) / 64)
+}
+
+/// The room of a function for what it writes out of sets that have `most`
+/// registers at most. The last set can take more than what is left, so there
+/// is no room if one could take several times all of it.
+fn room(f: &Function, most: usize) -> usize {
+    match ROOM.saturating_mul(f.sites().len()) {
+        room if reading(most) <= room.saturating_mul(OVER) => room,
+        _ => 0,
+    }
+}
+
+/// How many times the room of a function one set may take.
+const OVER: usize = 4;
+
 /// Translates a function.
 pub(super) fn translate(program: &Program<'_>, func: FuncId) -> Body {
     let f = program
@@ -51,6 +73,7 @@ pub(super) fn translate(program: &Program<'_>, func: FuncId) -> Body {
         .expect("a function of the image");
     let types = program.image().types();
     let layout = FrameLayout::of(types, f.signature(), f.regs()).expect("types of the image");
+    let owned = f.regs().iter().filter(|r| r.hold == Hold::Owned).count();
     let mut t = Translator {
         program,
         f,
@@ -60,6 +83,9 @@ pub(super) fn translate(program: &Program<'_>, func: FuncId) -> Body {
         blocks: Vec::new(),
         catches: Vec::new(),
         set: Vec::new(),
+        room: room(f, owned),
+        room_for_dead: room(f, f.regs().len()),
+        prefixes: HashMap::new(),
     };
     t.frame(&layout);
     t.handlers();
@@ -80,6 +106,14 @@ struct Translator<'a, 'f> {
     catches: Vec<[Option<HandlerId>; 3]>,
     /// The last set of registers read from a map.
     set: Vec<Reg>,
+    /// What may still be spent on writing out what is full, and what is dead
+    /// in a wait: [`reading`] for each site. With none left no map is read any
+    /// more, so both the lists and the time that they take are bounded by the
+    /// number of sites.
+    room: usize,
+    room_for_dead: usize,
+    /// The number of the prefix of each type of ids that is written or read.
+    prefixes: HashMap<TypeId, u32>,
 }
 
 const CLASSES: [FailureClass; 3] = [
@@ -122,8 +156,9 @@ impl Translator<'_, '_> {
             })
             .collect();
         if CHECKED {
-            let owned = self.body.places.iter().filter(|p| p.owned);
-            self.body.owned = owned.map(|p| p.at).collect();
+            let places = self.body.places.iter().enumerate();
+            let owned = places.filter(|(_, p)| p.owned);
+            self.body.owned = owned.map(|(i, p)| (Reg(i as u32), p.at)).collect();
         }
     }
 
@@ -172,14 +207,7 @@ impl Translator<'_, '_> {
 
     /// What has to be given back of an owned register.
     fn release(&self, r: Reg) -> Release {
-        Release {
-            at: self.at(r),
-            what: match self.decl(r).ty {
-                RegType::Failure => Counted::Failure,
-                RegType::Reader(_) => Counted::Reader,
-                _ => Counted::Object,
-            },
-        }
+        self.body.places[r.index()].release()
     }
 
     // ---- lists ----
@@ -267,30 +295,51 @@ impl Translator<'_, '_> {
         List::add(&mut self.body.releases, releases)
     }
 
-    fn site(&mut self, id: SiteId, place: u32, i: &Instr<'_>) -> Site {
-        let site = *self.f.site(id).expect("a site of the function");
+    /// Writes out what is full at a site, if there is room.
+    fn full(&mut self, id: SiteId, catches: &[Option<HandlerId>; 3]) -> Option<Full> {
+        if self.room == 0 {
+            return None;
+        }
         self.f.owned().get(id.index(), &mut self.set);
+        self.room = self.room.saturating_sub(reading(self.set.len()));
         let owned = self.releases(&[]);
-        let classes = site.handler.map_or([None; 3], |h| self.catches[h.index()]);
-        let mut made: [Option<(HandlerId, Catch)>; 3] = [None; 3];
-        for (n, h) in classes.into_iter().enumerate() {
+        let mut given_up = [List::EMPTY; 3];
+        for (n, h) in catches.iter().enumerate() {
             let Some(h) = h else { continue };
             // One handler takes several classes with one list.
-            let same = made[..n].iter().flatten().find(|(of, _)| *of == h);
-            made[n] = match same {
-                Some(same) => Some(*same),
+            let same = catches[..n].iter().position(|c| *c == Some(*h));
+            given_up[n] = match same {
+                Some(same) => given_up[same],
                 None => {
-                    let Handler { entry, failure, .. } = self.f.handlers()[h.index()];
+                    // No more than are full, so what is spent covers it.
                     let kept = self.f.kept().to_vec(h.index());
-                    let catch = Catch {
-                        entry: self.blocks[entry.index()],
-                        failure: self.at(failure),
-                        release: self.releases(&kept),
-                    };
-                    Some((h, catch))
+                    self.releases(&kept)
                 }
             };
         }
+        Some(Full { owned, given_up })
+    }
+
+    /// The words that a wait leaves without a use, if there is room.
+    fn dead(&mut self, id: SiteId, wait: u32) -> Option<List<u32>> {
+        if self.room_for_dead == 0 {
+            return None;
+        }
+        let regs = self.f.regs().len();
+        self.room_for_dead = self.room_for_dead.saturating_sub(reading(regs));
+        self.f.owned().get(id.index(), &mut self.set);
+        let live = self.f.live().to_vec(wait as usize);
+        let dead: Vec<u32> = (0..regs as u32)
+            .map(Reg)
+            .filter(|r| self.set.binary_search(r).is_err() && live.binary_search(r).is_err())
+            .flat_map(|r| self.at(r)..self.at(r) + self.words(r))
+            .collect();
+        Some(List::add(&mut self.body.offsets, dead))
+    }
+
+    fn site(&mut self, id: SiteId, place: u32, i: &Instr<'_>) -> Site {
+        let site = *self.f.site(id).expect("a site of the function");
+        let catches = site.handler.map_or([None; 3], |h| self.catches[h.index()]);
         let results = match i.inst {
             Inst::Call { results, .. }
             | Inst::CallWait { results, .. }
@@ -298,45 +347,34 @@ impl Translator<'_, '_> {
             Inst::ContextGet { dst, .. } | Inst::ContextGetWait { dst, .. } => self.flat([dst]),
             _ => List::EMPTY,
         };
-        let (before, dead) = match CHECKED {
-            true => self.maps(site.wait, i),
-            false => (List::EMPTY, List::EMPTY),
-        };
         Site {
             place,
             pos: site.pos,
             waits: site.wait.is_some(),
-            catches: made.map(|m| m.map(|(_, c)| c)),
-            owned,
+            catches,
             results,
-            before,
-            dead,
+            full: self.full(id, &catches),
+            moved: match CHECKED {
+                true => self.gives(i),
+                false => List::EMPTY,
+            },
+            dead: match site.wait {
+                Some(wait) if CHECKED => self.dead(id, wait),
+                _ => None,
+            },
         }
     }
 
-    /// The owned registers that are full before the instruction, and the
-    /// words that a wait at it leaves without a use. The set has those that
-    /// are full during it.
-    fn maps(&mut self, wait: Option<u32>, i: &Instr<'_>) -> (List<u32>, List<u32>) {
-        let mut full: Vec<u32> = self.set.iter().map(|r| self.at(*r)).collect();
+    /// The owned registers that an instruction moves, by their first words.
+    fn gives(&mut self, i: &Instr<'_>) -> List<u32> {
+        let mut moved = Vec::new();
         i.inst.for_each_reg(|r, role, _| {
             let owned = self.body.places[r.index()].owned;
             if role == Role::Move || role == Role::Take && owned {
-                full.push(self.at(r));
+                moved.push(self.at(r));
             }
         });
-        full.sort_unstable();
-        let before = List::add(&mut self.body.offsets, full);
-        let Some(wait) = wait else {
-            return (before, List::EMPTY);
-        };
-        let live = self.f.live().to_vec(wait as usize);
-        let dead: Vec<u32> = (0..self.f.regs().len() as u32)
-            .map(Reg)
-            .filter(|r| self.set.binary_search(r).is_err() && live.binary_search(r).is_err())
-            .flat_map(|r| self.at(r)..self.at(r) + self.words(r))
-            .collect();
-        (before, List::add(&mut self.body.offsets, dead))
+        List::add(&mut self.body.offsets, moved)
     }
 
     // ---- code ----
@@ -349,6 +387,11 @@ impl Translator<'_, '_> {
             self.blocks.push(place);
             place += f.code(b).count() as u32;
         }
+        let handlers = f.handlers().iter().map(|h| Catch {
+            entry: self.blocks[h.entry.index()],
+            failure: self.at(h.failure),
+        });
+        self.body.handlers = handlers.collect();
         let mut ops = Vec::with_capacity(place as usize);
         let mut code_at = Vec::with_capacity(place as usize);
         let mut site_of = Vec::with_capacity(place as usize);
@@ -405,7 +448,8 @@ impl Translator<'_, '_> {
     }
 
     fn text_form(&mut self, t: TypeId, places: Option<u8>) -> TextForm {
-        match self.kind(t) {
+        let types = self.types;
+        match types.kind(t).expect("a type of the image") {
             Kind::Str => TextForm::Str,
             Kind::Bool => TextForm::Bool,
             Kind::Int => TextForm::Int,
@@ -427,13 +471,12 @@ impl Translator<'_, '_> {
                 table,
                 key: IdKey::Generated,
             } => {
-                let prefix = forms::id_prefix(table).into_boxed_str();
-                let known = self.body.prefixes.iter().position(|p| *p == prefix);
-                let n = known.unwrap_or_else(|| {
-                    self.body.prefixes.push(prefix);
-                    self.body.prefixes.len() - 1
+                let prefixes = &mut self.body.prefixes;
+                let n = self.prefixes.entry(t).or_insert_with(|| {
+                    prefixes.push(forms::id_prefix(table).into_boxed_str());
+                    prefixes.len() as u32 - 1
                 });
-                TextForm::Id(n as u32)
+                TextForm::Id(*n)
             }
             Kind::Opaque { .. } => TextForm::Opaque,
             k => unreachable!("the builder accepts no text form of {k:?}"),
@@ -1083,5 +1126,90 @@ impl Translator<'_, '_> {
         };
         self.body.plans.push(run);
         self.body.plans.len() as u32 - 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ryo_ir::image::{ConstValue, Constant, Image, ImageBuilder};
+    use ryo_ir::lir::builder::FuncBuilder;
+    use ryo_ir::lir::func::{FuncKind, Param, Pos, Signature};
+    use ryo_ir::lir::id::SourceId;
+    use ryo_ir::lir::operand::CheckMode;
+
+    use super::super::testing::with_program;
+    use super::*;
+
+    /// A function that keeps `width` texts, and has `sites` checks: between
+    /// each and the next three of the texts move to other registers.
+    fn moves(width: usize, sites: usize) -> Image {
+        let mut image = ImageBuilder::new([0; 32]);
+        image.add_file("src/moves.ryo");
+        let text = Constant::new(TypeId::STR, ConstValue::Str("a".into()));
+        let text = image.add_constant(text);
+        let sig = Signature::direct([Param::borrowed(TypeId::STR)], []);
+        let id = image.declare(sig.clone());
+        let pos = Pos::new(SourceId(0), 1, 1);
+        let mut f = FuncBuilder::new(&image, "moves", FuncKind::Function, pos, sig);
+        let from = f.lasting(TypeId::STR);
+        f.push(Inst::Const {
+            dst: from,
+            value: text,
+        });
+        let mut full: Vec<_> = (0..width).map(|_| f.owned(TypeId::STR)).collect();
+        let mut empty = [0; 3].map(|_| f.owned(TypeId::STR));
+        for dst in &full {
+            f.push(Inst::Retain {
+                dst: *dst,
+                src: from,
+            });
+        }
+        for _ in 0..sites {
+            for (src, dst) in full.iter_mut().zip(&mut empty) {
+                f.push(Inst::Move {
+                    dst: *dst,
+                    src: *src,
+                });
+                core::mem::swap(src, dst);
+            }
+            f.push(Inst::SignalCheck {
+                mode: CheckMode::Deliver,
+            });
+        }
+        for value in full {
+            f.push(Inst::Release { value });
+        }
+        f.push(Inst::Return {
+            values: ryo_ir::lir::wire::List::of(&[]),
+        });
+        let f = f.finish(&image).unwrap_or_else(|e| panic!("{e}"));
+        image.define(id, f);
+        image.finish().unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// To read a map can take the square of what is full there. The maps that
+    /// a translation reads, which are those of the sites with lists, take no
+    /// more together than so much for each site, however many are full.
+    #[test]
+    fn the_maps_that_are_read_take_a_constant_for_a_site() {
+        let most = if cfg!(miri) { 60 } else { 600 };
+        // As many sites as make up for a set that is read whole once, and so
+        // few that one such set is too much.
+        let widths = [4, most / 10, most / 3, most];
+        for (width, sites) in widths.into_iter().flat_map(|w| [(w, w * w / 100), (w, 20)]) {
+            let sites = sites.max(20);
+            with_program(&moves(width, sites), &[], |program, _| {
+                let body = program.body(FuncId(0));
+                assert_eq!(body.sites.len(), sites);
+                let full = body.sites.iter().filter_map(|s| s.full);
+                let squares: usize = full.map(|f| f.owned.len().pow(2)).sum();
+                // The last one may begin with hardly any room left.
+                let bound = 64 * (1 + OVER) * ROOM * sites;
+                assert!(squares <= bound, "{width} full, {sites} sites: {squares}");
+                if width == 4 {
+                    assert!(body.sites.iter().all(|s| s.full.is_some()));
+                }
+            });
+        }
     }
 }

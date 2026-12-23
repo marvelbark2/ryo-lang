@@ -8,14 +8,15 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use ryo_ir::image::{ConstValue, Constant, Image, ImageBuilder};
+use ryo_ir::lir::abi::FaultKind;
 use ryo_ir::lir::budget::{Budget, Pending, Slow};
 use ryo_ir::lir::builder::FuncBuilder;
 use ryo_ir::lir::frame::FrameSite;
-use ryo_ir::lir::func::{FuncKind, Param, Pos, Signature};
+use ryo_ir::lir::func::{FuncKind, HandlerKind, Param, Pos, Signature};
 use ryo_ir::lir::id::{ContextId, FuncId, PlanId, SourceId, TypeId};
 use ryo_ir::lir::inst::Inst;
-use ryo_ir::lir::operand::CheckMode;
-use ryo_ir::lir::reg::Use;
+use ryo_ir::lir::operand::{CheckMode, TextPart};
+use ryo_ir::lir::reg::{RegType, Use};
 use ryo_ir::lir::ty::TyRef;
 use ryo_ir::lir::wire::List;
 use ryo_rt::abi::testing::TestHost;
@@ -83,12 +84,19 @@ const DEEP: FuncId = FuncId(5);
 /// Calls [`DEEP`], and waits after that.
 pub const DEEP_THEN_WAIT: FuncId = FuncId(6);
 
+/// Counts like [`CALLS`], but what it calls fails each time, and it goes on
+/// where it has caught that. Both have two texts of their own meanwhile.
+pub const CATCHES: FuncId = FuncId(7);
+/// Makes two texts and fails.
+const FAILS: FuncId = FuncId(8);
+
 /// The image of the programs.
 pub fn image() -> Image {
     let mut image = ImageBuilder::new([0; 32]);
     image.add_file("src/cost.ryo");
     let int = TypeId::INT;
     let [zero, one] = [0, 1].map(|n| image.add_constant(Constant::new(int, ConstValue::Int(n))));
+    let text = image.add_constant(Constant::new(TypeId::STR, ConstValue::Str("no".into())));
     let result = [TyRef::of(int)];
     let direct = Signature::direct([Param::borrowed(int)], result);
     let suspending = Signature::suspending([Param::borrowed(int)], result);
@@ -96,10 +104,12 @@ pub fn image() -> Image {
         Signature::direct([], result),
         direct.clone(),
         direct.clone(),
-        direct,
+        direct.clone(),
         suspending.clone(),
         suspending.clone(),
         suspending,
+        direct.clone(),
+        direct,
     ];
     let ids = sigs.clone().map(|sig| image.declare(sig));
     let start = |id: FuncId| {
@@ -244,6 +254,80 @@ pub fn image() -> Image {
     });
     made.push(f);
 
+    let mut f = start(CATCHES);
+    let n = f.param(0);
+    let (i, step, more) = (f.plain(int), f.plain(int), f.plain(TypeId::BOOL));
+    let got = f.plain(int);
+    let texts = [0; 2].map(|_| f.owned(TypeId::STR));
+    let failed = f.owned(RegType::Failure);
+    let (next, body, caught, done) = (f.block(), f.block(), f.block(), f.block());
+    let handler = f.handler(HandlerKind::Catch { faults: true }, caught, failed, None);
+    for (dst, value) in [(i, zero), (step, one)] {
+        f.push(Inst::Const { dst, value });
+    }
+    f.push(Inst::Jump { to: next });
+    f.start(next);
+    f.push(Inst::Lt {
+        dst: more,
+        a: i,
+        b: n,
+    });
+    f.push(Inst::Branch {
+        cond: more,
+        then: body,
+        otherwise: done,
+    });
+    f.start(body);
+    f.push(Inst::SignalCheck {
+        mode: CheckMode::Deliver,
+    });
+    let parts = [TextPart::Const(text)];
+    for dst in texts {
+        f.push(Inst::TextBuild {
+            dst,
+            parts: List::of(&parts),
+        });
+    }
+    f.protect(Some(handler));
+    f.push(Inst::Call {
+        results: List::of(&[got]),
+        func: FAILS,
+        args: List::of(&[Use::read(i)]),
+    });
+    f.protect(None);
+    for value in texts {
+        f.push(Inst::Release { value });
+    }
+    f.push(Inst::Copy { dst: i, src: got });
+    f.push(Inst::Jump { to: next });
+    f.start(caught);
+    f.push(Inst::Release { value: failed });
+    f.push(Inst::IntAdd {
+        dst: i,
+        a: i,
+        b: step,
+    });
+    f.push(Inst::Jump { to: next });
+    f.start(done);
+    f.push(Inst::Return {
+        values: List::of(&[i]),
+    });
+    made.push(f);
+
+    let mut f = start(FAILS);
+    let texts = [0; 2].map(|_| f.owned(TypeId::STR));
+    for dst in texts {
+        f.push(Inst::TextBuild {
+            dst,
+            parts: List::of(&parts),
+        });
+    }
+    f.push(Inst::Fault {
+        kind: FaultKind::Index,
+        message: texts[0],
+    });
+    made.push(f);
+
     let made: Vec<_> = made
         .into_iter()
         .map(|f| f.finish(&image).unwrap_or_else(|e| panic!("{e}")))
@@ -260,18 +344,28 @@ pub fn image() -> Image {
 pub struct Alone {
     meter: Meter,
     budget: u32,
+    asked: Cell<u64>,
 }
 
 impl Alone {
     /// One whose task has so many steps at a time.
     pub fn new(budget: u32) -> Rc<Alone> {
         let meter = Meter::new(Budget::full(budget));
-        Rc::new(Alone { meter, budget })
+        Rc::new(Alone {
+            meter,
+            budget,
+            asked: Cell::new(0),
+        })
     }
 
     /// The frames of the task.
     pub fn depth(&self) -> u64 {
         self.meter.depth.get()
+    }
+
+    /// How often a check was slow.
+    pub fn asked(&self) -> u64 {
+        self.asked.get()
     }
 }
 
@@ -286,6 +380,7 @@ impl<'r> Runtime<'r> for Alone {
     }
 
     fn check(&self, suspending: bool, mode: CheckMode) -> Checked<'r> {
+        self.asked.set(self.asked.get() + 1);
         let (word, slow) = Budget::slow(self.budget, suspending, mode, Pending::None);
         self.meter.budget.set(word.0);
         match slow {

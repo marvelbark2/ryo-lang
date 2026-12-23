@@ -444,6 +444,13 @@ fn nullable() -> Vec<Case> {
         ),
         to.finish(),
         small_with(
+            null("copy of three words", TypeId::DECIMAL),
+            "$decimal?",
+            "$decimal?",
+            "r9 = copy r0",
+            &[("null", "$null => $null"), ("a value", "$1.5 => $1.5")],
+        ),
+        small_with(
             null("is_null", TypeId::DECIMAL),
             "$decimal?",
             "$bool",

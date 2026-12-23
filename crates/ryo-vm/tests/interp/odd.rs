@@ -7,13 +7,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 
 use ryo_ir::image::{ConstValue, Image};
-use ryo_ir::lir::id::{ConstId, FuncId};
+use ryo_ir::lir::id::{ConstId, FuncId, LetId};
 use ryo_ir::lir::ty::{Kind, OpaqueClass};
 use ryo_rt::abi::testing::TestHost;
 use ryo_rt::abi::{Failure, Fault, FaultKind, NativeCx, NewBody, Output, Owned};
 use ryo_rt::abi::{Value, WriteStep};
 use ryo_rt::desc::{Format, OwnerHooks};
-use ryo_rt::layout::Word;
+use ryo_rt::layout::{Scalar, Word};
 use ryo_rt::region::{FrozenHeap, Region};
 use ryo_vm::interp::testing::{self, Ended, GiveUp, OpaqueType, ScriptedRuntime, run_chain};
 use ryo_vm::interp::{Frozen, Lets, Program, Spot, Trace, Unwatched, Watch};
@@ -235,6 +235,21 @@ fn what_is_not_there_is_the_callers_failure() {
             assert_eq!(runtime.take_failed().len(), 1, "{what}");
         });
     }
+}
+
+/// The first value of a `let` stays, and a number that is none has no place.
+#[test]
+fn a_let_is_set_once() {
+    let (one, two) = (Scalar::Int(1), Scalar::Int(2));
+    let lets = Lets::new(1);
+    assert!(lets.get(LetId(0)).is_none());
+    lets.set(LetId(0), Frozen::Scalar(one)).expect("the first");
+    for id in [LetId(0), LetId(1)] {
+        let back = lets.set(id, Frozen::Scalar(two));
+        assert!(matches!(back, Err(Frozen::Scalar(n)) if n == two), "{id}");
+    }
+    assert!(matches!(lets.get(LetId(0)), Some(Frozen::Scalar(n)) if n == one));
+    assert!(lets.get(LetId(1)).is_none());
 }
 
 /// A function with two results cannot be called from outside: what was moved

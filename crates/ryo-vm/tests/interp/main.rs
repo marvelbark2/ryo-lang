@@ -2,6 +2,9 @@
 //!
 //! - `harness`: runs a case in one of many ways, and checks each time that
 //!   nothing is left behind;
+//! - `drawn`: functions drawn instruction by instruction, against what each
+//!   instruction means;
+//! - `ends`: a runtime that ends its plans as natives end their calls;
 //! - `examples`: the examples of `ryo_ir`;
 //! - `cases`: the functions of `interp_cases`, which are for other crates
 //!   too;
@@ -11,11 +14,15 @@
 //! - `model`: random programs against a model of them;
 //! - `odd`: what an accepted image cannot show: a panic, a `let` that is not
 //!   there, the types of others, two results;
+//! - `updates`: updates over three levels that fail or not, whoever holds the
+//!   objects on the way;
 //! - `ways`: every way out of each of them;
 
 mod cases;
 mod coverage;
 mod depth;
+mod drawn;
+mod ends;
 mod examples;
 mod frames;
 mod harness;
@@ -23,4 +30,5 @@ mod harness;
 mod interp_cases;
 mod model;
 mod odd;
+mod updates;
 mod ways;

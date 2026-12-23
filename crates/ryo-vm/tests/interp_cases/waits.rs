@@ -20,8 +20,10 @@ pub fn cases() -> Vec<Case> {
         too_deep("call_wait", "suspending"),
     ];
     all.extend(contexts());
+    all.push(context_again());
     all.extend(plans());
     all.push(readers());
+    all.push(null_items());
     all.push(parallel());
     all.extend(savepoints());
     all
@@ -299,6 +301,19 @@ fn contexts() -> Vec<Case> {
         kit.context("ctx_broken", "$int", Some("broken"));
         let given = kit.context("ctx_given", "$str", None);
         kit.code(&format!(
+            "fn $outer context @4:0 {form} () -> ($str)
+              r0: own $pair
+              r1: ref(r0) $str
+              r2: own $str
+            b0:
+              r0 = {get} $ctx_user @4:1
+              r1 = field_get r0, .0
+              r2 = retain r1
+              release r0
+              return (r2)"
+        ));
+        kit.context("ctx_outer", "$str", Some("outer"));
+        kit.code(&format!(
             "fn $it function @1:0 {form} ($int borrow) -> ($str)
               r0: $int
               r1: own $pair
@@ -308,7 +323,7 @@ fn contexts() -> Vec<Case> {
               r5: $int
               r6: $bool
             b0:
-              switch r0, [b1, b2], b3
+              switch r0, [b1, b2, b3], b4
             b1:
               r1 = {get} $ctx_user @1:1
               r2 = {get} $ctx_user @1:2
@@ -324,6 +339,9 @@ fn contexts() -> Vec<Case> {
               return (r3)
             b3:
               r3 = {get} $ctx_given @1:6
+              return (r3)
+            b4:
+              r3 = {get} $ctx_outer @1:7
               return (r3)"
         ));
         kit.object("ann", "$pair", "$\"ann\", $1");
@@ -344,6 +362,13 @@ fn contexts() -> Vec<Case> {
         let deep = kit.answer("fault stack_overflow");
         kit.run("too deep there", "$2 => fault stack_overflow 1:6")
             .given(|s| s.contexts.push((given, deep)));
+        let ann = kit.answer("$ann");
+        kit.run("given one of another type", "$2 => fault internal 1:6")
+            .given(|s| s.contexts.push((given, ann)));
+        let ann = kit.answer("error $ann");
+        kit.run("given what is no error", "$2 => fault internal 1:6")
+            .given(|s| s.contexts.push((given, ann)));
+        kit.run("its body reads another", "$3 => $\"ann\"");
         if waits {
             let bob = kit.answer("after 2: $bob");
             kit.run("computed by somebody else", "$0 => $\"bob true\"")
@@ -353,6 +378,9 @@ fn contexts() -> Vec<Case> {
             kit.run("its body waits", "$0 => $\"ann true\"")
                 .given(|s| s.budget = 1)
                 .wait("2:0", 1);
+            kit.run("the body that its body reads waits", "$3 => $\"ann\"")
+                .given(|s| s.budget = 1)
+                .wait("2:0", 1);
         }
         kit.finish()
     };
@@ -360,6 +388,40 @@ fn contexts() -> Vec<Case> {
         case("context_get", "direct", false),
         case("context_get_wait", "suspending", true),
     ]
+}
+
+/// A context whose body has thrown throws the same error at the next read, and
+/// the body does not run again.
+fn context_again() -> Case {
+    let mut kit = Kit::new("context_get again");
+    kit.code(
+        "fn $broken context @3:0 direct () -> ($int)
+          r0: own $oops
+          r1: own $str
+          r2: ref $str
+        b0:
+          r2 = const $\"no\"
+          r1 = retain r2
+          r0 = new_object $oops, {r1}
+          throw r0 @3:1",
+    );
+    kit.context("ctx_broken", "$int", Some("broken"));
+    kit.code(
+        "fn $it function @1:0 direct () -> ($int)
+          r0: $int
+          r1: own failure
+          h0: catch b1 r1
+        b0:
+          r0 = context_get $ctx_broken @1:1 h0
+          return (r0)
+        b1:
+          release r1
+          r0 = context_get $ctx_broken @1:2
+          return (r0)",
+    );
+    kit.object("no", "$oops", "$\"no\"");
+    kit.run("two reads", "=> error $no 1:2");
+    kit.finish()
 }
 
 /// `run_plan` and `run_plan_wait`: no result, one and two, errors, faults and
@@ -562,6 +624,51 @@ fn readers() -> Case {
             run.wait(at, *steps);
         }
     }
+    kit.finish()
+}
+
+/// An item that is null is one more item, and not the end.
+fn null_items() -> Case {
+    let mut kit = Kit::new("reader of nulls");
+    let row = kit.ty_ref("$int?");
+    kit.ty("query", Kind::Query { row });
+    kit.plan("all", 4, "", "$query", false);
+    kit.code(
+        "fn $it function @1:0 suspending () -> ($int)
+          r0: own $query
+          r1: own reader($query)
+          r2: $bool
+          r3: $int?
+          r4: $int
+          r5: $int
+        b0:
+          r0 = run_plan $all, () @1:1
+          r1 = reader_open r0
+          release r0
+          r4 = const $0
+          r5 = const $1
+          jump b1
+        b1:
+          r2, r3 = reader_next r1 @1:2
+          branch r2, b2, b3
+        b2:
+          signal_check deliver @1:3
+          r4 = int_add r4, r5 @1:4
+          jump b1
+        b3:
+          release r1
+          return (r4)",
+    );
+    let null = kit.ty_ref("$int?");
+    kit.constant("null", null, ConstValue::Null);
+    let query = kit.answer("query $query");
+    let items = ["$1", "$null", "after 1: $null"].map(|a| kit.answer(a));
+    kit.run("three", "=> $3")
+        .given(|s| {
+            s.plans.push(query);
+            s.readers.push(items.into());
+        })
+        .wait("1:2", 2);
     kit.finish()
 }
 

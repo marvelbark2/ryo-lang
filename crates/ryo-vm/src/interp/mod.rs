@@ -19,10 +19,12 @@
 //! A function is translated once, when it is first called: one *op* for each
 //! instruction, with offsets in the frame for registers, places in the code
 //! for blocks, descriptors for types, and for each site the handler that
-//! takes each class of failure, with what is released on the way there. The
-//! loop is one `match` over ops. It decodes nothing and looks nothing up by a
-//! key. What it needs in each round, the frame, the ops and the place, are
-//! variables of its own.
+//! takes each class of failure. What is released on the way there is listed
+//! too, as long as a function has room for it: the translation takes no more
+//! time and memory than a constant times the code, and where these lists
+//! would, a failure reads the map of the image instead (`form.rs`). The loop is one `match`
+//! over ops. It decodes nothing and looks nothing up by a key. What it needs
+//! in each round, the frame, the ops and the place, are variables of its own.
 //!
 //! A call pushes a frame and goes on in the same loop: `call`, `call_wait`,
 //! `call_value`, and `context_get` where the body has to run. So no call of
@@ -95,9 +97,8 @@
 //!   could share.
 //! - **Registers with a flag for full and empty**: the loop would write one
 //!   at each move, to find out what the maps say already.
-//! - **Handlers looked up when something fails**: the search would start from
-//!   the packed tables of the image, and the lists of what is released would
-//!   be made anew each time.
+//! - **Handlers looked up when something fails**: each failure would search
+//!   the tables of the image from the innermost handler outwards.
 //! - **A chain that is polled as a future itself, and runs in `poll`**: the
 //!   context of a call is that of its caller and cannot be kept across a
 //!   wait, so the future has to give the chain back to run it.

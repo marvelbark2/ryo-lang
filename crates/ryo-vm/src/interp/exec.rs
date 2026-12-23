@@ -12,10 +12,11 @@ use core::ptr::NonNull;
 use core::task::{Context, Poll};
 use std::rc::Rc;
 
+use ryo_ir::lir::abi::FailureClass;
 use ryo_ir::lir::budget::Budget;
 use ryo_ir::lir::frame::{CALLER_WORD, FrameSite, SITE_WORD};
-use ryo_ir::lir::func::FuncKind;
-use ryo_ir::lir::id::{FuncId, SiteId};
+use ryo_ir::lir::func::{FuncKind, Function};
+use ryo_ir::lir::id::{FuncId, HandlerId, Reg, SiteId};
 use ryo_rt::abi::{
     Completion, Failure, Fault, FaultKind, NativeCx, NativeFuture, Results, SignalKind, Status,
     Value,
@@ -328,12 +329,54 @@ impl<'r, 'f, W: Watch> Exec<'r, 'f, W> {
 
     /// Gives back what these registers of the innermost frame hold.
     #[inline]
-    pub(super) fn release(&self, list: List<Release>) {
+    fn release(&self, list: List<Release>) {
         for r in list.of(&self.body.releases) {
             // SAFETY: *Inside*, *Full* and *Once*: the list is a part of what
             // is full at the instruction where the function stands, or what
             // that instruction moves; the callers release each once.
             unsafe { self.frame.release(*r) };
+        }
+    }
+
+    /// A function as the image has it, with its maps.
+    fn function(&self, func: FuncId) -> &'f Function {
+        let image = self.program.image();
+        image.function(func).expect("a function of the image")
+    }
+
+    /// Gives back what is full in the innermost frame during the instruction
+    /// at which its function stands, the site `site`: all of it, or what the
+    /// handler that takes a failure of this class does not keep.
+    fn give_up(&self, site: SiteId, taken: Option<FailureClass>) {
+        let at = &self.body.sites[site.index()];
+        let class = taken.map(|c| c as usize - 1);
+        match &at.full {
+            Some(full) => {
+                self.expect_during(|_, at| {
+                    let owned = full.owned.of(&self.body.releases);
+                    owned.iter().any(|r| r.at == at)
+                });
+                self.release(class.map_or(full.owned, |c| full.given_up[c]));
+            }
+            None => self.give_up_by_map(site, class.and_then(|c| at.catches[c])),
+        }
+    }
+
+    /// The same for a site whose function had no room to list what is full:
+    /// the maps of the image say it.
+    #[cold]
+    fn give_up_by_map(&self, site: SiteId, taker: Option<HandlerId>) {
+        let f = self.function(self.body.func);
+        let full = f.owned().to_vec(site.index());
+        self.expect_during(|r, _| full.binary_search(&r).is_ok());
+        let kept = taker.map_or(Vec::new(), |h| f.kept().to_vec(h.index()));
+        for r in full {
+            if kept.binary_search(&r).is_err() {
+                let r = self.body.places[r.index()].release();
+                // SAFETY: *Inside*, *Full* and *Once*, as in `release`: the
+                // set is what is full at that instruction.
+                unsafe { self.frame.release(r) };
+            }
         }
     }
 
@@ -360,16 +403,19 @@ impl<'r, 'f, W: Watch> Exec<'r, 'f, W> {
                     f.kind = FaultKind::Internal;
                 }
             } else {
-                let site: &Site = &body.sites[site as usize];
+                let map = SiteId(site);
+                let site = &body.sites[map.index()];
                 if passes && body.kind != FuncKind::Added {
                     failed.pass(At {
                         func: body.func,
                         pos: site.pos,
                     });
                 }
-                self.expect_during(site);
-                if let Some(c) = &site.catches[failed.class() as usize - 1] {
-                    self.release(c.release);
+                let class = failed.class();
+                let taker = site.catches[class as usize - 1];
+                self.give_up(map, taker.map(|_| class));
+                if let Some(h) = taker {
+                    let c = body.handlers[h.index()];
                     // SAFETY: *Inside*: a register of this function, which is
                     // empty whenever its handler is entered.
                     unsafe {
@@ -378,7 +424,6 @@ impl<'r, 'f, W: Watch> Exec<'r, 'f, W> {
                     self.place = c.entry as usize;
                     return None;
                 }
-                self.release(site.owned);
             }
             passes = true;
             if let Some(report) = self.report() {
@@ -1013,9 +1058,23 @@ impl<'r, 'f, W: Watch> Exec<'r, 'f, W> {
         if cfg!(debug_assertions) {
             let site = self.body.site_of[place];
             if site != NO_SITE {
-                let full = self.body.sites[site as usize].before;
-                let full = full.of(&self.body.offsets);
-                self.expect("before", place, |at| full.binary_search(&at).is_ok());
+                let Site { full, moved, .. } = &self.body.sites[site as usize];
+                let moved = moved.of(&self.body.offsets);
+                match full {
+                    Some(full) => {
+                        let full = full.owned.of(&self.body.releases);
+                        self.expect("before", place, |_, at| {
+                            moved.contains(&at) || full.iter().any(|r| r.at == at)
+                        });
+                    }
+                    None => {
+                        let f = self.function(self.body.func);
+                        let full = f.owned().to_vec(site as usize);
+                        self.expect("before", place, |r, at| {
+                            moved.contains(&at) || full.binary_search(&r).is_ok()
+                        });
+                    }
+                }
             }
         }
     }
@@ -1023,12 +1082,9 @@ impl<'r, 'f, W: Watch> Exec<'r, 'f, W> {
     /// Compares them with what is full during the instruction, after it has
     /// moved its operands.
     #[inline(always)]
-    fn expect_during(&self, site: &Site) {
+    fn expect_during(&self, full: impl Fn(Reg, u32) -> bool) {
         if cfg!(debug_assertions) {
-            let full = site.owned.of(&self.body.releases);
-            self.expect("during", site.place as usize, |at| {
-                full.iter().any(|r| r.at == at)
-            });
+            self.expect("during", self.place, full);
         }
     }
 
@@ -1037,22 +1093,24 @@ impl<'r, 'f, W: Watch> Exec<'r, 'f, W> {
     fn expect_returned(&self, values: List<u32>) {
         if cfg!(debug_assertions) {
             for at in values.of(&self.body.offsets) {
-                if self.body.owned.binary_search(at).is_ok() {
+                if self.body.owned.iter().any(|(_, owned)| owned == at) {
                     op!(self.frame.empty(*at));
                 }
             }
-            self.expect("after", self.place, |_| false);
+            self.expect("after", self.place, |_, _| false);
         }
     }
 
+    /// Whether each owned register, named by its number and its first word,
+    /// is full as `full` says.
     #[cold]
-    fn expect(&self, when: &str, place: usize, full: impl Fn(u32) -> bool) {
-        for at in &self.body.owned {
+    fn expect(&self, when: &str, place: usize, full: impl Fn(Reg, u32) -> bool) {
+        for (r, at) in &self.body.owned {
             // SAFETY: *Inside*: a register of the function, in a debug build.
             let is = unsafe { self.frame.is_full(*at) };
             assert_eq!(
                 is,
-                full(*at),
+                full(*r, *at),
                 "whether the register at word {at} is full {when} the instruction at place \
                  {place} of {}, against its map",
                 self.body.func,
@@ -1072,21 +1130,41 @@ impl<'r, 'f, W: Watch> Exec<'r, 'f, W> {
             // stand at a site now.
             let (caller, at) = unsafe { (frame.read(), frame.add(1).read()) };
             let at = FrameSite::from_word(at.bits());
-            let body = self.program.body(at.func);
-            for i in body.sites[at.site.index()].dead.of(&body.offsets) {
+            let bury = |i: u32| {
                 // SAFETY: *Inside*, of that frame. The word is neither owned
                 // nor read again before it is written.
                 unsafe {
                     frame
-                        .add(*i as usize)
+                        .add(i as usize)
                         .write(Word::from_bits(crate::frame::JUNK))
                 };
+            };
+            let body = self.program.body(at.func);
+            match body.sites[at.site.index()].dead {
+                Some(dead) => dead.of(&body.offsets).iter().copied().for_each(bury),
+                None => self.dead(body, at.site).for_each(bury),
             }
             match NonNull::new(caller.as_ptr().cast::<Word>()) {
                 Some(next) => frame = next,
                 None => return,
             }
         }
+    }
+
+    /// The words of registers that are neither owned nor read after a wait at
+    /// this site, for a function that had no room to list them.
+    fn dead(&self, body: &'r Body, site: SiteId) -> impl Iterator<Item = u32> + use<'r, W> {
+        let f = self.function(body.func);
+        let full = f.owned().to_vec(site.index());
+        let wait = f.site(site).and_then(|site| site.wait);
+        let live = wait.map(|wait| f.live().to_vec(wait as usize));
+        let places = body.places.iter().enumerate();
+        let dead = places.filter(move |(r, _)| {
+            let r = Reg(*r as u32);
+            let read = |live: &Vec<Reg>| live.binary_search(&r).is_ok();
+            full.binary_search(&r).is_err() && !live.as_ref().is_none_or(read)
+        });
+        dead.flat_map(|(_, p)| p.at..p.at + p.words)
     }
 }
 
@@ -1121,9 +1199,7 @@ impl<W: Watch> Drop for Exec<'_, '_, W> {
             return;
         }
         while self.chain.frames() > 0 {
-            let site = &self.body.sites[self.body.site_of[self.place] as usize];
-            self.expect_during(site);
-            self.release(site.owned);
+            self.give_up(SiteId(self.body.site_of[self.place]), None);
             drop(self.report());
             self.gone();
         }

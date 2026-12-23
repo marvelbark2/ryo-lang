@@ -17,6 +17,7 @@ mod numbers;
 mod text;
 mod values;
 mod waits;
+mod wide;
 
 use std::collections::BTreeMap;
 
@@ -120,6 +121,7 @@ pub fn all() -> Vec<Case> {
     all.extend(data::cases());
     all.extend(failures::cases());
     all.extend(waits::cases());
+    all.extend(wide::cases());
     all
 }
 

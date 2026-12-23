@@ -171,14 +171,21 @@ fn cut(mut asked: Vec<String>) -> Vec<String> {
 }
 
 /// A context whose body is cut off is not held, and whoever could have
-/// reported it says so.
+/// reported it says so, the innermost first.
 #[test]
 fn a_context_that_is_cut_off_is_not_held() {
     let found = Cell::new(0);
     each(|case, l, r, _| {
-        if (&*case.name, r.run.about) != ("context_get_wait", "its body waits") {
-            return;
-        }
+        let asked = match (&*case.name, r.run.about) {
+            ("context_get_wait", "its body waits") => &["context ctx0", "no report of ctx0"][..],
+            ("context_get_wait", "the body that its body reads waits") => &[
+                "context ctx3",
+                "context ctx0",
+                "no report of ctx0",
+                "no report of ctx3",
+            ],
+            _ => return,
+        };
         found.set(found.get() + 1);
         let signal = Some((0, SignalKind::Cancel));
         for (at_wait, give_up) in [
@@ -192,14 +199,10 @@ fn a_context_that_is_cut_off_is_not_held() {
                 ..Way::PLAIN
             };
             let seen = l.play(case.entry, r, &way);
-            assert_eq!(
-                seen.asked,
-                ["context ctx0", "no report of ctx0"],
-                "{give_up}"
-            );
+            assert_eq!(seen.asked, asked, "{give_up}");
         }
     });
-    assert_eq!(found.get(), 1);
+    assert_eq!(found.get(), 2);
 }
 
 /// Where the limit of frames is, each call can meet it.

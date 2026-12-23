@@ -1,5 +1,5 @@
-//! The cost of an iteration, of a call, of an entry and of a wait in the
-//! interpreter, for the record: this target reports, and asserts nothing
+//! The cost of an iteration, of a call, of an entry, of a wait and of a failure
+//! in the interpreter, for the record: this target reports, and asserts nothing
 //! about time. It does assert that none of the first three allocates.
 //!
 //! Each line is the best of several runs, in nanoseconds for one, with the
@@ -12,7 +12,9 @@
 //! - `entry`: [`call`](ryo_vm::interp::call) of a function that returns a
 //!   constant, from outside;
 //! - `wait`: what the iteration takes more if its check yields and the task
-//!   goes on at once. The yield is the simplest one that there is.
+//!   goes on at once. The yield is the simplest one that there is;
+//! - `failure`: what the iteration takes more if it makes two texts and calls
+//!   a function that makes two more and fails, and catches that.
 //!
 //! The figures are of one machine and one day. The comparison with the
 //! interpreter of 0.1 is that of T-CF-02.
@@ -30,7 +32,7 @@ use ryo_rt::abi::testing::TestHost;
 use ryo_rt::region::Region;
 use ryo_vm::interp::testing::with_program;
 
-use interp_cost::{Alone, CALLS, COUNT, Counting, EMPTY, WAITS, image, run, taken};
+use interp_cost::{Alone, CALLS, CATCHES, COUNT, Counting, EMPTY, WAITS, image, run, taken};
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
@@ -74,6 +76,7 @@ fn main() {
         let iteration = count(COUNT, 10_000);
         let called = count(CALLS, 10_000);
         let waited = count(WAITS, 1);
+        let caught = count(CATCHES, 10_000);
         let runtime = Alone::new(10_000);
         let entry = best(N, || {
             for _ in 0..N {
@@ -83,11 +86,13 @@ fn main() {
         });
         let call = (called.0 - iteration.0, called.1);
         let wait = (waited.0 - iteration.0, waited.1);
+        let failure = (caught.0 - iteration.0, caught.1);
         for (what, (time, allocations)) in [
             ("iteration", iteration),
             ("call", call),
             ("entry", entry),
             ("wait", wait),
+            ("failure", failure),
         ] {
             println!("interp {what}: {time:.1} ns, {allocations:.2} allocations");
         }

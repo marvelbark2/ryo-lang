@@ -28,7 +28,7 @@ pub fn cases() -> Vec<Case> {
 /// `boom(how, text)`: fails with a signal if one comes in its one step, with
 /// the error `oops(text)` for 0, with the fault `refinement` and the message
 /// `text` for 1, and gives `how` back for any other number.
-const BOOM: &str = "
+pub(super) const BOOM: &str = "
     fn $boom function @9:0 direct ($int borrow, $str borrow) -> ($int)
       r0: $int
       r1: ref $str
