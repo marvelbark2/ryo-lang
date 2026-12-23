@@ -1,5 +1,8 @@
-//! The LIR interpreter (plan ch. 4.6).
-
+//! The LIR interpreter (plan ch. 4.6): the reference executor of a program.
+//!
+//! [`interp`] has the loop and what it asks of its task, [`frame`] the memory
+//! of its frames, which the native tier shares.
+//!
 //! `unsafe` code is permitted in this crate (plan ch. 4.5); each block carries a `// SAFETY:` comment.
 
 pub mod closure;
