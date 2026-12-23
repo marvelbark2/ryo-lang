@@ -8,6 +8,9 @@
 //! not the truth and a cycle without a check are things that happen, and not
 //! sets that disagree.
 //!
+//! Chance alone hardly ever comes to a place behind a dozen calls that all
+//! have to go well. So a run can be drawn towards a block ([`Way`]).
+//!
 //! It is told nothing by [`ryo_ir::verify`]: it asks the table what an
 //! instruction does with its registers, and the function for its maps, which
 //! it compares with what it holds. After a wait it treats every register
@@ -65,10 +68,76 @@ enum Content {
     Value,
 }
 
+/// The way to a block: for each block how many others are still to come, by
+/// jumps and by failures that a handler takes.
+pub struct Way {
+    left: Vec<Option<usize>>,
+}
+
+impl Way {
+    pub fn to(f: &Function, to: BlockId) -> Way {
+        let mut into = vec![Vec::new(); f.blocks() as usize];
+        for b in (0..f.blocks()).map(BlockId) {
+            for instr in f.code(b) {
+                instr.inst.for_each_successor(|to| into[to.index()].push(b));
+                let Some(site) = instr.site else { continue };
+                let handler = f.sites()[site.index()].handler;
+                for class in raised(&instr.inst) {
+                    if let Some(h) = taker(f, handler, class) {
+                        into[f.handlers()[h.index()].entry.index()].push(b);
+                    }
+                }
+            }
+        }
+        let mut left = vec![None; into.len()];
+        left[to.index()] = Some(0);
+        let mut next = std::collections::VecDeque::from([to]);
+        while let Some(b) = next.pop_front() {
+            for from in &into[b.index()] {
+                if left[from.index()].is_none() {
+                    left[from.index()] = left[b.index()].map(|n: usize| n + 1);
+                    next.push_back(*from);
+                }
+            }
+        }
+        Way { left }
+    }
+
+    /// Whether it is nearer from `to` than from `b`.
+    fn is_by(&self, b: BlockId, to: BlockId) -> bool {
+        let (here, there) = (self.left[b.index()], self.left[to.index()]);
+        there.is_some_and(|there| here.is_none_or(|here| there < here))
+    }
+}
+
+fn raised(inst: &Inst) -> impl Iterator<Item = FailureClass> + use<> {
+    let raises = inst.info().raises;
+    let classes = [
+        (FailureClass::Error, raises.error),
+        (FailureClass::Fault, raises.fault),
+        (FailureClass::Signal, raises.signal),
+    ];
+    classes.into_iter().filter(|c| c.1).map(|c| c.0)
+}
+
+/// The first handler from this one outwards that takes a failure.
+fn taker(f: &Function, mut handler: Option<HandlerId>, class: FailureClass) -> Option<HandlerId> {
+    while let Some(h) = handler {
+        let info = f.handlers()[h.index()];
+        if info.kind.takes(class) {
+            break;
+        }
+        handler = info.outer;
+    }
+    handler
+}
+
 /// One run.
 struct Machine<'f, 'r> {
     f: &'f Function,
     random: &'r mut Random,
+    /// Where it is drawn to: at three of four forks it goes on by this way.
+    way: Option<&'r Way>,
     /// One in so many of the sites that can fail does, in this run.
     fails: usize,
     objects: Vec<Object>,
@@ -89,12 +158,19 @@ struct Machine<'f, 'r> {
 /// Runs a function once, for so many instructions at most, and adds what goes
 /// wrong. The run goes on as if it had not, so one mistake does not hide the
 /// next. Gives, for each block, whether it came there.
-pub fn run(f: &Function, random: &mut Random, steps: usize, wrong: &mut Vec<Wrong>) -> Vec<bool> {
+pub fn run(
+    f: &Function,
+    random: &mut Random,
+    way: Option<&Way>,
+    steps: usize,
+    wrong: &mut Vec<Wrong>,
+) -> Vec<bool> {
     let n = f.regs().len();
     let mut m = Machine {
         f,
         fails: *random.of(&[3, 12, 60]),
         random,
+        way,
         objects: Vec::new(),
         regs: vec![Content::Empty; n],
         lost: vec![None; n],
@@ -243,25 +319,22 @@ impl Machine<'_, '_> {
                 let mut to = Vec::new();
                 inst.for_each_successor(|b| to.push(b));
                 let ends_here = info.ends && to.is_empty();
-                let raises = info.raises;
-                let classes = [
-                    (FailureClass::Error, raises.error),
-                    (FailureClass::Fault, raises.fault),
-                    (FailureClass::Signal, raises.signal),
-                ];
                 let handler = f.sites()[site.index()].handler;
-                for (class, _) in classes.into_iter().filter(|c| c.1) {
+                for class in raised(&inst) {
                     // One that nothing takes ends the run, and is rare.
-                    let taken = self.taker(handler, class);
-                    let rare = if taken.is_none() { 40 } else { self.fails };
+                    let taken = taker(f, handler, class);
+                    let rare = match taken {
+                        None => 40,
+                        Some(h) => self.rare(b, f.handlers()[h.index()].entry),
+                    };
                     if self.random.one_in(rare) {
                         return self.fail(at, taken, &writes);
                     }
                 }
                 if ends_here {
-                    let classes: Vec<_> = classes.iter().filter(|c| c.1).collect();
-                    let class = self.random.of(&classes).0;
-                    return self.fail(at, self.taker(handler, class), &writes);
+                    let classes: Vec<_> = raised(&inst).collect();
+                    let class = *self.random.of(&classes);
+                    return self.fail(at, taker(f, handler, class), &writes);
                 }
             }
 
@@ -272,7 +345,7 @@ impl Machine<'_, '_> {
             }
             let mut to = Vec::new();
             inst.for_each_successor(|b| to.push(b));
-            let way = self.random.below(to.len());
+            let way = self.fork(b, &to);
             if way == 0 {
                 writes.extend(&on_first);
             }
@@ -363,16 +436,30 @@ impl Machine<'_, '_> {
         }
     }
 
-    /// The first handler from this one outwards that takes a failure.
-    fn taker(&self, mut handler: Option<HandlerId>, class: FailureClass) -> Option<HandlerId> {
-        while let Some(h) = handler {
-            let info = self.f.handlers()[h.index()];
-            if info.kind.takes(class) {
-                break;
-            }
-            handler = info.outer;
+    /// One in how many failures of a site in `b` comes to the handler at
+    /// `entry`. On the way there may be several sites that lead to it, and the
+    /// later ones have their turn too.
+    fn rare(&self, b: BlockId, entry: BlockId) -> usize {
+        match self.way {
+            Some(way) if way.is_by(b, entry) => 2,
+            // Not at the end of the way, where a failure may be what is asked.
+            Some(way) if way.left[b.index()] != Some(0) => 60,
+            _ => self.fails,
         }
-        handler
+    }
+
+    /// Which of its successors comes after `b`.
+    fn fork(&mut self, b: BlockId, to: &[BlockId]) -> usize {
+        if let Some(way) = self.way
+            && !self.random.one_in(4)
+        {
+            let nearer = (0..to.len()).filter(|i| way.is_by(b, to[*i]));
+            let nearer: Vec<usize> = nearer.collect();
+            if !nearer.is_empty() {
+                return *self.random.of(&nearer);
+            }
+        }
+        self.random.below(to.len())
     }
 
     /// Unwinds to a handler, or to the caller.

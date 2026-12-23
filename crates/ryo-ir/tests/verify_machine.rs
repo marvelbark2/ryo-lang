@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use machine::{Random, Wrong};
+use machine::{Random, Way, Wrong};
 use ryo_ir::image::Image;
 use ryo_ir::lir::func::Function;
 use ryo_ir::lir::id::{BlockId, FuncId, Reg};
@@ -255,7 +255,7 @@ fn judge_it(f: &Function, said: Option<Wrong>, random: &mut Random, tally: &Tall
     match said {
         None => {
             for _ in 0..40 {
-                machine::run(f, random, 300, &mut wrong);
+                machine::run(f, random, None, 300, &mut wrong);
                 assert!(wrong.is_empty(), "accepted, but {wrong:?}\n{}", show());
             }
         }
@@ -268,8 +268,12 @@ fn judge_it(f: &Function, said: Option<Wrong>, random: &mut Random, tally: &Tall
                 Reason::EdgesDisagree { .. } => true,
                 _ => *w == (place, reason.clone()),
             };
-            for _ in 0..20_000 {
-                machine::run(f, random, 300, &mut wrong);
+            // Every other run is drawn there, and the rest go by chance: the
+            // shortest way need not be one on which it goes wrong.
+            let way = place.map(|(b, _)| Way::to(f, b));
+            for i in 0..40_000 {
+                let way = way.as_ref().filter(|_| i % 2 == 0);
+                machine::run(f, random, way, 300, &mut wrong);
                 if wrong.iter().any(is_it) {
                     return;
                 }
@@ -279,7 +283,7 @@ fn judge_it(f: &Function, said: Option<Wrong>, random: &mut Random, tally: &Tall
         }
         Some((_, Reason::Unreached(b))) => {
             for _ in 0..100 {
-                let begun = machine::run(f, random, 300, &mut wrong);
+                let begun = machine::run(f, random, None, 300, &mut wrong);
                 assert!(!begun[b.index()], "a run comes to {b}\n{}", show());
             }
         }
