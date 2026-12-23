@@ -1,0 +1,10 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+post "/raise" with { public: true, transaction: false } { gauge.set(gauge.get() + 1) }
+
+ws "/line" (conn: Socket<str, str>) with { public: true } {
+  conn.send("opened at {level}")
+  conn.each { label => conn.send("{label} at {level}") }
+}

@@ -1,0 +1,11 @@
+kind = "script"
+title = "a block for after the commit reads the value that the handler read"
+rules = ["R-11.3-1", "R-19.6-1"]
+
+[[step]]
+request = { method = "POST", target = "/raise" }
+expect = { status = 200, body = { json = "1" } }
+
+[[step]]
+call = "trail"
+returns = { json = '"level1 "' }

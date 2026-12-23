@@ -1,0 +1,7 @@
+let gauge = atom(0)
+
+pub fn outcome() -> [int] {
+  gauge.set(5)
+  let got = gauge.update(n => 100 % (n - 5)) catch { Fault => -1 }
+  [got, gauge.get()]
+}

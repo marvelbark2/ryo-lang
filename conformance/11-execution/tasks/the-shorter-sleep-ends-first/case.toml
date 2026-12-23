@@ -1,0 +1,7 @@
+kind = "accept"
+title = "of two that sleep the one written last goes on first when its time is shorter"
+rules = ["R-26.5-T1-3", "R-11.6-1"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

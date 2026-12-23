@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a limit below zero for a list is a fault"
+rules = ["R-11.6-7", "R-26.2-T1-16"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+faults = "refinement"

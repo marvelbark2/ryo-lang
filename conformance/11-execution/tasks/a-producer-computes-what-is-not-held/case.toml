@@ -1,0 +1,10 @@
+kind = "script"
+title = "a producer computes a context that its request never read"
+rules = ["R-11.3-2", "R-16.2-2"]
+
+[[step]]
+open = { conn = "feed", method = "POST", target = "/feed", headers = [["accept", "application/x-ndjson"]] }
+expect = { status = 200 }
+
+[[step]]
+expect_body = { conn = "feed", body = { text = "20\n20\n" }, ended = true }

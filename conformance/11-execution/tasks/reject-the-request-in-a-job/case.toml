@@ -1,0 +1,7 @@
+# The mistake is at 3:31: the name path, a context that reads the request.
+kind = "reject"
+title = "a job does not read the request, not through a context either"
+rules = ["R-12.7-6"]
+
+[expect]
+rejected_by = ["R-12.7-6"]

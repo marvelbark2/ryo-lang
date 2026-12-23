@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a context that a run does not read is not computed"
+rules = ["R-12.7-1", "R-11.3-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '5' }

@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "the error of a branch arrives with its fields"
+rules = ["R-11.6-4", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '"many 3"' }

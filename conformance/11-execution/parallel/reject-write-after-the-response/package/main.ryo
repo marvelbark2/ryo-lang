@@ -1,0 +1,11 @@
+table Entry { label: str }
+
+post "/both" with { public: true, transaction: false } {
+  after_response {
+    parallel {
+      Entry.insert({ label: "a" })
+      log.info("beside")
+    }
+  }
+  "done"
+}

@@ -1,0 +1,12 @@
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+table Entry { label: str }
+
+post "/keep" with { public: true } {
+  defer bell.ring("out")
+  bell.ring("in")
+  Entry.insert({ label: "kept" })
+  "done"
+}

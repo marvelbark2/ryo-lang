@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "the failure is seen only when a cancelled branch has finished its deferred code"
+rules = ["R-11.6-4", "R-9.6-6"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"ready t1 t2 t3 caught -1"' }

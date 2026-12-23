@@ -1,0 +1,5 @@
+fn same(a: Atom<int>) -> Atom<int> { a }
+
+let gauge = same(atom(1))
+
+pub fn outcome() -> int { gauge.get() }

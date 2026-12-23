@@ -1,0 +1,34 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn hold(name: str) -> int {
+  defer note("x")
+  if name == "two" { wait_for("one") }
+  note(name)
+  sleep(1h)
+  1
+}
+
+post "/slow" with { public: true, transaction: false, timeout: 1m } {
+  defer note("outer")
+  parallel {
+    let a = hold("one")
+    let b = hold("two")
+  }
+  a + b
+}
+
+test "the request is over" {
+  parallel {
+    let answer = request.post("/slow")
+    {
+      wait_for("two")
+      advance_time(61s)
+    }
+  }
+  expect_eq(answer.status, 504)
+  expect_eq(seen.get(), "one two x x outer ")
+}

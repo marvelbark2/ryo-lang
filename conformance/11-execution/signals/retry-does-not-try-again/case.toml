@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "the block of retry is not run again after a cancellation"
+rules = ["R-26.8-T1-6", "R-9.1-T1-3", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"ready out -1"' }

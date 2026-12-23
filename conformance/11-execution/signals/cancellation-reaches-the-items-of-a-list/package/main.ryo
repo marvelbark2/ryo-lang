@@ -1,0 +1,42 @@
+error Broken() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn hold(n: int) -> int {
+  defer note("x")
+  if n < 3 { note("item") } else {
+    wait_for("item item")
+    note("ready")
+  }
+  sleep(1h)
+  n
+}
+
+fn waiter() -> int {
+  defer note("outer")
+  let got = parallel_map([1, 2, 3], limit: 3) { n => hold(n) }
+  got.sum()
+}
+
+fn breaker() -> int {
+  wait_for("ready")
+  throw Broken()
+}
+
+fn both() -> int {
+  parallel {
+    let a = waiter()
+    let b = breaker()
+  }
+  a + b
+}
+
+pub fn trail() -> str {
+  seen.set("")
+  let got = both() catch { Broken => -1 }
+  "{seen.get()}{got}"
+}

@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a limit of two lets two items wait for each other"
+rules = ["R-11.6-7", "R-26.2-T1-16"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '["a","b"]' }

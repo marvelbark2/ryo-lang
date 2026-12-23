@@ -1,0 +1,11 @@
+fn pick(xs: [int], at: int) -> int { xs[at] }
+
+fn both() -> int {
+  parallel {
+    let a = pick([1, 2], 0)
+    let b = pick([1, 2], 5)
+  }
+  a + b
+}
+
+pub fn outcome() -> int { both() catch _ => 7 }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a part that is sent later reads the value that its request holds"
+rules = ["R-11.3-2", "R-11.3-T1-7", "R-14.7-3"]
+
+[[step]]
+request = { method = "POST", target = "/page" }
+expect = { status = 200, body = { html = "<main>1<p>1</p></main>" } }

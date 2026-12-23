@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a defer below the place of the cancellation is not run"
+rules = ["R-9.6-1", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"ready first -1"' }

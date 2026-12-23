@@ -1,0 +1,42 @@
+kind = "script"
+title = "an attempt that passes the limit of its job unwinds and is made once again"
+rules = ["R-22.3-4", "R-11.5-T1-2", "R-22.2-T1-3"]
+issues = ["SFI-278"]
+needs = ["database"]
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+run_jobs = true
+
+[[step]]
+advance_ms = 61000
+
+[[step]]
+call = "first"
+returns = { json = '"ready out "' }
+
+[[step]]
+advance_ms = 3601000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+advance_ms = 61000
+
+[[step]]
+call = "second"
+returns = { json = '"ready out ready out "' }
+
+[[step]]
+advance_ms = 3600000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+call = "second"
+returns = { json = '"ready out ready out "' }

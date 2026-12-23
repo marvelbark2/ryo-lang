@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a context keeps its first value though what it was computed from has changed"
+rules = ["R-11.3-1", "R-12.7-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[1,1]' }

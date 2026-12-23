@@ -1,0 +1,11 @@
+job chore(n: int) { log.info("chore {n}") }
+
+post "/both" with { public: true } {
+  parallel {
+    chore.enqueue(1)
+    let n = one()
+  }
+  n
+}
+
+fn one() -> int { 1 }

@@ -1,0 +1,8 @@
+table Entry { label: str }
+
+job chore() {
+  parallel {
+    Entry.insert({ label: "a" })
+    log.info("beside")
+  }
+}

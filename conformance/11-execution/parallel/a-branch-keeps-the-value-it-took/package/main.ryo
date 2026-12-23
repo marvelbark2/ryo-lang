@@ -1,0 +1,16 @@
+fn count(xs: [int]) -> int {
+  sleep(0s)
+  xs.len()
+}
+
+pub fn counts() -> [int] {
+  var found = [1]
+  let held = found
+  found.push(2)
+  parallel {
+    let a = count(held)
+    let b = count(held + [7, 8])
+  }
+  found.push(3)
+  [a, b, found.len(), held.len()]
+}

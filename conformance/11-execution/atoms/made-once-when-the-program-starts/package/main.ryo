@@ -1,0 +1,3 @@
+let born = atom(now())
+
+get "/age" with { public: true } { (now() - born.get()).seconds() == 90.0 }

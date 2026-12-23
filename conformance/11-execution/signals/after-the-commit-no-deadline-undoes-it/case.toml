@@ -1,0 +1,10 @@
+# Which status such a request gets is an open point, so any will do here. No case
+# can bring about a deadline during the commit itself.
+kind = "accept"
+title = "a deadline that comes while a block after the commit runs undoes no row"
+rules = ["R-11.5-5", "R-19.6-1"]
+issues = ["SFI-286", "SFI-278"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

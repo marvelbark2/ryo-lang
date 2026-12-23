@@ -1,0 +1,12 @@
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+table Entry { label: str }
+
+context rate: int { rates.latest() }
+
+post "/keep" with { public: true } {
+  Entry.insert({ label: "rate {rate}" })
+  rate * 10 + rate
+}

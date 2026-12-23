@@ -1,0 +1,17 @@
+enum Valve { shut, open(width: int) }
+
+let valve = atom(Valve.shut)
+
+fn width() -> int {
+  match valve.get() {
+    .shut => 0
+    .open(width: w) => w
+  }
+}
+
+pub fn outcome() -> [int] {
+  valve.set(Valve.shut)
+  let before = width()
+  valve.set(Valve.open(width: 6))
+  [before, width()]
+}

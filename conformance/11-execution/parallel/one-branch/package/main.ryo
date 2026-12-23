@@ -1,0 +1,6 @@
+fn double(n: int) -> int { n * 2 }
+
+pub fn alone() -> int {
+  parallel { let a = double(21) }
+  a
+}

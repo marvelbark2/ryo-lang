@@ -1,0 +1,9 @@
+let gauge = atom(0)
+
+pub fn outcome() -> int {
+  gauge.set(1)
+  gauge.update(n => {
+    log.info("was {n}")
+    n + 1
+  })
+}

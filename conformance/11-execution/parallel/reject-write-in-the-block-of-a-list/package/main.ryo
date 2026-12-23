@@ -1,0 +1,6 @@
+table Entry { label: str }
+
+post "/both" with { public: true } {
+  parallel_map(["a", "b"]) { label => Entry.insert({ label }) }
+  "done"
+}

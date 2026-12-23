@@ -1,0 +1,11 @@
+fn size() -> { width: int, height: int } { { width: 3, height: 4 } }
+
+fn ends() -> [int] { [5, 6] }
+
+pub fn joined() -> [int] {
+  parallel {
+    let { width, height: tall } = size()
+    let [first, last] = ends()
+  }
+  [width, tall, first, last]
+}

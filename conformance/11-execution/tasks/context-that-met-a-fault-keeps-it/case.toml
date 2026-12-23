@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a context whose body met a fault raises it again when it could succeed by now"
+rules = ["R-11.3-1", "R-9.4-3"]
+issues = ["SFI-282"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[-1,-1]' }

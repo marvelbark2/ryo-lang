@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a defer in the block runs when the block for its item ends"
+rules = ["R-9.6-7", "R-11.6-7"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"in out in out in out 6"' }

@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a cancelled parallel_map cancels every item in progress"
+rules = ["R-11.6-7", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"item item ready x x x outer -1"' }

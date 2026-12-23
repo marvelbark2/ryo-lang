@@ -1,0 +1,14 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+get "/level" with { public: true } { level }
+
+post "/raise" with { public: true, transaction: false } { gauge.set(2) }
+
+test "two turns" {
+  expect_eq(level, 1)
+  expect_eq(request.post("/raise").status, 204)
+  expect_eq(level, 1)
+  expect_eq(request.get("/level").json().as_int(), 2)
+}

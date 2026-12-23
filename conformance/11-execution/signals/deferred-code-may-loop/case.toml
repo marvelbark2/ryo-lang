@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a loop in the deferred code of a cancelled branch makes all its rounds"
+rules = ["R-9.6-6", "R-11.5-2"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"ready d1 d2 d3 n2 -1"' }

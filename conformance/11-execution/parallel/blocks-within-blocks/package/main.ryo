@@ -1,0 +1,15 @@
+fn pair(n: int) -> int {
+  parallel {
+    let low = n * 10
+    let high = n * 10 + 1
+  }
+  low * 100 + high
+}
+
+pub fn whole() -> [int] {
+  parallel {
+    let a = pair(1)
+    let b = pair(2)
+  }
+  [a, b]
+}

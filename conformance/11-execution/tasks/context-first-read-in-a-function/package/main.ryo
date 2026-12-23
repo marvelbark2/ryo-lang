@@ -1,0 +1,12 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+fn read() -> int { level }
+
+pub fn outcome() -> [int] {
+  gauge.set(1)
+  let within = read()
+  gauge.set(2)
+  [within, level, read()]
+}

@@ -1,0 +1,16 @@
+error Refused(number: int) -> 409
+
+context quota: int {
+  sleep(0s)
+  throw Refused(random.int(1, 1000000000000))
+}
+
+fn number() -> int { quota catch { Refused(number: n) => n } }
+
+pub fn same() -> bool {
+  parallel {
+    let a = number()
+    let b = number()
+  }
+  a == b && a == number()
+}

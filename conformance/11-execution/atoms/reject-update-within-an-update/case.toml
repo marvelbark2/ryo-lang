@@ -1,0 +1,8 @@
+# The mistake is at 5:45: the name other, where the inner update begins.
+# R-11.7-2 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "the function of an update does not update an atom"
+rules = ["R-11.7-2", "R-10.4-T1-5"]
+
+[expect]
+rejected_by = ["R-10.4-T1-5"]

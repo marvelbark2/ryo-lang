@@ -1,0 +1,36 @@
+kind = "script"
+title = "an attempt of a job without a timeout is stopped after five minutes and not long before"
+rules = ["R-22.2-T1-3", "R-11.5-T1-2"]
+issues = ["SFI-278"]
+needs = ["database"]
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+run_jobs = true
+
+[[step]]
+advance_ms = 290000
+
+[[step]]
+call = "middle"
+returns = { json = '"ready b "' }
+
+[[step]]
+advance_ms = 11000
+
+[[step]]
+call = "ended"
+returns = { json = '"ready b out "' }
+
+[[step]]
+advance_ms = 3600000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+call = "ended"
+returns = { json = '"ready b out "' }

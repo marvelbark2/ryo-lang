@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a group's timeout bounds a route that has none"
+rules = ["R-12.3-3", "R-12.8-T1-5", "R-11.5-T1-2"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

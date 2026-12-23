@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a deadline that comes between two items ends the reader and the producer"
+rules = ["R-11.5-T1-2", "R-16.1-4", "R-11.5-3"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

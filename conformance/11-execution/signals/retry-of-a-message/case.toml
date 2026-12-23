@@ -1,0 +1,36 @@
+# Each run of the work asks for the rate again, and each answer differs.
+kind = "script"
+title = "a refused message turn takes its message a second time, and one reply is sent"
+rules = ["R-19.3-T1-3", "R-16.4-5", "R-16.4-6"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "3" } }
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "line", text = '"one"' }
+
+[[step]]
+expect_messages = { conn = "line", messages = [{ text = '"one 1"' }] }
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+send = { conn = "line", text = '"two"' }
+
+[[step]]
+expect_messages = { conn = "line", messages = [{ text = '"two 3"' }] }
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "one" }, { label = "two" }] }

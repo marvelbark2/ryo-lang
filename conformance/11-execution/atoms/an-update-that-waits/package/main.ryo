@@ -1,0 +1,18 @@
+let gauge = atom(0)
+
+fn slow_raise(by: int) -> int {
+  gauge.update(n => {
+    for i in 1..10 { sleep(0s) }
+    n + by
+  })
+}
+
+pub fn outcome() -> int {
+  gauge.set(0)
+  parallel {
+    slow_raise(100)
+    slow_raise(10)
+    gauge.update(n => n + 1)
+  }
+  gauge.get()
+}

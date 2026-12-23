@@ -1,0 +1,8 @@
+table Entry { label: str }
+
+context rows: int {
+  Entry.insert({ label: "read" })
+  Entry.count()
+}
+
+post "/rows" with { public: true } { rows }

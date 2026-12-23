@@ -1,0 +1,13 @@
+# 50 is right if the update came first, and 51 if the set did.
+kind = "vectors"
+title = "a value set while an update waits is not written over by a result computed from the old one"
+rules = ["R-11.7-2"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = 'true' }

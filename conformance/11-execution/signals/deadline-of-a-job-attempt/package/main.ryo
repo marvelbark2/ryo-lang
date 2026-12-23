@@ -1,0 +1,24 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+job chore() with { transaction: false, timeout: 1m, retries: 1, backoff: 30s } {
+  defer note("out")
+  note("ready")
+  sleep(1h)
+  note("late")
+}
+
+pub fn begin() -> void { chore.enqueue() }
+
+pub fn first() -> str {
+  wait_for("out")
+  seen.get()
+}
+
+pub fn second() -> str {
+  wait_for("out ready out")
+  seen.get()
+}

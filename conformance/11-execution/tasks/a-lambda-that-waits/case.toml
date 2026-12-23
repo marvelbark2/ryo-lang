@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a function that waits may be called by the lambda of any library function"
+rules = ["R-11.4-2"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[6,4]' }

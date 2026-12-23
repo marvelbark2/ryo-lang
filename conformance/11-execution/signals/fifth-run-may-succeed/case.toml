@@ -1,0 +1,33 @@
+# Each run of the work asks for the rate again, and each answer differs.
+kind = "script"
+title = "four refused commits leave a fifth run, which succeeds"
+rules = ["R-19.3-5", "R-11.5-T1-3"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "3" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "4" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "5" } }
+
+[[step]]
+refuse_commits = 4
+
+[[step]]
+request = { method = "POST", target = "/keep" }
+expect = { status = 200, body = { json = "5" } }
+
+[[step]]
+expect_outbound = [{ method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }]
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "rate 5" }] }

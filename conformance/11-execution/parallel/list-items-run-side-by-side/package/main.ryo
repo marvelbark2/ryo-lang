@@ -1,0 +1,16 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn meet(me: str, other: str) -> str {
+  note(me)
+  wait_for(other)
+  me
+}
+
+pub fn trail() -> [str] {
+  seen.set("")
+  parallel_map([["a", "b"], ["b", "a"]], limit: 2) { pair => meet(pair[0], pair[1]) }
+}

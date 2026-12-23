@@ -1,0 +1,33 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+client rates with { base: "https://rates.example", timeout: 1h } {
+  fn latest() -> int = get "/latest"
+}
+
+post "/slow" with { public: true, transaction: false, timeout: 1m } {
+  defer note("out")
+  note("ready")
+  let got = rates.latest() catch { Timeout => 7 }
+  note("late")
+  got
+}
+
+test "the request is over" {
+  stub(rates.latest) {
+    sleep(30m)
+    1
+  }
+  parallel {
+    let answer = request.post("/slow")
+    {
+      wait_for("ready")
+      advance_time(61s)
+    }
+  }
+  expect_eq(answer.status, 504)
+  expect_eq(seen.get(), "ready out ")
+}

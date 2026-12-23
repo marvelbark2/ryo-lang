@@ -1,0 +1,14 @@
+let gauge = atom(0)
+
+fn raise() -> int {
+  sleep(0s)
+  gauge.update(n => n + 1)
+}
+
+pub fn outcome() -> bool {
+  gauge.set(0)
+  var rounds: [int] = []
+  for i in 1..60 { rounds.push(i) }
+  let got = parallel_map(rounds, limit: 8) { round => raise() }
+  gauge.get() == 60 && got.sorted() == rounds
+}

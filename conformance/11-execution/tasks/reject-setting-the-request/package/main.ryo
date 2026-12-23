@@ -1,0 +1,3 @@
+get "/where" with { public: true } {
+  with_context(req: req) { req.path }
+}

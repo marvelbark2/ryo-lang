@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "calls above a block and within its branch may use most of the depth together"
+rules = ["R-1.4-T1-4", "R-11.6-1"]
+issues = ["SFI-287"]
+
+[vectors]
+subject = "depth"
+
+[[vector]]
+name = "the outcome"
+call = "depth"
+returns = { json = '1800' }

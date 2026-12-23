@@ -1,0 +1,43 @@
+error First() -> 409
+
+error Second() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn late() -> str {
+  defer spoil()
+  note("ready")
+  sleep(1h)
+  "late"
+}
+
+fn spoil() -> void {
+  note("spoil")
+  throw First()
+}
+
+fn early() -> str {
+  wait_for("ready")
+  throw Second()
+}
+
+fn both() -> str {
+  parallel {
+    let a = early()
+    let b = late()
+  }
+  a + b
+}
+
+pub fn trail() -> str {
+  seen.set("")
+  let got = both() catch {
+    First => "first"
+    Second => "second"
+  }
+  "{seen.get()}{got}"
+}

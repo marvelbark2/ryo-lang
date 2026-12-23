@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a context that another one read is held as well"
+rules = ["R-11.3-1", "R-12.7-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[10,1]' }

@@ -1,0 +1,12 @@
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+table Entry { label: str }
+
+post "/keep" with { public: true } {
+  let rate = rates.latest()
+  Entry.insert({ label: "rate {rate}" })
+  if rate == 1 { cookies.set("first", "x") }
+  rate
+}

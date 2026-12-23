@@ -1,0 +1,6 @@
+context level: int { 1 }
+
+pub fn outcome() -> int {
+  level = 2
+  level
+}

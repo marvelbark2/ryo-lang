@@ -1,0 +1,12 @@
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+table Entry { label: str }
+
+ws "/line" (conn: Socket<str, str>) with { public: true } {
+  conn.each { label =>
+    Entry.insert({ label })
+    conn.send("{label} {rates.latest()}")
+  }
+}

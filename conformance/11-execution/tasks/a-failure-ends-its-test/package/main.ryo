@@ -1,0 +1,12 @@
+error Broken() -> 409
+
+fn fail(n: int) -> int {
+  if n == 1 { throw Broken() }
+  [1, 2][n]
+}
+
+test "with an error" { expect_eq(fail(1), 0) }
+
+test "with a fault" { expect_eq(fail(5), 0) }
+
+test "without a failure" { expect_eq(fail(0), 1) }

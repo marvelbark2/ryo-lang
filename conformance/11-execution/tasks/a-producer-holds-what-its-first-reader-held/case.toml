@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a producer has the values held at the first read of its stream, not when the stream was made"
+rules = ["R-16.2-2", "R-11.3-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[1,1]' }

@@ -1,0 +1,11 @@
+fn double(n: int) -> int { n * 2 }
+
+fn last_of(xs: [int]) -> [int] {
+  var n = 0
+  for x in xs {
+    n = x
+    parallel { let a = double(n) }
+    log.info("round {a}")
+  }
+  xs
+}

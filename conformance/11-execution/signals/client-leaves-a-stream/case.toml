@@ -1,0 +1,19 @@
+kind = "script"
+title = "a client that leaves a stream cancels the producer, whose deferred code runs"
+rules = ["R-11.5-T1-1", "R-16.3-5", "R-16.1-4"]
+issues = ["SFI-278"]
+
+[[step]]
+open = { conn = "feed", method = "POST", target = "/feed" }
+expect = { status = 200 }
+
+[[step]]
+call = "begun"
+returns = { json = '"sent "' }
+
+[[step]]
+close = { conn = "feed" }
+
+[[step]]
+call = "ended"
+returns = { json = '"sent out "' }

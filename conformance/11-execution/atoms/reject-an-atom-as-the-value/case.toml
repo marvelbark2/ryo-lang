@@ -1,0 +1,9 @@
+# The mistake is at 3:18: the name inner, an atom.
+# R-11.7-1 asks for a value of a data type; the call of the library function is what is refused.
+kind = "reject"
+title = "an atom does not hold another atom"
+rules = ["R-4.6-3", "R-11.7-1"]
+issues = ["SFI-450"]
+
+[expect]
+rejected_by = ["R-4.6-3"]

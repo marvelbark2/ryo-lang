@@ -1,0 +1,7 @@
+# The mistake is at 6:5: the word defer.
+kind = "reject"
+title = "a defer is no branch by itself"
+rules = ["R-11.6-1"]
+
+[expect]
+rejected_by = ["R-11.6-1"]

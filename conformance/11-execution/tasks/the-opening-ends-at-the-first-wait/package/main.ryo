@@ -1,0 +1,9 @@
+table Entry { label: str }
+
+get "/entries" with { public: true } { Entry.count() }
+
+ws "/line" (conn: Socket<str, str>) with { public: true } {
+  Entry.insert({ label: "opened" })
+  conn.wait()
+  Entry.insert({ label: "closed" })
+}

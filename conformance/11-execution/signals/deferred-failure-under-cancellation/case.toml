@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "an error in deferred code neither replaces the cancellation nor stops the other lines"
+rules = ["R-9.6-5", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"ready spoil first -1"' }

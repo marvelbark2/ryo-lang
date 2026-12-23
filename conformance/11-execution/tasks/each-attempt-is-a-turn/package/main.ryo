@@ -1,0 +1,20 @@
+error Early() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+job chore() with { transaction: false, retries: 1, backoff: 30s } {
+  note("level{level}")
+  gauge.set(gauge.get() + 1)
+  note("level{level}")
+  if gauge.get() == 2 { throw Early() }
+}
+
+pub fn begin() -> void { chore.enqueue() }
+
+pub fn trail() -> str { seen.get() }

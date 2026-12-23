@@ -1,0 +1,5 @@
+context left: int { right + 1 }
+
+context right: int { left + 1 }
+
+pub fn outcome() -> int { left }

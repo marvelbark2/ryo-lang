@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a value computed for a function that was called is held for its caller"
+rules = ["R-11.3-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[1,1,1]' }

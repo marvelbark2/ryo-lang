@@ -1,0 +1,17 @@
+error Broken() -> 409
+
+table Entry { label: str }
+
+fn fail(rows: int) -> int {
+  if rows > 0 { throw Broken() }
+  rows
+}
+
+post "/both" with { public: true } {
+  Entry.insert({ label: "before" })
+  parallel {
+    let a = Entry.count()
+    let b = fail(1)
+  }
+  a + b
+}

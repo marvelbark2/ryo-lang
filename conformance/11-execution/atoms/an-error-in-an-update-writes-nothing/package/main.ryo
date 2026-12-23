@@ -1,0 +1,15 @@
+error Full() -> 409
+
+let gauge = atom(0)
+
+fn next(n: int) -> int {
+  if n >= 5 { throw Full() }
+  n + 1
+}
+
+pub fn outcome() -> [int] {
+  gauge.set(4)
+  let first = gauge.update(n => next(n)) catch { Full => -1 }
+  let second = gauge.update(n => next(n)) catch { Full => -1 }
+  [first, second, gauge.get()]
+}

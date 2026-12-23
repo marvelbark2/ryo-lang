@@ -146,7 +146,9 @@ impl Budget {
     }
 
     /// What a slow check does, and the word it leaves. `steps` is a full
-    /// budget.
+    /// budget. It knows no limits: where it says [`Slow::GoOn`] at a check that
+    /// delivers, and the task has had its time to unwind, the runtime fails the
+    /// check with the signal, and spends the word.
     pub const fn slow(
         steps: u32,
         suspending: bool,

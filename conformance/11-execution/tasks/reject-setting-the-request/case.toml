@@ -1,0 +1,7 @@
+# The mistake is at 2:16: the name req.
+kind = "reject"
+title = "the request is not set with with_context"
+rules = ["R-12.7-5"]
+
+[expect]
+rejected_by = ["R-12.7-5"]

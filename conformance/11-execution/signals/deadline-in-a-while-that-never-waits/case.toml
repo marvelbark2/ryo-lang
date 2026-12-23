@@ -1,0 +1,9 @@
+# The loop itself never waits. Its function does so once, before the loop, so by
+# SFI-218 the loop gives way to the other branch from time to time.
+kind = "accept"
+title = "a while that never waits is ended by the deadline"
+rules = ["R-11.5-T1-2", "R-11.5-4", "R-11.5-2"]
+issues = ["SFI-286", "SFI-218", "SFI-278"]
+
+[expect]
+tests = "pass"

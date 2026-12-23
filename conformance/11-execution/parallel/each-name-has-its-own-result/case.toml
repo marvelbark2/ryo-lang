@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a name holds the result of its branch, whichever ends first"
+rules = ["R-11.6-2", "R-11.6-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '[1,2]' }

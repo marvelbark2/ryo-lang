@@ -1,0 +1,8 @@
+error Early() -> 409
+
+get "/feed" with { public: true } {
+  stream(int) { out =>
+    out.send(1)
+    throw Early()
+  }
+}

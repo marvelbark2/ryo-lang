@@ -1,0 +1,7 @@
+error Closed() -> 409
+
+context shop: int { throw Closed() }
+
+fn price(n: int) -> int { if n > 5 { shop } else { n } }
+
+pub fn outcome() -> int { price(5) }

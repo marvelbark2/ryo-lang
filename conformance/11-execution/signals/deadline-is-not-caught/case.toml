@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a handler that catches everything does not see its own deadline"
+rules = ["R-11.5-T1-2", "R-11.5-3", "R-9.4-3"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

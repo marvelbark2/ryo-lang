@@ -1,0 +1,11 @@
+kind = "script"
+title = "a request in a transaction may write an atom in a block for after the commit"
+rules = ["R-19.4-3", "R-11.7-4", "R-19.6-1"]
+
+[[step]]
+request = { method = "POST", target = "/gauge" }
+expect = { status = 200, body = { json = "0" } }
+
+[[step]]
+request = { target = "/gauge" }
+expect = { status = 200, body = { json = "3" } }

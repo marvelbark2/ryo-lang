@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+ws "/line" (conn: Socket<int, int>) with { public: true } {
+  conn.each { n => gauge.set(n) }
+}

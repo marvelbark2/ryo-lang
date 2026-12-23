@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a value read from an atom is not changed by a later write"
+rules = ["R-11.7-2", "R-6.2-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[[1],[1,2]]' }

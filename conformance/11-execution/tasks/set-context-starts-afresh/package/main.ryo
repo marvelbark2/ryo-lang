@@ -1,0 +1,13 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+context unit: str { "cm" }
+
+pub fn outcome() -> [int] {
+  gauge.set(1)
+  let before = level
+  gauge.set(2)
+  let within = with_context(unit: "m") { level }
+  [before, within, level]
+}

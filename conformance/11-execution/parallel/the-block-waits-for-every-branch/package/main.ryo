@@ -1,0 +1,21 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn slow() -> void {
+  wait_for("quick")
+  sleep(0s)
+  note("slow")
+}
+
+pub fn trail() -> str {
+  seen.set("")
+  parallel {
+    slow()
+    note("quick")
+  }
+  note("after")
+  seen.get()
+}

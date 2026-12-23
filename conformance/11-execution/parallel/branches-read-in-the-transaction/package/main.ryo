@@ -1,0 +1,11 @@
+table Entry { label: str }
+
+test "both branches" {
+  Entry.insert({ label: "one" })
+  Entry.insert({ label: "two" })
+  parallel {
+    let all = Entry.count()
+    let some = Entry.where(label: "two").count()
+  }
+  expect_eq([all, some], [2, 1])
+}

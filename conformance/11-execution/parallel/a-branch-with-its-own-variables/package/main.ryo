@@ -1,0 +1,17 @@
+fn sum_to(n: int) -> int {
+  parallel {
+    let low = {
+      var ones = 0
+      for i in 1..n { ones += i }
+      ones
+    }
+    let high = {
+      var hundreds = 0
+      for j in 1..n { hundreds += j * 100 }
+      hundreds
+    }
+  }
+  low + high
+}
+
+pub fn sums() -> int { sum_to(4) }

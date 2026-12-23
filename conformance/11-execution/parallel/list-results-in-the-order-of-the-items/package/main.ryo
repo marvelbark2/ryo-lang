@@ -1,0 +1,16 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn work(n: int) -> int {
+  if n < 3 { wait_for("end{n + 1}") }
+  note("end{n}")
+  n * 10
+}
+
+pub fn trail() -> [int] {
+  seen.set("")
+  parallel_map([1, 2, 3], limit: 3) { n => work(n) }
+}

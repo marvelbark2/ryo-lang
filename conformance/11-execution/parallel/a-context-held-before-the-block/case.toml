@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "branches read the value of a context that was held before the block"
+rules = ["R-11.6-5", "R-11.3-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "same"
+
+[[vector]]
+name = "the outcome"
+call = "same"
+returns = { json = '[true,true]' }

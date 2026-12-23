@@ -1,0 +1,24 @@
+# Each run of the work asks for the rate again, and each answer differs.
+kind = "script"
+title = "a context held in a refused run is computed again in the next"
+rules = ["R-11.3-4", "R-19.3-2", "R-11.5-T1-3"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+request = { method = "POST", target = "/keep" }
+expect = { status = 200, body = { json = "22" } }
+
+[[step]]
+expect_outbound = [{ method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }]
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "rate 2" }] }

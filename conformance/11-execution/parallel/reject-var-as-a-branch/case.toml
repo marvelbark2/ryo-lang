@@ -1,0 +1,7 @@
+# The mistake is at 6:5: the word var.
+kind = "reject"
+title = "a branch does not declare a variable"
+rules = ["R-11.6-1"]
+
+[expect]
+rejected_by = ["R-11.6-1"]

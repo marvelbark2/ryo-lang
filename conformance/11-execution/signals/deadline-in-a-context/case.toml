@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a deadline that falls into the body of a context is not caught where the context is read"
+rules = ["R-11.5-3", "R-12.7-1", "R-9.4-3"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

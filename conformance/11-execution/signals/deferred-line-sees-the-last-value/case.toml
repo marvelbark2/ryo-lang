@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "deferred code of a cancelled function sees the value a variable has by then"
+rules = ["R-9.6-3", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"ready depth2 -1"' }

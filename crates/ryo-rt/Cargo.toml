@@ -22,6 +22,7 @@ smallvec = { workspace = true }
 subtle = { workspace = true }
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 jiff-tzdb = { workspace = true }
+tokio = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
@@ -76,4 +77,11 @@ harness = false
 # to a list (bound: 10 ns), building maps, iteration and sub-lists.
 [[bench]]
 name = "coll_ops"
+harness = false
+
+# T-RT-08: the memory of a suspended child (bound: 2 KiB) and of a turn, the
+# time of a branch of `parallel` (bound: 1 µs), a slow check, and `copy_out`
+# of a list of 16 strings, owed from T-RT-09 (criterion).
+[[bench]]
+name = "task"
 harness = false

@@ -1,0 +1,30 @@
+# Each attempt asks for the rate again, and each answer differs.
+kind = "script"
+title = "a failed attempt of a job is undone, and the next one stores its row"
+rules = ["R-9.7-T1-2", "R-22.3-3"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_table = { table = "entry", rows = [] }
+
+[[step]]
+advance_ms = 3601000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "rate 2" }] }

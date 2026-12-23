@@ -1,0 +1,33 @@
+error Broken() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+fn waiter() -> int {
+  bell.ring("early")
+  note("ready")
+  sleep(1h)
+  bell.ring("late")
+  1
+}
+
+fn breaker() -> int {
+  wait_for("ready")
+  throw Broken()
+}
+
+post "/both" with { public: true, transaction: false } {
+  seen.set("")
+  parallel {
+    let a = waiter()
+    let b = breaker()
+  }
+  a + b
+}

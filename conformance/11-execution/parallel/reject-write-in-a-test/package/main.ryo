@@ -1,0 +1,9 @@
+table Entry { label: str }
+
+test "two rows" {
+  parallel {
+    Entry.insert({ label: "a" })
+    log.info("beside")
+  }
+  expect_eq(Entry.count(), 1)
+}

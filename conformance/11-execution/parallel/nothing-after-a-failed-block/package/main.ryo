@@ -1,0 +1,19 @@
+error Broken() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn fail() -> int { throw Broken() }
+
+fn whole() -> int {
+  parallel { let a = fail() }
+  note("after")
+  a
+}
+
+pub fn trail() -> str {
+  seen.set("")
+  let got = whole() catch { Broken => -1 }
+  "{seen.get()}{got}"
+}

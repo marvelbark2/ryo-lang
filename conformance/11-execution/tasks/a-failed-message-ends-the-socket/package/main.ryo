@@ -1,0 +1,12 @@
+error Early() -> 409
+
+table Entry { label: str }
+
+ws "/line" (conn: Socket<str, str>) with { public: true } {
+  conn.each { label =>
+    Entry.insert({ label })
+    conn.send("got {label}")
+    if label == "bad" { throw Early() }
+  }
+  Entry.insert({ label: "after" })
+}

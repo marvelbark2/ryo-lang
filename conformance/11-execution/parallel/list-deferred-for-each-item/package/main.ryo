@@ -1,0 +1,13 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+pub fn trail() -> str {
+  seen.set("")
+  let got = parallel_map([1, 2, 3], limit: 1) { n =>
+    defer note("out")
+    note("in")
+    n
+  }
+  "{seen.get()}{got.sum()}"
+}

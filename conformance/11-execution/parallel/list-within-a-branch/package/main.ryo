@@ -1,0 +1,15 @@
+fn split(n: int) -> int {
+  parallel {
+    let tens = n.div(10)
+    let ones = n % 10
+  }
+  tens * 100 + ones
+}
+
+pub fn whole() -> [[int]] {
+  parallel {
+    let a = parallel_map([12, 34]) { n => split(n) }
+    let b = parallel_map([56]) { n => split(n) }
+  }
+  [a, b]
+}

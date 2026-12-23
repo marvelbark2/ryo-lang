@@ -1,0 +1,22 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn ticks() -> stream<int> {
+  stream(int) { out =>
+    note("begun")
+    out.send(7)
+  }
+}
+
+fn dropped() -> int {
+  let made = ticks()
+  for i in 1..5 { sleep(0s) }
+  5
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = dropped()
+  "{seen.get()}{got}"
+}

@@ -1,0 +1,11 @@
+kind = "script"
+title = "an atom written by a request that then fails keeps what was written"
+rules = ["R-11.7-4", "R-19.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/gauge" }
+expect = { status = 409 }
+
+[[step]]
+request = { target = "/gauge" }
+expect = { status = 200, body = { json = "8" } }

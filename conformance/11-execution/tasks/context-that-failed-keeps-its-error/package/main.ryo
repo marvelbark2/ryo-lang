@@ -1,0 +1,18 @@
+error Empty(found: int) -> 409
+
+let gauge = atom(0)
+
+context level: int {
+  let now_at = gauge.get()
+  if now_at < 5 { throw Empty(now_at) }
+  now_at
+}
+
+fn read() -> int { level catch { Empty(found: n) => -n } }
+
+pub fn outcome() -> [int] {
+  gauge.set(3)
+  let first = read()
+  gauge.set(9)
+  [first, read()]
+}

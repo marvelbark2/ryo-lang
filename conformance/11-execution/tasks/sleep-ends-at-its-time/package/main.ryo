@@ -1,0 +1,39 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn linger(step: str) -> void {
+  for i in 1..1000 {
+    if seen.get().contains(step) { break }
+    sleep(0s)
+  }
+}
+
+post "/nap" with { public: true, transaction: false, timeout: 1000h } {
+  note("on")
+  sleep(10m)
+  note("off")
+}
+
+test "ten minutes" {
+  parallel {
+    let answer = request.post("/nap")
+    let early = {
+      wait_for("on")
+      advance_time(9m)
+      for i in 1..50 { sleep(0s) }
+      let got = seen.get()
+      for i in 1..50 {
+        advance_time(10m)
+        linger("off")
+        if seen.get().contains("off") { break }
+      }
+      got
+    }
+  }
+  expect_eq(answer.status, 204)
+  expect_eq(early, "on ")
+  expect_eq(seen.get(), "on off ")
+}

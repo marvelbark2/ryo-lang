@@ -1,0 +1,8 @@
+let gauge = atom(0)
+
+fn double(n: int) -> int { n * 2 }
+
+pub fn outcome() -> int {
+  gauge.set(4)
+  gauge.update(double)
+}

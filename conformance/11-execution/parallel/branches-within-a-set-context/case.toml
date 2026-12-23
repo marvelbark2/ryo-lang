@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "branches see the context that is set around their block"
+rules = ["R-11.6-5", "R-12.7-5"]
+
+[vectors]
+subject = "levels"
+
+[[vector]]
+name = "the outcome"
+call = "levels"
+returns = { json = '44' }

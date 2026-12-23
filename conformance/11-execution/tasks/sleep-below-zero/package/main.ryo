@@ -1,0 +1,6 @@
+fn nap(d: duration) -> int {
+  sleep(d)
+  1
+}
+
+pub fn outcome() -> int { nap(-5s) }

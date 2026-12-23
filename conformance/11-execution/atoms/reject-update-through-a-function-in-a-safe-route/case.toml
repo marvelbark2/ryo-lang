@@ -1,0 +1,8 @@
+# The mistake is at 5:38: the name raise, a function that writes.
+# By R-1.3-1 the row of section 10 is reported, though R-12.9-2 says it too.
+kind = "reject"
+title = "a get does not call a function that updates an atom"
+rules = ["R-11.7-4", "R-12.9-2", "R-10.4-T1-1"]
+
+[expect]
+rejected_by = ["R-10.4-T1-1"]

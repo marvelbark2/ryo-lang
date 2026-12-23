@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "writing one atom leaves another with an equal value alone"
+rules = ["R-11.7-1", "R-11.7-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[[1,2],[1]]' }

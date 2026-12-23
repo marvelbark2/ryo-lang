@@ -1,0 +1,7 @@
+get "/where" with { public: true } {
+  parallel {
+    let way = req.method
+    let place = req.path
+  }
+  "{way} {place}"
+}

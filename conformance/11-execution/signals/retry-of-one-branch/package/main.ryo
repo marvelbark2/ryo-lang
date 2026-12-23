@@ -1,0 +1,25 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+table Entry { label: str }
+
+fn store() -> int {
+  transaction {
+    let rate = rates.latest()
+    Entry.insert({ label: "rate {rate}" })
+    rate
+  }
+}
+
+post "/keep" with { public: true, transaction: false } {
+  parallel {
+    let rate = store()
+    note("beside")
+  }
+  "{rate} {seen.get()}"
+}

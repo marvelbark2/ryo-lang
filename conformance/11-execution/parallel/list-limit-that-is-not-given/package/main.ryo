@@ -1,0 +1,19 @@
+let running = atom(0)
+
+let most = atom(0)
+
+fn work(n: int) -> int {
+  let now_running = running.update(r => r + 1)
+  most.update(m => max(m, now_running))
+  for i in 1..5 { sleep(0s) }
+  running.update(r => r - 1)
+  n
+}
+
+pub fn peak() -> bool {
+  running.set(0)
+  most.set(0)
+  let items = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  let got = parallel_map(items) { n => work(n) }
+  got == items && most.get() <= 8
+}

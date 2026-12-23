@@ -1,0 +1,8 @@
+let gauge = atom(1)
+
+context level: int {
+  gauge.set(2)
+  gauge.get()
+}
+
+pub fn outcome() -> int { level }

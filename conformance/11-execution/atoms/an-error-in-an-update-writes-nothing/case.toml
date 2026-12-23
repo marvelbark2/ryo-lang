@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an update whose function throws leaves the value and passes the error on"
+rules = ["R-11.7-2", "R-8.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[5,-1,5]' }

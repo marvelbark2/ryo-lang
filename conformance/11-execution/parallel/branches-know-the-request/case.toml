@@ -1,0 +1,7 @@
+kind = "script"
+title = "branches read the request of their turn"
+rules = ["R-11.6-1", "R-12.7-4"]
+
+[[step]]
+request = { target = "/where" }
+expect = { status = 200, body = { json = '"GET /where"' } }

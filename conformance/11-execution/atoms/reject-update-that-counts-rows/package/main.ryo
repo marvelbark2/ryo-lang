@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+table Entry { label: str }
+
+pub fn outcome() -> int { gauge.update(n => n + Entry.count()) }

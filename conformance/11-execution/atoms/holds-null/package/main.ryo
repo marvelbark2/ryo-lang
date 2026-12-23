@@ -1,0 +1,10 @@
+fn nothing() -> int? { null }
+
+let latest = atom(nothing())
+
+pub fn outcome() -> [int] {
+  latest.set(null)
+  let none = latest.get() ?? -1
+  latest.set(3)
+  [none, latest.get() ?? -1]
+}

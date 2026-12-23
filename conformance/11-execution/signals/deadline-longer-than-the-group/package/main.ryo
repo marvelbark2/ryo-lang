@@ -1,0 +1,30 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+post "/go" with { public: true, transaction: false } { note("go") }
+
+group "/area" with { timeout: 1m } {
+  post "/slow" with { public: true, transaction: false, timeout: 1h } {
+    defer note("out")
+    note("ready")
+    wait_for("go")
+    note("late")
+    "done"
+  }
+}
+
+test "the request is over" {
+  parallel {
+    let answer = request.post("/area/slow")
+    {
+      wait_for("ready")
+      advance_time(10m)
+      expect_eq(request.post("/go").status, 204)
+    }
+  }
+  expect_eq(answer.status, 200)
+  expect_eq(seen.get(), "ready go late out ")
+}

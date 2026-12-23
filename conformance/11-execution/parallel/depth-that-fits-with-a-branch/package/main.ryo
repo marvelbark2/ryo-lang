@@ -1,0 +1,8 @@
+fn down(n: int, below: int) -> int {
+  if n > 0 { return 1 + down(n - 1, below) }
+  if below == 0 { return 0 }
+  parallel { let rest = down(below, 0) }
+  rest
+}
+
+pub fn depth() -> int { down(900, 900) }

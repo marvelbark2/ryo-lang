@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "one failure cancels every other branch, not only the next"
+rules = ["R-11.6-4", "R-11.5-T1-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "three parts around two marks"
+call = "trail"
+returns = { json = '29' }

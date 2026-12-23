@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a failing item cancels the items on both sides of it, and its error is the outcome"
+rules = ["R-11.6-7", "R-11.6-4"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"on on off off -1"' }

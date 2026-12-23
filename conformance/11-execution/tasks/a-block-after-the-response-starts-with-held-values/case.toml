@@ -1,0 +1,11 @@
+kind = "script"
+title = "a block for after the response reads the value that its request holds"
+rules = ["R-11.3-2", "R-11.3-T1-7", "R-19.6-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/raise" }
+expect = { status = 200, body = { json = "1" } }
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "level 1" }] }

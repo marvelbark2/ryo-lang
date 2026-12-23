@@ -1,0 +1,12 @@
+fn one() -> int { 1 }
+
+fn both(n: int) -> int {
+  parallel {
+    let a = {
+      if n > 9 { return 0 }
+      n
+    }
+    let b = one()
+  }
+  a + b
+}

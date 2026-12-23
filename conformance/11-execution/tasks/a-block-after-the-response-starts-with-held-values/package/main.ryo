@@ -1,0 +1,12 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+table Entry { label: str }
+
+post "/raise" with { public: true, transaction: false } {
+  let before = level
+  gauge.set(before + 1)
+  after_response { Entry.insert({ label: "level {level}" }) }
+  before
+}

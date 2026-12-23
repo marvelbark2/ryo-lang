@@ -1,0 +1,29 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+context level: int { 1 }
+
+fn read_late() -> int {
+  wait_for("set")
+  level
+}
+
+pub fn levels() -> [int] {
+  seen.set("")
+  parallel {
+    let a = with_context(level: 4) {
+      note("set")
+      wait_for("read")
+      level
+    }
+    let b = {
+      let got = read_late()
+      note("read")
+      got
+    }
+  }
+  [a, b]
+}

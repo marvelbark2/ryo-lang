@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+post "/feed" with { public: true, transaction: false } {
+  let before = level
+  gauge.set(before + 1)
+  stream(int) { out => out.send(level * 10) }
+}

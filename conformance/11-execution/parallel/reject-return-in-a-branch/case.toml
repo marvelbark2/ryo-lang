@@ -1,0 +1,7 @@
+# The mistake is at 6:18: the word return.
+kind = "reject"
+title = "a branch cannot end the function around it"
+rules = ["R-7.10-2", "R-11.6-3", "R-8.4-1"]
+
+[expect]
+rejected_by = ["R-7.10-2"]

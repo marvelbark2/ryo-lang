@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a deadline undoes the open transaction block and nothing committed before it"
+rules = ["R-11.5-3", "R-19.2-5", "R-19.2-4"]
+issues = ["SFI-286", "SFI-278"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

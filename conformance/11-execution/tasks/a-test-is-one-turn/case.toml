@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a test holds its contexts to its end, while a request made in it computes its own"
+rules = ["R-11.3-T1-6", "R-29.6-2"]
+
+[expect]
+tests = "pass"

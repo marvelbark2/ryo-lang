@@ -1,0 +1,11 @@
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+job chore(rate: int) { log.info("rate {rate}") }
+
+post "/keep" with { public: true } {
+  let rate = rates.latest()
+  chore.enqueue(rate)
+  rate
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "deferred code in a loop that never waits is given up half a minute after the signal"
+rules = ["R-9.6-6", "R-11.5-2"]
+issues = ["SFI-286", "SFI-487", "SFI-110", "SFI-278"]
+
+[expect]
+tests = "pass"

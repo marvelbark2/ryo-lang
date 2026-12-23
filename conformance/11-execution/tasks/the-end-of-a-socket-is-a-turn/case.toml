@@ -1,0 +1,18 @@
+kind = "script"
+title = "what follows the messages holds nothing that the opening computed"
+rules = ["R-11.3-T1-4", "R-11.3-3", "R-16.4-9"]
+needs = ["database"]
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+request = { method = "POST", target = "/raise" }
+expect = { status = 204 }
+
+[[step]]
+close = { conn = "line" }
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "opened at 1" }, { label = "closed at 2" }] }

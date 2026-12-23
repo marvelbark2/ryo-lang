@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "sixty updates by several branches each count, and each yields a number of its own"
+rules = ["R-11.7-2", "R-11.4-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = 'true' }

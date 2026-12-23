@@ -1,0 +1,9 @@
+context mark: str {
+  sleep(0s)
+  random.token()
+}
+
+pub fn kinds() -> bool {
+  let marks = parallel_map([1, 2, 3, 4], limit: 4) { n => mark }
+  marks == [mark, mark, mark, mark]
+}

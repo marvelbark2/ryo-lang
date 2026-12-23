@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "an update whose function waits loses no update made in the meantime"
+rules = ["R-11.7-2"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '111' }

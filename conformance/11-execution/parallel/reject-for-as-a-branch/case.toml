@@ -1,0 +1,7 @@
+# The mistake is at 6:5: the word for.
+kind = "reject"
+title = "a loop over a range is no branch by itself"
+rules = ["R-11.6-1"]
+
+[expect]
+rejected_by = ["R-11.6-1"]

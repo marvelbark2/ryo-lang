@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an empty list yields an empty list and never runs the block"
+rules = ["R-11.6-7", "R-26.2-T1-16"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"0"' }

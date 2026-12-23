@@ -1,0 +1,13 @@
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+table Entry { label: str }
+
+ws "/line" (conn: Socket<str, str>) with { public: true } {
+  defer bell.ring("out")
+  conn.send("hello")
+  Entry.insert({ label: "opened" })
+  bell.ring("ready")
+  sleep(10m)
+}

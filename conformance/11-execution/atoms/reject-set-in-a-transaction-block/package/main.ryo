@@ -1,0 +1,6 @@
+let gauge = atom(1)
+
+post "/gauge" with { public: true, transaction: false } {
+  transaction { gauge.set(2) }
+  "done"
+}

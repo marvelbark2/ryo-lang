@@ -1,0 +1,17 @@
+kind = "script"
+title = "an outbound call below the place of the cancellation is not made"
+rules = ["R-11.6-4", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+request = { method = "POST", target = "/both" }
+expect = { status = 409 }
+
+[[step]]
+advance_ms = 3600000
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/early" }]

@@ -1,0 +1,13 @@
+table Entry { label: str }
+
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+job chore() with { timeout: 1m, retries: 0 } {
+  Entry.insert({ label: "kept" })
+  bell.ring("ready")
+  sleep(1h)
+}
+
+pub fn begin() -> void { chore.enqueue() }

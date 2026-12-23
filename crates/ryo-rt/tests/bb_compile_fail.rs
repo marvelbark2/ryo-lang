@@ -245,7 +245,11 @@ fn toolchain() -> &'static Toolchain {
             for e in entries.flatten() {
                 let name = e.file_name();
                 let name = name.to_string_lossy();
-                if name.starts_with("lib") && (name.ends_with(".rlib") || name.ends_with(".rmeta"))
+                // A procedural macro that a dependency uses is a dynamic
+                // library, alone in its directory.
+                let is_rust = name.ends_with(".rlib") || name.ends_with(".rmeta");
+                if name.starts_with("lib") && is_rust
+                    || name.ends_with(std::env::consts::DLL_SUFFIX)
                 {
                     has_lib = true;
                 }

@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "what a branch did before it ended stays when another fails later"
+rules = ["R-11.6-4", "R-11.7-2"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"ready out -1"' }

@@ -135,7 +135,9 @@ jobs:
   miri:
     name: Miri on ryo-rt
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The scheduler's tests run every order of small programs, and Miri runs
+    # them many times slower than the test job does.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-rust

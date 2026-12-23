@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+let other = atom(2)
+
+pub fn outcome() -> int { gauge.update(n => other.update(m => m + 1) + n) }

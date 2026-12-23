@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a request that sleeps goes on when its time has passed and not before"
+rules = ["R-26.5-T1-3", "R-11.4-2"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,28 @@
+error Broken() -> 409
+
+let marks = atom(0)
+
+fn mark(n: int) -> void { marks.update(m => m + n) }
+
+fn fail() -> int { throw Broken() }
+
+fn all(n: int) -> int {
+  parallel {
+    if n > 2 { mark(1) } else { mark(2) }
+    match n {
+      3 => mark(10)
+      _ => mark(20)
+    }
+    fail() catch _ => mark(100)
+    {
+      mark(1000)
+      mark(2000)
+    }
+  }
+  marks.get()
+}
+
+pub fn total() -> int {
+  marks.set(0)
+  all(3)
+}

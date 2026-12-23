@@ -1,0 +1,27 @@
+# Each run of the work asks for the rate again, and each answer differs.
+kind = "script"
+title = "a refused opening turn runs again up to the messages, and greets the client once"
+rules = ["R-19.3-T1-4", "R-16.4-2", "R-16.4-6"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "line", text = '"one"' }
+
+[[step]]
+expect_messages = { conn = "line", messages = [{ text = '"hello 2"' }, { text = '"one 2"' }] }
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "rate 2" }] }

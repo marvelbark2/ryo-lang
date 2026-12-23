@@ -1,0 +1,7 @@
+# The mistake is at 4:3: the name gauge, where the write begins.
+kind = "reject"
+title = "the body of a context does not write an atom"
+rules = ["R-12.7-2", "R-11.7-4"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

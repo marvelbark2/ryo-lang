@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the name shelf, where a value and no variable begins.
+kind = "reject"
+title = "a method that changes its list is not called on what get yields"
+rules = ["R-6.2-3", "R-11.7-2"]
+issues = ["SFI-447"]
+
+[expect]
+rejected_by = ["R-6.2-3"]

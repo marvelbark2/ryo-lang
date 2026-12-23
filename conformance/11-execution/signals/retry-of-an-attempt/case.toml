@@ -1,0 +1,28 @@
+# Each run of the work asks for the rate again, and each answer differs.
+# The commit refused is that of the attempt.
+kind = "script"
+title = "a refused commit of an attempt runs the body again and is no failed attempt"
+rules = ["R-19.3-T1-2", "R-11.5-T1-3"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_outbound = [{ method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }]
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "rate 2" }] }

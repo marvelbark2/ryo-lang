@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a cookie set before the deadline is not in the answer"
+rules = ["R-13.3-4", "R-11.5-4"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

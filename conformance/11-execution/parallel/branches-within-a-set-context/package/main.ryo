@@ -1,0 +1,11 @@
+context level: int { 1 }
+
+pub fn levels() -> int {
+  with_context(level: 4) {
+    parallel {
+      let a = level
+      let b = level * 10
+    }
+    a + b
+  }
+}

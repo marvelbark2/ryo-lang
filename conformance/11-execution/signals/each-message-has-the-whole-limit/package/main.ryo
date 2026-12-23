@@ -1,0 +1,12 @@
+let gate = atom("")
+
+post "/one" with { public: true, transaction: false } { gate.set("one") }
+
+post "/two" with { public: true, transaction: false } { gate.set("two") }
+
+ws "/line" (conn: Socket<str, str>) with { public: true, timeout: 1m } {
+  conn.each { label =>
+    while gate.get() != label { sleep(0s) }
+    conn.send("done {label}")
+  }
+}

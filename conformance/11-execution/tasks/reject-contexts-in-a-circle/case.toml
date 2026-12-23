@@ -1,0 +1,7 @@
+# The mistake is at 3:22: the name left, which closes the circle.
+kind = "reject"
+title = "two contexts that read each other are refused"
+rules = ["R-12.7-2"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

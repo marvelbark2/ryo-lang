@@ -1,0 +1,25 @@
+let seen = atom("")
+
+ws "/slow" (conn: Socket<str, str>) with { public: true, timeout: 1m } {
+  sleep(1h)
+  conn.send("too late")
+}
+
+post "/over" with { public: true, transaction: false } { seen.update(s => s + "over") }
+
+test "what is left" {
+  parallel {
+    let status = {
+      let answer = request.connect("/slow")
+      expect_eq(request.post("/over").status, 200)
+      answer.status
+    }
+    {
+      while !seen.get().contains("over") {
+        advance_time(1m)
+        sleep(0s)
+      }
+    }
+  }
+  expect_eq(status, 504)
+}

@@ -1,0 +1,36 @@
+# Each run of the work asks for the rate again, and each answer differs.
+kind = "script"
+title = "five refused commits end a request with 503 and a second to wait"
+rules = ["R-19.3-5", "R-11.5-T1-3"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "3" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "4" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "5" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "6" } }
+
+[[step]]
+refuse_commits = 5
+
+[[step]]
+request = { method = "POST", target = "/keep" }
+expect = { status = 503, headers_include = [["retry-after", "1"]] }
+
+[[step]]
+expect_outbound = [{ method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }]
+
+[[step]]
+expect_table = { table = "entry", rows = [] }

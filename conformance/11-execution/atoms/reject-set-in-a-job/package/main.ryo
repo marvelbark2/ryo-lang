@@ -1,0 +1,3 @@
+let gauge = atom(1)
+
+job chore() { gauge.set(2) }

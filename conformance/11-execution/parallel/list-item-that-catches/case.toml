@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an error caught in the block for one item leaves the others alone"
+rules = ["R-11.6-7", "R-11.6-4"]
+
+[vectors]
+subject = "halves"
+
+[[vector]]
+name = "the outcome"
+call = "halves"
+returns = { json = '[2,0,3]' }

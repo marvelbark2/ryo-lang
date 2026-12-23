@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a producer does not run before its stream is read"
+rules = ["R-16.2-2", "R-11.3-T1-7"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '"made begun got7 "' }

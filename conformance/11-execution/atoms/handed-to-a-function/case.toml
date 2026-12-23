@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a function that is given an atom writes the atom itself"
+rules = ["R-11.7-2", "R-6.2-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[15,1,15]' }

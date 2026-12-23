@@ -1,0 +1,7 @@
+# The mistake is at 3:16: the word return.
+kind = "reject"
+title = "the block for the items cannot end the function around it"
+rules = ["R-7.10-2", "R-11.6-7", "R-8.4-1"]
+
+[expect]
+rejected_by = ["R-7.10-2"]

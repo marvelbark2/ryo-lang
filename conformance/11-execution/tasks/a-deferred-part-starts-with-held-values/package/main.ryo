@@ -1,0 +1,11 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+fn Shown() -> html { <p>{level}</p> }
+
+post "/page" with { public: true, transaction: false } {
+  let before = level
+  gauge.set(before + 1)
+  <main>{before}<Deferred of={Shown} /></main>
+}

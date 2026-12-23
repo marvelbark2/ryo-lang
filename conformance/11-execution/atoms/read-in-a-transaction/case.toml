@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a test body, which is a transaction, may read an atom"
+rules = ["R-11.7-4", "R-10.2-T1-8"]
+
+[expect]
+tests = "pass"

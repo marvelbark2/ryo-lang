@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the name level, a context.
+kind = "reject"
+title = "a context is not assigned"
+rules = ["R-7.4-1", "R-12.7-3"]
+issues = ["SFI-447"]
+
+[expect]
+rejected_by = ["R-7.4-1"]

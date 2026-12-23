@@ -1,0 +1,25 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+post "/feed" with { public: true, transaction: false } {
+  stream(int) { out =>
+    defer note("out")
+    out.send(1)
+    note("sent")
+    sleep(1h)
+    note("late")
+  }
+}
+
+pub fn begun() -> str {
+  wait_for("sent")
+  seen.get()
+}
+
+pub fn ended() -> str {
+  wait_for("out")
+  seen.get()
+}

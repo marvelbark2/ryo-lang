@@ -1,0 +1,11 @@
+type Made { n: int }
+
+post "/both" with { public: true } {
+  parallel {
+    emit(Made(n: 1))
+    let n = one()
+  }
+  n
+}
+
+fn one() -> int { 1 }

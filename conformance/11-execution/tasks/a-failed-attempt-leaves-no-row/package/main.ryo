@@ -1,0 +1,15 @@
+error Early() -> 409
+
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+table Entry { label: str }
+
+job chore() with { retries: 1, backoff: 30s } {
+  let rate = rates.latest()
+  Entry.insert({ label: "rate {rate}" })
+  if rate == 1 { throw Early() }
+}
+
+pub fn begin() -> void { chore.enqueue() }

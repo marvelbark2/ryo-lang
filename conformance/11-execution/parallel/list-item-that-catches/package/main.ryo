@@ -1,0 +1,8 @@
+error Odd() -> 409
+
+fn half(n: int) -> int {
+  if n % 2 == 1 { throw Odd() }
+  n.div(2)
+}
+
+pub fn halves() -> [int] { parallel_map([4, 5, 6]) { n => half(n) catch { Odd => 0 } } }

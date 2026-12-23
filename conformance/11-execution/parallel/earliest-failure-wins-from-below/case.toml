@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "the branch that failed first decides, though a branch above it fails later"
+rules = ["R-11.6-4", "R-9.6-5"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"ready spoil second"' }

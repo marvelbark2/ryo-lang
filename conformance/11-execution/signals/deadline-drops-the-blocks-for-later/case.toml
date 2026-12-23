@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a block registered before the deadline is never run"
+rules = ["R-19.6-3", "R-11.5-T1-2"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,13 @@
+context mark: str {
+  sleep(0s)
+  random.token()
+}
+
+pub fn same() -> [bool] {
+  let before = mark
+  parallel {
+    let a = mark
+    let b = mark
+  }
+  [a == before, b == before]
+}

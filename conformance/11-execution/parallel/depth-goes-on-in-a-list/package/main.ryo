@@ -1,0 +1,7 @@
+fn down(n: int, below: int) -> int {
+  if n > 0 { return 1 + down(n - 1, below) }
+  if below == 0 { return 0 }
+  parallel_map([below]) { left => down(left, 0) }.sum()
+}
+
+pub fn depth() -> int { down(1100, 1100) }

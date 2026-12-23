@@ -1,0 +1,22 @@
+# Each run of the work asks for the rate again, and each answer differs.
+kind = "script"
+title = "of the blocks for after the commit only that of the last run is run"
+rules = ["R-19.3-2", "R-19.6-1", "R-11.5-T1-3"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+request = { method = "POST", target = "/keep" }
+expect = { status = 200, body = { json = "2" } }
+
+[[step]]
+call = "trail"
+returns = { json = '"rate2 "' }

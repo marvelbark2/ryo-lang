@@ -1,0 +1,27 @@
+kind = "script"
+title = "what the opening turn wrote is undone when the socket closes before its end"
+rules = ["R-11.5-T1-1", "R-11.5-3", "R-16.4-1"]
+issues = ["SFI-283"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/ready" }]
+
+[[step]]
+close = { conn = "line" }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/out" }]
+
+[[step]]
+advance_ms = 600000
+
+[[step]]
+expect_table = { table = "entry", rows = [] }

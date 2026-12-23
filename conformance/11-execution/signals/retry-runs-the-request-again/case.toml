@@ -1,0 +1,24 @@
+# Each run of the work asks for the rate again, and each answer differs.
+kind = "script"
+title = "a refused commit runs the handler from its start, and one run counts"
+rules = ["R-11.5-T1-3", "R-19.3-T1-1", "R-19.1-2"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+request = { method = "POST", target = "/keep" }
+expect = { status = 200, body = { json = "2" } }
+
+[[step]]
+expect_outbound = [{ method = "GET", url = "https://rates.example/latest" }, { method = "GET", url = "https://rates.example/latest" }]
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "rate 2" }] }

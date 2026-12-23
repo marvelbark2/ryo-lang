@@ -1,0 +1,16 @@
+fn longer(xs: [int], last: int) -> [int] {
+  var mine = xs
+  mine[0] = last
+  sleep(0s)
+  mine.push(last)
+  mine
+}
+
+pub fn outcome() -> [[int]] {
+  let xs = [1]
+  parallel {
+    let a = longer(xs, 2)
+    let b = longer(xs, 3)
+  }
+  [xs, a, b]
+}

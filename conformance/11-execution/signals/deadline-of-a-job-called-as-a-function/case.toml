@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a job called as a function has the time of the request and not its own"
+rules = ["R-22.1-4", "R-11.5-T1-2"]
+issues = ["SFI-286", "SFI-278"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

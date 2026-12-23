@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a function that calls itself from a branch meets the limit of depth"
+rules = ["R-1.4-T1-4", "R-11.6-1"]
+issues = ["SFI-287"]
+
+[vectors]
+subject = "depth"
+
+[[vector]]
+name = "the outcome"
+call = "depth"
+faults = "stack_overflow"

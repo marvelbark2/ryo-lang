@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a sleep for less than no time is a fault"
+rules = ["R-26.5-T1-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+faults = "refinement"

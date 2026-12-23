@@ -1,0 +1,13 @@
+kind = "script"
+title = "the first value of an atom is computed at the start and not at the first read"
+rules = ["R-11.7-1", "R-11.2-1"]
+
+[setup]
+clock = 2031-07-08T09:00:00Z
+
+[[step]]
+advance_ms = 90000
+
+[[step]]
+request = { target = "/age" }
+expect = { status = 200, body = { json = "true" } }

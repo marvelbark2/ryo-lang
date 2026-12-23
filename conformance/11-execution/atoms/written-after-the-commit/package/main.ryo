@@ -1,0 +1,8 @@
+let gauge = atom(0)
+
+get "/gauge" with { public: true } { gauge.get() }
+
+post "/gauge" with { public: true } {
+  after_commit { gauge.set(3) }
+  gauge.get()
+}

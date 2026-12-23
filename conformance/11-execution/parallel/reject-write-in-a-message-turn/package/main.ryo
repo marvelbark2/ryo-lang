@@ -1,0 +1,10 @@
+table Entry { label: str }
+
+ws "/line" (conn: Socket<str, str>) with { public: true } {
+  conn.each { label =>
+    parallel {
+      Entry.insert({ label })
+      log.info("beside")
+    }
+  }
+}

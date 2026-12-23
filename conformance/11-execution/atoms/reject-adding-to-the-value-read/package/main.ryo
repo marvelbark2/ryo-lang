@@ -1,0 +1,6 @@
+let shelf = atom([1])
+
+pub fn outcome() -> int {
+  shelf.get().push(2)
+  shelf.get().len()
+}

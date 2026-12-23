@@ -1,0 +1,7 @@
+let gauge = atom(1)
+
+let width = atom(2)
+
+fn step(n: int) -> int { n + width.get() }
+
+pub fn outcome() -> int { gauge.update(step) }

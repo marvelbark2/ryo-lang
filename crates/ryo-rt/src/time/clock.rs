@@ -14,18 +14,46 @@
 //! [`SystemClock`], which has no state.
 //!
 //! A clock gives wall-clock time, which the machine may set back. It is not
-//! for measuring a wait: timers and deadlines need a monotonic source, which
-//! the task that brings them (T-RT-08) adds here, with what a test clock
-//! does to it. [`Clock`] is sealed so that this can be done without breaking
-//! an implementation elsewhere.
+//! for measuring a wait.
+//!
+//! # The monotonic source beside a clock
+//!
+//! Sleeps, deadlines and the limit on unwinding go by a source that never
+//! goes back ([`Monotonic`]). Each clock here is one too:
+//!
+//! - [`SystemClock`]: the machine's monotonic clock, from its first reading in
+//!   the process on, with the timers of the tokio runtime that the future is
+//!   polled in. These go by milliseconds, so a sleep ends up to one late and
+//!   never early.
+//! - [`TestClock`]: the source of its base, and all that
+//!   [`TestClock::advance`] has added. Advancing wakes whoever sleeps, and
+//!   those whose moment has come go on.
+//!
+//! *Interim:* this source cannot go back, so advancing by a negative amount
+//! changes only what `now()` says. [`TestClock::freeze`] has no effect on it
+//! either: sleeps under a frozen clock end.
+//!
+//! ## Alternatives rejected
+//!
+//! - **One reading for both**: a machine that corrects its clock would end
+//!   sleeps early or hold them up, and a test that freezes `now()` would hang
+//!   in its first `sleep`.
+//! - **Timers that a clock hands out as futures of their own**: a
+//!   [`TestClock`] is made in a `const`, so it has nothing shared to give them;
+//!   the [`crate::signal::Sleep`] keeps the clock instead and asks it when it
+//!   is polled.
 
+use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::future::Future;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::task::{Context, Poll, Waker};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use super::error::TimeFault;
 use super::zone::Zone;
 use crate::layout::{Date, Duration, Time};
+use crate::signal::{Moment, Monotonic, Timer, TimerState, monotonic_sealed};
 
 /// The bound that keeps [`Clock`] to the clocks of this crate.
 pub(crate) mod sealed {
@@ -75,13 +103,93 @@ impl Clock for SystemClock {
     }
 }
 
+/// Where the monotonic source of this process begins: at its first reading.
+fn start() -> Instant {
+    static START: OnceLock<Instant> = OnceLock::new();
+    *START.get_or_init(Instant::now)
+}
+
+impl monotonic_sealed::Sealed for SystemClock {}
+
+/// Its timers are those of the tokio runtime around the poll.
+///
+/// # Panics
+///
+/// [`Monotonic::poll_until`], if a moment has not come yet and there is no
+/// tokio runtime with timers.
+impl Monotonic for SystemClock {
+    fn moment(&self) -> Moment {
+        Moment::START.after(start().elapsed())
+    }
+
+    fn poll_until(&self, at: Moment, timer: &mut Timer, cx: &mut Context<'_>) -> Poll<()> {
+        /// A moment too far off for the machine's clock is this far off.
+        const FAR: std::time::Duration = std::time::Duration::from_secs(60 * 60 * 24 * 365);
+        loop {
+            let now = self.moment();
+            if now >= at {
+                self.forget(timer);
+                return Poll::Ready(());
+            }
+            let until = || tokio::time::Instant::now() + at.since(now).min(FAR);
+            match &mut timer.0 {
+                TimerState::Tokio(set_to, _) if *set_to == at => {}
+                TimerState::Tokio(set_to, sleep) => {
+                    *set_to = at;
+                    sleep.as_mut().reset(until());
+                }
+                idle => {
+                    *idle = TimerState::Tokio(at, Box::pin(tokio::time::sleep_until(until())));
+                }
+            }
+            let TimerState::Tokio(set_to, sleep) = &mut timer.0 else {
+                unreachable!("set just now")
+            };
+            if sleep.as_mut().poll(cx).is_pending() {
+                return Poll::Pending;
+            }
+            // It has gone off: at `at`, or short of it by a rounding or by
+            // `FAR`, and is then set again.
+            *set_to = Moment::START;
+        }
+    }
+
+    fn forget(&self, timer: &mut Timer) {
+        timer.0 = TimerState::Idle;
+    }
+}
+
 /// The clock of a test (§29.6(3)): real time, read through a base clock,
 /// until [`TestClock::freeze`] fixes it; [`TestClock::advance`] moves it,
 /// frozen or not.
+///
+/// It is a [`Monotonic`] source where its base is one (this module's notes).
 #[derive(Debug)]
 pub struct TestClock<C: Clock = SystemClock> {
     base: C,
     state: Mutex<TestState>,
+    sleepers: Mutex<Sleepers>,
+}
+
+/// What a test clock adds to the monotonic source of its base, and who waits
+/// for a moment of the sum.
+#[derive(Debug)]
+struct Sleepers {
+    /// All that `advance` has added, in microseconds.
+    added: u64,
+    /// The wakers, in the order in which they came.
+    wakers: BTreeMap<u64, Waker>,
+    next: u64,
+}
+
+impl Sleepers {
+    const fn none() -> Mutex<Sleepers> {
+        Mutex::new(Sleepers {
+            added: 0,
+            wakers: BTreeMap::new(),
+            next: 0,
+        })
+    }
 }
 
 /// What a test clock reads.
@@ -110,6 +218,7 @@ impl TestClock<SystemClock> {
         Ok(TestClock {
             base: SystemClock,
             state: Mutex::new(TestState::Frozen(t)),
+            sleepers: Sleepers::none(),
         })
     }
 }
@@ -126,6 +235,7 @@ impl<C: Clock> TestClock<C> {
         TestClock {
             base,
             state: Mutex::new(TestState::Following(Duration::ZERO)),
+            sleepers: Sleepers::none(),
         }
     }
 
@@ -144,6 +254,10 @@ impl<C: Clock> TestClock<C> {
     /// instant; a clock that follows real time keeps following it, `d`
     /// ahead. The fault `overflow` (§6.8(4)) if `now()` would leave the
     /// range of `time`; the clock is then unchanged.
+    ///
+    /// The monotonic source goes on by a positive `d` as well, and everyone
+    /// who sleeps by it is woken to look whether the moment has come. A
+    /// negative one leaves it where it is (this module's notes).
     pub fn advance(&self, d: Duration) -> Result<(), TimeFault> {
         let mut state = self.lock();
         *state = match *state {
@@ -154,6 +268,17 @@ impl<C: Clock> TestClock<C> {
                 TestState::Following(offset)
             }
         };
+        drop(state);
+        if let Ok(ahead @ 1..) = u64::try_from(d.0) {
+            let woken = {
+                let mut sleepers = self.sleepers();
+                sleepers.added = sleepers.added.saturating_add(ahead);
+                std::mem::take(&mut sleepers.wakers)
+            };
+            for waker in woken.into_values() {
+                waker.wake();
+            }
+        }
         Ok(())
     }
 
@@ -167,9 +292,103 @@ impl<C: Clock> TestClock<C> {
         // a panic while the lock was held cannot have left it torn.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    fn sleepers(&self) -> MutexGuard<'_, Sleepers> {
+        // Nothing that can panic runs while it is held.
+        self.sleepers.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl<C: Clock> sealed::Sealed for TestClock<C> {}
+
+/// The clock of the deterministic executor.
+impl sealed::Sealed for crate::task::testing::TestTime {}
+
+/// A clock that is shared, so that it can be the base of another.
+impl<C: Clock + ?Sized> sealed::Sealed for Arc<C> {}
+
+impl<C: Clock + ?Sized> Clock for Arc<C> {
+    fn now(&self) -> Time {
+        (**self).now()
+    }
+}
+
+impl<C: Monotonic + ?Sized> monotonic_sealed::Sealed for Arc<C> {}
+
+impl<C: Monotonic + ?Sized> Monotonic for Arc<C> {
+    fn moment(&self) -> Moment {
+        (**self).moment()
+    }
+
+    fn poll_until(&self, at: Moment, timer: &mut Timer, cx: &mut Context<'_>) -> Poll<()> {
+        (**self).poll_until(at, timer, cx)
+    }
+
+    fn forget(&self, timer: &mut Timer) {
+        (**self).forget(timer);
+    }
+}
+
+impl<C: Clock + Monotonic> monotonic_sealed::Sealed for TestClock<C> {}
+
+impl<C: Clock + Monotonic> Monotonic for TestClock<C> {
+    fn moment(&self) -> Moment {
+        let added = self.sleepers().added;
+        Moment::from_micros(self.base.moment().as_micros().saturating_add(added))
+    }
+
+    fn poll_until(&self, at: Moment, timer: &mut Timer, cx: &mut Context<'_>) -> Poll<()> {
+        let added = {
+            let mut sleepers = self.sleepers();
+            // The reading and the entry are one step for whoever advances the
+            // clock on another thread.
+            let now = self
+                .base
+                .moment()
+                .as_micros()
+                .saturating_add(sleepers.added);
+            if now >= at.as_micros() {
+                drop(sleepers);
+                self.forget(timer);
+                return Poll::Ready(());
+            }
+            let key = match timer.0 {
+                TimerState::Listed(key, _) => key,
+                _ => {
+                    let key = sleepers.next;
+                    sleepers.next += 1;
+                    timer.0 = TimerState::Listed(key, None);
+                    key
+                }
+            };
+            sleepers.wakers.insert(key, cx.waker().clone());
+            sleepers.added
+        };
+        let TimerState::Listed(_, under) = &mut timer.0 else {
+            unreachable!("entered just now")
+        };
+        let at_base = Moment::from_micros(at.as_micros() - added);
+        match self
+            .base
+            .poll_until(at_base, under.get_or_insert_default(), cx)
+        {
+            Poll::Ready(()) => {
+                self.forget(timer);
+                Poll::Ready(())
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
+    fn forget(&self, timer: &mut Timer) {
+        if let TimerState::Listed(key, under) = std::mem::take(&mut timer.0) {
+            self.sleepers().wakers.remove(&key);
+            if let Some(mut under) = under {
+                self.base.forget(&mut under);
+            }
+        }
+    }
+}
 
 impl<C: Clock> Clock for TestClock<C> {
     fn now(&self) -> Time {
@@ -260,6 +479,84 @@ mod tests {
         clock.freeze(Time(42)).unwrap();
         clock.base.advance(Duration(10)).unwrap();
         assert_eq!(clock.now(), Time(42));
+    }
+
+    /// A waker that counts how often it is woken.
+    struct Count(std::sync::atomic::AtomicU32);
+
+    impl std::task::Wake for Count {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    #[test]
+    fn advancing_a_test_clock_wakes_what_has_come_due() {
+        use crate::signal::Sleep;
+        use crate::task::testing::TestTime;
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let clock = Arc::new(TestClock::with_base(TestTime::new()));
+        clock.freeze(Time(0)).unwrap();
+        assert_eq!(clock.moment(), Moment::START);
+        let count = Arc::new(Count(0.into()));
+        let waker = count.clone().into();
+        let mut cx = Context::from_waker(&waker);
+        let mut sleeps =
+            [1u64, 2, 3].map(|ms| Sleep::until(clock.clone(), Moment::from_micros(ms * 1_000)));
+        let mut ended = |cx: &mut Context<'_>| {
+            sleeps
+                .iter_mut()
+                .map(|s| std::pin::Pin::new(s).poll(cx).is_ready())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ended(&mut cx), [false; 3]);
+        // Frozen or not, time that is advanced ends sleeps.
+        clock.advance(Duration(2_000)).unwrap();
+        assert_eq!(clock.moment().as_micros(), 2_000);
+        assert_eq!(count.0.load(Relaxed), 3);
+        assert_eq!(ended(&mut cx), [true, true, false]);
+        // Back: `now()` alone.
+        clock.advance(Duration(-5_000)).unwrap();
+        assert_eq!(clock.now(), Time(-3_000));
+        assert_eq!(clock.moment().as_micros(), 2_000);
+        assert_eq!(count.0.load(Relaxed), 3);
+        // One that is refused moves neither.
+        assert!(clock.advance(Duration::MAX).is_err());
+        assert_eq!(clock.moment().as_micros(), 2_000);
+        // A sleep that is dropped leaves nothing in the clock or its base.
+        assert_eq!(clock.sleepers().wakers.len(), 1);
+        drop(sleeps);
+        assert_eq!(clock.sleepers().wakers.len(), 0);
+        assert_eq!(clock.base.timers(), 0);
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "runs a tokio runtime")]
+    fn the_machines_source_ends_a_sleep_and_not_early() {
+        use crate::signal::Sleep;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let clock = Arc::new(TestClock::new());
+            let before = clock.moment();
+            let nap = std::time::Duration::from_millis(3);
+            Sleep::lasting(clock.clone(), nap).await;
+            assert!(clock.moment().since(before) >= nap);
+            // An hour that a test advances past is over at once.
+            let hour = std::time::Duration::from_secs(3_600);
+            let sleep = Sleep::lasting(clock.clone(), hour);
+            let other = clock.clone();
+            let advanced = async move {
+                tokio::task::yield_now().await;
+                other.advance(Duration::HOUR).unwrap();
+            };
+            tokio::join!(sleep, advanced);
+            assert!(SystemClock.moment() < clock.moment());
+        });
     }
 
     #[test]

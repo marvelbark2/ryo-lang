@@ -1,0 +1,5 @@
+let inner = atom(1)
+
+let outer = atom(inner)
+
+pub fn outcome() -> int { inner.get() }

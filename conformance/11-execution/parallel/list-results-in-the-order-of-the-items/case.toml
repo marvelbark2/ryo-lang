@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "the results stand in the order of the items, though the last item ends first"
+rules = ["R-11.6-7", "R-26.2-T1-16"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '[10,20,30]' }

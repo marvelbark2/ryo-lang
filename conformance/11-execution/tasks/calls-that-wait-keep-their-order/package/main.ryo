@@ -1,0 +1,16 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn step(name: str) -> str {
+  note("{name}1")
+  sleep(0s)
+  note("{name}2")
+  name
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = [step("a"), step("b")]
+  "{seen.get()}{got.len()}"
+}

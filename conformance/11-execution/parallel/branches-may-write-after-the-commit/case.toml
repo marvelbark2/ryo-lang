@@ -1,0 +1,11 @@
+kind = "script"
+title = "branches of a block for after the commit may write rows, for it has no transaction"
+rules = ["R-11.6-6", "R-19.6-1", "R-19.4-3"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/both" }
+expect = { status = 200 }
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "left" }, { label = "right" }] }

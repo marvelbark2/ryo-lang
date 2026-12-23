@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "with a limit of one the item after a failure never starts"
+rules = ["R-11.6-7", "R-11.6-4"]
+issues = ["SFI-281", "SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[-1,2]' }

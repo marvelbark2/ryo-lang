@@ -1,0 +1,31 @@
+# Which code the connection closes with, and what runs after the loop, is not said
+# for a deadline, so neither is asserted.
+kind = "script"
+title = "a message whose turn passes the limit leaves no row"
+rules = ["R-16.4-11", "R-11.5-T1-2"]
+needs = ["database"]
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "line", text = '"quick"' }
+
+[[step]]
+expect_messages = { conn = "line", messages = [{ text = '"done quick"' }] }
+
+[[step]]
+send = { conn = "line", text = '"slow"' }
+
+[[step]]
+advance_ms = 60000
+
+[[step]]
+advance_ms = 60000
+
+[[step]]
+advance_ms = 3600000
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "quick" }] }

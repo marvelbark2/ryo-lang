@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an entry added to a copy of the value does not reach the atom"
+rules = ["R-11.7-2", "R-6.2-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[2,1]' }

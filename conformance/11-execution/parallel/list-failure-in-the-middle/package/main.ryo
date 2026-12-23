@@ -1,0 +1,26 @@
+error Broken() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn work(n: int) -> int {
+  if n == 2 {
+    wait_for("on on")
+    throw Broken()
+  }
+  defer note("off")
+  note("on")
+  sleep(1h)
+  n
+}
+
+fn whole() -> int { parallel_map([1, 2, 3], limit: 3) { n => work(n) }.sum() }
+
+pub fn trail() -> str {
+  seen.set("")
+  let got = whole() catch { Broken => -1 }
+  "{seen.get()}{got}"
+}

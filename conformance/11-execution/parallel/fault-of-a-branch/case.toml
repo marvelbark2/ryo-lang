@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a fault in a branch passes through a catch of errors"
+rules = ["R-11.6-4", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+faults = "index"

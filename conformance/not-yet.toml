@@ -173,16 +173,48 @@
 "06-values/time/reject-time-plus-int" = "T-SE-04"
 "06-values/time/reject-time-plus-time" = "T-SE-04"
 "06-values/time/sleep-accepted" = "T-SE-04"
+"11-execution/atoms/reject-a-function-as-the-value" = "T-SE-04"
+"11-execution/atoms/reject-adding-to-the-value-read" = "T-SE-04"
+"11-execution/atoms/reject-an-atom-as-the-value" = "T-SE-04"
+"11-execution/atoms/reject-assigning-the-atom" = "T-SE-04"
+"11-execution/atoms/reject-update-that-assigns" = "T-SE-04"
+"11-execution/parallel/reject-assignment-after-the-block" = "T-SE-04"
+"11-execution/parallel/reject-assignment-in-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-assignment-in-a-loop-around-the-block" = "T-SE-04"
+"11-execution/parallel/reject-assignment-in-the-block-of-a-list" = "T-SE-04"
+"11-execution/parallel/reject-break-in-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-continue-in-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-defer-as-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-for-as-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-parallel-as-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-require-as-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-return-in-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-return-in-the-block-of-a-list" = "T-SE-04"
+"11-execution/parallel/reject-updating-method-in-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-value-thrown-away" = "T-SE-04"
+"11-execution/parallel/reject-var-as-a-branch" = "T-SE-04"
+"11-execution/parallel/reject-while-as-a-branch" = "T-SE-04"
+"11-execution/tasks/reject-assigning-a-context" = "T-SE-04"
 "29-tools/check/errors/name-and-type-in-one-function" = "T-SE-04"
 
 # Generic functions, looked at once for every use.
 "06-values/equality/reject-equality-in-generic-function" = "T-SE-05"
 
-# Effects: what an invariant may not do.
+# Effects: what an invariant, a context and the function of an `update` may not do.
 "06-values/time/reject-now-in-invariant" = "T-SE-07"
 "06-values/time/reject-today-in-invariant" = "T-SE-07"
+"11-execution/atoms/reject-reading-an-atom-at-startup" = "T-SE-07"
+"11-execution/atoms/reject-update-that-calls-a-reader" = "T-SE-07"
+"11-execution/atoms/reject-update-that-counts-rows" = "T-SE-07"
+"11-execution/atoms/reject-update-that-reads-an-atom" = "T-SE-07"
+"11-execution/atoms/reject-update-that-reads-the-clock" = "T-SE-07"
+"11-execution/atoms/reject-update-with-a-reader-by-name" = "T-SE-07"
+"11-execution/atoms/reject-update-within-an-update" = "T-SE-07"
+"11-execution/tasks/reject-context-that-writes-a-row" = "T-SE-07"
+"11-execution/tasks/reject-context-that-writes-an-atom" = "T-SE-07"
+"11-execution/tasks/reject-contexts-in-a-circle" = "T-SE-07"
 
-# Literals: the values of numbers, patterns, zones and formats.
+# Literals: the values of numbers, patterns, zones and formats, and what may only be made at the top of a module.
 "02-lexical/numbers/reject-binary-too-large" = "T-SE-08"
 "02-lexical/numbers/reject-decimal-19-digits" = "T-SE-08"
 "02-lexical/numbers/reject-decimal-19-zeros" = "T-SE-08"
@@ -250,12 +282,17 @@
 "06-values/time/reject-unknown-zone-date" = "T-SE-08"
 "06-values/time/reject-unknown-zone-format" = "T-SE-08"
 "06-values/time/reject-unknown-zone-today" = "T-SE-08"
+"11-execution/atoms/reject-made-as-an-argument" = "T-SE-08"
+"11-execution/atoms/reject-made-in-a-function" = "T-SE-08"
+"11-execution/atoms/reject-made-within-a-list" = "T-SE-08"
+"11-execution/atoms/reject-made-within-a-record" = "T-SE-08"
 
 # A value that is thrown away, which needs effects and errors.
 "06-values/collections/updates/reject-pop-without-a-use" = "T-SE-09"
 "06-values/semantics/reject-application-function-as-update" = "T-SE-09"
 "06-values/text/functions/reject-discarded-trim" = "T-SE-09"
 "06-values/time/reject-unused-add-days" = "T-SE-09"
+"11-execution/parallel/reject-call-without-an-effect" = "T-SE-09"
 
 # Tables: rows, their ids and their columns as types.
 "06-values/equality/reject-equality-of-id-and-key-value" = "T-DA-01"
@@ -284,7 +321,12 @@
 # The surface file.
 "04-names/visibility/surface-of-a-package" = "T-TL-05"
 
-# Routes: what only the whole table of them shows.
+# Routes: what only the whole table of them shows, what a safe one may do, and where there is a request.
+"11-execution/atoms/reject-set-in-a-producer-of-a-safe-route" = "T-WB-02"
+"11-execution/atoms/reject-set-in-a-safe-route" = "T-WB-02"
+"11-execution/atoms/reject-update-through-a-function-in-a-safe-route" = "T-WB-02"
+"11-execution/tasks/reject-setting-the-request" = "T-WB-02"
+"11-execution/tasks/reject-the-request-in-a-job" = "T-WB-02"
 "29-tools/check/errors/one-file-for-each-stage" = "T-WB-02"
 
 # Settings that the sources make necessary.
@@ -297,3 +339,21 @@
 "25-config/toml/t18-mail-url-missing-with-sender" = "T-TL-06"
 "25-config/toml/t18-mail-url-with-sender" = "T-TL-06"
 "29-tools/check/errors/table-without-a-database" = "T-TL-06"
+
+# Where a write may stand, and what is kept until the commit.
+"11-execution/atoms/reject-set-in-a-job" = "T-DA-07"
+"11-execution/atoms/reject-set-in-a-message-turn" = "T-DA-07"
+"11-execution/atoms/reject-set-in-a-post" = "T-DA-07"
+"11-execution/atoms/reject-set-in-a-test" = "T-DA-07"
+"11-execution/atoms/reject-set-in-a-transaction-block" = "T-DA-07"
+"11-execution/parallel/reject-emit-in-a-transaction" = "T-DA-07"
+"11-execution/parallel/reject-enqueue-in-a-transaction" = "T-DA-07"
+"11-execution/parallel/reject-insert-in-a-transaction" = "T-DA-07"
+"11-execution/parallel/reject-publish-in-a-transaction" = "T-DA-07"
+"11-execution/parallel/reject-write-after-the-response" = "T-DA-07"
+"11-execution/parallel/reject-write-in-a-job" = "T-DA-07"
+"11-execution/parallel/reject-write-in-a-message-turn" = "T-DA-07"
+"11-execution/parallel/reject-write-in-a-test" = "T-DA-07"
+"11-execution/parallel/reject-write-in-a-transaction-block" = "T-DA-07"
+"11-execution/parallel/reject-write-in-the-block-of-a-list" = "T-DA-07"
+"11-execution/parallel/reject-write-through-a-function" = "T-DA-07"

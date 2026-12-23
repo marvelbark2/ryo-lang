@@ -1,0 +1,11 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+get "/level" with { public: true } { level }
+
+post "/level" with { public: true, transaction: false } {
+  let before = level
+  gauge.set(before + 1)
+  [before, level]
+}

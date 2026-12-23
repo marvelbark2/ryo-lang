@@ -1,0 +1,12 @@
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+table Entry { label: str }
+
+job chore() with { retries: 0 } {
+  let rate = rates.latest()
+  Entry.insert({ label: "rate {rate}" })
+}
+
+pub fn begin() -> void { chore.enqueue() }

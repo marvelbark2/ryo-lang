@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a branch may bind the fields of a record or the elements of a list"
+rules = ["R-11.6-1", "R-11.6-2", "R-7.3-3", "R-7.3-4"]
+
+[vectors]
+subject = "joined"
+
+[[vector]]
+name = "the outcome"
+call = "joined"
+returns = { json = '[3,4,5,6]' }

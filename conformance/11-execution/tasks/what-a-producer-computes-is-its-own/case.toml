@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a value that a producer computed is not held for the function that reads its stream"
+rules = ["R-11.3-P1", "R-11.3-2", "R-11.3-T1-7", "R-16.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[1,2]' }

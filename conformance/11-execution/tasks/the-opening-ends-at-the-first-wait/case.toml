@@ -1,0 +1,19 @@
+kind = "script"
+title = "what the opening turn wrote can be read as soon as the handler waits for messages"
+rules = ["R-11.3-T1-2", "R-16.4-3"]
+needs = ["database"]
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+request = { target = "/entries" }
+expect = { status = 200, body = { json = "1" } }
+
+[[step]]
+close = { conn = "line" }
+
+[[step]]
+request = { target = "/entries" }
+expect = { status = 200, body = { json = "2" } }

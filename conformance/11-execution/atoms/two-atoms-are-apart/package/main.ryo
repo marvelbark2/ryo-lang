@@ -1,0 +1,10 @@
+let left = atom([1])
+
+let right = atom([1])
+
+pub fn outcome() -> [[int]] {
+  left.set([1])
+  right.set(left.get())
+  left.update(xs => xs + [2])
+  [left.get(), right.get()]
+}

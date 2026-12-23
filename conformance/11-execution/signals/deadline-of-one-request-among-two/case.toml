@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a request that runs into its deadline leaves another one alone"
+rules = ["R-11.5-T1-2", "R-11.3-T1-1"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

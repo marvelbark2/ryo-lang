@@ -1,0 +1,33 @@
+error Broken() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+type Made { n: int }
+
+fn waiter() -> int {
+  note("ready")
+  transaction {
+    emit(Made(n: 1))
+    sleep(1h)
+  }
+  1
+}
+
+fn breaker() -> int {
+  wait_for("ready")
+  for i in 1..20 { sleep(0s) }
+  throw Broken()
+}
+
+post "/both" with { public: true, transaction: false } {
+  seen.set("")
+  parallel {
+    let a = waiter()
+    let b = breaker()
+  }
+  a + b
+}

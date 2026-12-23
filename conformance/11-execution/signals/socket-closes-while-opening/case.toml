@@ -1,0 +1,28 @@
+# A socket's turn is a transaction and may not write an atom, so calls of a
+# repeatable kind leave the trace.
+kind = "script"
+title = "a socket that closes during a wait of the opening turn cancels it, and its deferred code runs"
+rules = ["R-11.5-T1-1", "R-11.5-3", "R-9.6-1"]
+issues = ["SFI-283"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/ready" }]
+
+[[step]]
+close = { conn = "line" }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/out" }]
+
+[[step]]
+advance_ms = 3600000
+
+[[step]]
+expect_outbound = []

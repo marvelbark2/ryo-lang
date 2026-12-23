@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "the elements of a list are computed one after another although each call waits"
+rules = ["R-11.4-1", "R-11.4-2"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '"a1 a2 b1 b2 2"' }

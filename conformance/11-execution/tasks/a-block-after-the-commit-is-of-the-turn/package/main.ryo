@@ -1,0 +1,16 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+post "/raise" with { public: true, transaction: false } {
+  let before = level
+  gauge.set(before + 1)
+  after_commit { note("level{level}") }
+  before
+}
+
+pub fn trail() -> str { seen.get() }

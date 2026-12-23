@@ -1,0 +1,11 @@
+kind = "script"
+title = "an error of a branch is the answer of the request, which leaves no row"
+rules = ["R-11.6-4", "R-9.7-T1-1", "R-19.2-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/both" }
+expect = { status = 409 }
+
+[[step]]
+expect_table = { table = "entry", rows = [] }

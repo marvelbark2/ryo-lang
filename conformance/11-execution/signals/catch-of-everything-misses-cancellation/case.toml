@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a catch of everything does not see a cancellation"
+rules = ["R-9.4-3", "R-9.1-T1-3", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"ready out -1"' }

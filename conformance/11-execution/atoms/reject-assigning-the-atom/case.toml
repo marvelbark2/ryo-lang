@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the name gauge, a let of the module.
+kind = "reject"
+title = "the name of an atom is not assigned"
+rules = ["R-6.2-2", "R-11.7-1"]
+issues = ["SFI-447"]
+
+[expect]
+rejected_by = ["R-6.2-2"]

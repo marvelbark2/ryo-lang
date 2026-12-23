@@ -1,0 +1,12 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+context tenfold: int { level * 10 }
+
+pub fn outcome() -> [int] {
+  gauge.set(1)
+  let first = tenfold
+  gauge.set(2)
+  [first, level]
+}

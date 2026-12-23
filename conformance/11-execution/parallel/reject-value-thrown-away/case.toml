@@ -1,0 +1,7 @@
+# The mistake is at 5:5: the name n, where a sum begins that no name holds.
+kind = "reject"
+title = "a branch whose value nobody uses may not be an operation"
+rules = ["R-7.2-3", "R-11.6-1"]
+
+[expect]
+rejected_by = ["R-7.2-3"]

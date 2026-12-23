@@ -1,0 +1,15 @@
+kind = "script"
+title = "every request computes its contexts for itself"
+rules = ["R-11.3-T1-1", "R-11.3-1"]
+
+[[step]]
+request = { target = "/level" }
+expect = { status = 200, body = { json = "1" } }
+
+[[step]]
+request = { method = "POST", target = "/level" }
+expect = { status = 200, body = { json = "[1,1]" } }
+
+[[step]]
+request = { target = "/level" }
+expect = { status = 200, body = { json = "2" } }

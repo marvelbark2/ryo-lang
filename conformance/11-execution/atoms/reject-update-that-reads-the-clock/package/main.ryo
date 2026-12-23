@@ -1,0 +1,3 @@
+let latest = atom(now())
+
+pub fn outcome() -> time { latest.update(t => now()) }

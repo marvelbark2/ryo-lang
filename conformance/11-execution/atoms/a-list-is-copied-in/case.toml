@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a variable changed after it was stored leaves the atom as it was"
+rules = ["R-11.7-2", "R-6.2-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[[9,2],[1]]' }

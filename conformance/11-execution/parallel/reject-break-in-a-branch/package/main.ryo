@@ -1,0 +1,16 @@
+fn one() -> int { 1 }
+
+fn total(xs: [int]) -> int {
+  var sum = 0
+  for x in xs {
+    parallel {
+      let a = {
+        if x > 9 { break }
+        x
+      }
+      let b = one()
+    }
+    sum += a + b
+  }
+  sum
+}

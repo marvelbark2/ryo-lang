@@ -1,0 +1,11 @@
+let gate = atom("shut")
+
+post "/open" with { public: true, transaction: false } { gate.set("open") }
+
+get "/ticks" with { public: true, timeout: 1m } {
+  stream(int) { out =>
+    out.send(1)
+    while gate.get() != "open" { sleep(0s) }
+    out.send(2)
+  }
+}

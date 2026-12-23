@@ -1,0 +1,14 @@
+pub fn odd() -> int {
+  parallel {
+    let total = {
+      var sum = 0
+      for i in 1..9 {
+        if i % 2 == 0 { continue }
+        if i > 6 { break }
+        sum += i
+      }
+      sum
+    }
+  }
+  total
+}

@@ -1,0 +1,4 @@
+pub fn alone() -> int {
+  parallel { }
+  5
+}

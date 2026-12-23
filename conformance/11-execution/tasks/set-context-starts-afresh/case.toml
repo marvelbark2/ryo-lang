@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a context held outside with_context is computed again within it, and is as before after it"
+rules = ["R-12.7-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[1,2,1]' }

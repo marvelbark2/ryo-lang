@@ -1,0 +1,10 @@
+error Broken() -> 409
+
+let gauge = atom(0)
+
+get "/gauge" with { public: true } { gauge.get() }
+
+post "/gauge" with { public: true, transaction: false } {
+  gauge.set(8)
+  throw Broken()
+}

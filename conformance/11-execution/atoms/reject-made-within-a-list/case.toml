@@ -1,0 +1,7 @@
+# The mistake is at 1:15: the name atom.
+kind = "reject"
+title = "an atom is not made as an element of a list"
+rules = ["R-11.7-1"]
+
+[expect]
+rejected_by = ["R-11.7-1"]

@@ -1,19 +1,23 @@
 //! The native calling convention and region values (T-RT-01).
 
+use std::cell::Cell;
 use std::future::Future;
 use std::panic::{self, AssertUnwindSafe};
 use std::pin::Pin;
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use ryo_rt::abi::testing::{TestArena, TestHost, TestReply};
 use ryo_rt::abi::{
-    Args, CallArg, Called, Channel, Completion, Failure, FaultKind, Host, Item, MAX_PARAMS, Native,
-    NativeCx, NativeEntry, NativeFuture, NativeSig, NewObj, Outcome, Owned, Param, RawStatus,
-    ResultShape, Results, Status, Val, Value, WriteError, entry, run_native,
+    Args, CallArg, CallTypes, Called, Channel, Completion, Failure, FaultKind, Host, Item,
+    MAX_PARAMS, Native, NativeCx, NativeEntry, NativeFuture, NativeSig, NewObj, Outcome, Owned,
+    Param, RawStatus, ResultShape, Results, Status, Val, Value, WriteError, entry, run_native,
 };
 use ryo_rt::desc::{BUILTIN_COUNT, DescBuilder, DescId, DescTable, FieldDecl, Kind, Ret, TyRef};
+use ryo_rt::handle::{Resource, new_object};
 use ryo_rt::layout::{Date, Decimal, ObjHeader, Repr, Scalar, ScalarKind, Slot, Uuid, Word};
+use ryo_rt::region::{Region, RegionHost};
 
 const INT: Slot = Slot::scalar(ScalarKind::Int);
 const DEC_N: Slot = Slot::new(Repr::Scalar(ScalarKind::Decimal), true);
@@ -266,6 +270,181 @@ unsafe extern "C" fn boom(
             panic!("boom {}", a.int(0));
         })
     }
+}
+
+/// What a panic carries. Its `Drop` panics as well, and so does what that
+/// throws.
+struct Bomb(u8);
+
+impl Drop for Bomb {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            panic::panic_any(Bomb(self.0 + 1))
+        }
+    }
+}
+
+/// `fn add(a: int, b: int) -> int` with a panic whose payload breaks. For
+/// `a == 1` it leaves a future behind that breaks as well when it is dropped.
+struct Breaks;
+
+impl Native for Breaks {
+    const SIG: NativeSig<'static> = ADD;
+
+    fn run<'r>(cx: &mut NativeCx<'_, 'r>, a: &Args<'_, 'r>, _: &mut Results<'_, 'r>) -> Status {
+        if a.int(0) == 1 {
+            let held = Bomb(0);
+            let _ = cx.wait(Box::pin(async move {
+                let _held = held;
+                Completion::Ready(Value::Null)
+            }));
+        }
+        panic::panic_any(Bomb(0))
+    }
+}
+
+/// An entry is called over a boundary that no panic may cross: one whose
+/// payload panics when it is dropped would end the process.
+#[test]
+fn a_panic_whose_payload_breaks_is_a_fault_like_any() {
+    let t = table();
+    let arena = TestArena::new();
+    let mut host = arena.host(&t);
+    let mut cx = NativeCx::new(&mut host);
+    for a in [0, 1] {
+        let mut out = [Word::ZERO];
+        // SAFETY: two int words, one result word.
+        let o = unsafe {
+            cx.invoke(
+                entry::<Breaks>(),
+                &[Word::from_i64(a), Word::from_i64(2)],
+                &mut out,
+                Some(DescId::INT),
+            )
+        };
+        match o {
+            Outcome::Failed(Failure::Fault(f)) => {
+                assert_eq!(f.kind, FaultKind::Internal);
+                assert_eq!(f.message, "a native function panicked");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(cx.channel().is_empty());
+    }
+}
+
+/// Counts how often it is closed, or dropped, which breaks.
+struct BreaksOpen(Rc<Cell<u32>>);
+
+impl Resource for BreaksOpen {
+    fn close(self: Box<Self>) {}
+}
+
+impl Drop for BreaksOpen {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+        panic!("what is left breaks")
+    }
+}
+
+/// So is one that leaves a failure behind which breaks when it is dropped: an
+/// error with a handle. A future that it leaves as well is dropped all the
+/// same.
+#[test]
+fn a_failure_that_breaks_does_not_take_the_place_of_the_panic() {
+    let mut b = DescBuilder::new();
+    let item = TyRef::of(DescId::INT);
+    let stream = b.add("stream<int>", Kind::Stream { item });
+    let holds = b.add(
+        "Holds",
+        Kind::Error {
+            status: 500,
+            fields: vec![FieldDecl::new("what", TyRef::of(stream))].into(),
+            default_message: "holds a handle".into(),
+        },
+    );
+    let t = b.build().unwrap();
+    for waits in [false, true] {
+        let region = Region::new();
+        let mut host = RegionHost::new(&region, &t);
+        let closed = Rc::new(Cell::new(0));
+        let handle = Box::new(BreaksOpen(closed.clone()));
+        let handle = new_object(&host, &t[stream], handle).unwrap();
+        let mut cx = NativeCx::new(&mut host);
+        let mut error = NewObj::fields(&mut cx, &t[holds]).unwrap();
+        error.set(0, handle).unwrap();
+        let error = error.finish().unwrap();
+        let dropped = Rc::new(Cell::new(0));
+        let held = BreaksOpen(dropped.clone());
+        let native = Completion::Finish(Box::new(move |cx, _| {
+            let _ = cx.fail(Failure::Error(error));
+            if !waits {
+                std::mem::forget(held);
+            } else {
+                let _ = cx.wait(Box::pin(async move {
+                    let _held = held;
+                    Completion::Ready(Value::Null)
+                }));
+            }
+            panic!("the native breaks")
+        }));
+        match cx.complete_with(native, ResultShape::Void, CallTypes::NONE, &mut []) {
+            Outcome::Failed(Failure::Fault(f)) => {
+                assert_eq!(f.kind, FaultKind::Internal);
+                assert_eq!(f.message, "the native breaks");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(cx.channel().is_empty());
+        assert_eq!(closed.get(), 1);
+        assert_eq!(dropped.get(), u32::from(waits));
+        assert_eq!(region.stats().live(), 0);
+    }
+}
+
+/// `fn(own stream<int>, own stream<int>, own stream<int>)`, which is never
+/// reached.
+unsafe extern "C" fn takes_three(
+    cx: *mut NativeCx<'_, '_>,
+    args: *const Word,
+    nargs: usize,
+    out: *mut Word,
+    nout: usize,
+) -> RawStatus {
+    const HANDLE: Param = Param::moved(Slot::REF);
+    const SIG: NativeSig<'static> = NativeSig::new(&[HANDLE, HANDLE, HANDLE], ResultShape::Void);
+    // SAFETY: as in `add`.
+    unsafe { run_native(cx, args, nargs, out, nout, &SIG, |_, _, _| Status::Done) }
+}
+
+/// Of the arguments of a refused call each is given back by itself: one whose
+/// release breaks leaves the next ones to be released too.
+#[test]
+fn a_refused_call_gives_back_every_argument_when_one_breaks() {
+    let mut b = DescBuilder::new();
+    let item = TyRef::of(DescId::INT);
+    let stream = b.add("stream<int>", Kind::Stream { item });
+    let t = b.build().unwrap();
+    let region = Region::new();
+    let mut host = RegionHost::new(&region, &t);
+    let closed = [(); 3].map(|()| Rc::new(Cell::new(0)));
+    let args = closed.each_ref().map(|c| {
+        let handle = new_object(&host, &t[stream], Box::new(BreaksOpen(c.clone()))).unwrap();
+        Word::from_ptr(handle.into_raw().as_ptr())
+    });
+    let mut cx = NativeCx::new(&mut host);
+    // SAFETY: three counts of handles, given up here; the one result word too
+    // many is what the call is refused for.
+    let outcome = unsafe { cx.invoke(takes_three, &args, &mut [Word::ZERO], None) };
+    match outcome {
+        Outcome::Failed(Failure::Fault(f)) => {
+            assert_eq!(f.kind, FaultKind::Internal);
+            assert!(f.message.contains("wrong number of words"), "{f:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(closed.map(|c| c.get()), [1, 1, 1]);
+    assert_eq!(region.stats().live(), 0);
 }
 
 unsafe extern "C" fn lazy(

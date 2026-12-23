@@ -1,0 +1,21 @@
+# Each run of the work asks for the rate again, and each answer differs.
+kind = "script"
+title = "a catch of everything around a transaction block does not see a retry of it"
+rules = ["R-19.3-6", "R-19.3-T1-5", "R-9.1-T1-3"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+request = { method = "POST", target = "/keep" }
+expect = { status = 200, body = { json = "2" } }
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "rate 2" }] }

@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a list worked on within a branch, and a block within an item, give their results outward"
+rules = ["R-11.6-7", "R-11.6-1"]
+
+[vectors]
+subject = "whole"
+
+[[vector]]
+name = "the outcome"
+call = "whole"
+returns = { json = '[[102,304],[506]]' }

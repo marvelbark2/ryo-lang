@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a call that is under way when its branch is cancelled is not waited for"
+rules = ["R-11.5-3", "R-11.5-T1-1", "R-11.4-2"]
+issues = ["SFI-278"]
+
+[expect]
+tests = "pass"

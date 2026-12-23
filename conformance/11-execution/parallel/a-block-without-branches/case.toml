@@ -1,0 +1,13 @@
+# No rule speaks of such a block by itself. The grammar allows it, and with no branch
+# there is none to wait for.
+kind = "vectors"
+title = "a block with no branch is over at once"
+rules = ["R-11.6-1"]
+
+[vectors]
+subject = "alone"
+
+[[vector]]
+name = "the outcome"
+call = "alone"
+returns = { json = '5' }

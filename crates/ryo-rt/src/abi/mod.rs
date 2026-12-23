@@ -215,6 +215,7 @@ pub use effects::{
     Recorded, take_collected,
 };
 pub use forms::{FormError, FormType, ParamForm, ResultForm, check_forms};
+pub(crate) use native::caught_as;
 pub use native::{
     Args, CallArg, Called, CalledUpdating, Channel, Completion, Failure, Fault, FaultKind, Finish,
     Host, Moved, Native, NativeCx, NativeEntry, NativeFuture, Outcome, PendingCall, RawStatus,

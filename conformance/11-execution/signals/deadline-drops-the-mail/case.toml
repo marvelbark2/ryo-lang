@@ -1,0 +1,35 @@
+kind = "script"
+title = "a message queued before the deadline is not sent"
+rules = ["R-11.5-3", "R-19.1-2"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+expect_jobs = [{ job = "chore" }]
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/ready" }]
+
+[[step]]
+advance_ms = 61000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+advance_ms = 3600000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_mail = []

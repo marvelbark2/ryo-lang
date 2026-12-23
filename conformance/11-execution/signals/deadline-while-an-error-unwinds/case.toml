@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a deadline that falls into deferred code takes the place of the error that led there"
+rules = ["R-9.6-5", "R-11.5-3", "R-11.5-4"]
+issues = ["SFI-286", "SFI-214", "SFI-278"]
+
+[expect]
+tests = "pass"

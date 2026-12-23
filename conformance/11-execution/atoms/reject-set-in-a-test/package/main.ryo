@@ -1,0 +1,6 @@
+let gauge = atom(1)
+
+test "a write" {
+  gauge.set(2)
+  expect_eq(gauge.get(), 2)
+}

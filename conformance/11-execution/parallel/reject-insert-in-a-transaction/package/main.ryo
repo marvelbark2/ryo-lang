@@ -1,0 +1,11 @@
+table Entry { label: str }
+
+post "/both" with { public: true } {
+  parallel {
+    Entry.insert({ label: "a" })
+    let n = one()
+  }
+  n
+}
+
+fn one() -> int { 1 }

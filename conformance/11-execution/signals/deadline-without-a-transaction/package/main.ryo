@@ -1,0 +1,28 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+table Entry { label: str }
+
+post "/slow" with { public: true, transaction: false, timeout: 1m } {
+  note("ready")
+  Entry.insert({ label: "kept" })
+  note("stored")
+  sleep(1h)
+  "done"
+}
+
+test "the request is over" {
+  parallel {
+    let answer = request.post("/slow")
+    {
+      wait_for("stored")
+      advance_time(61s)
+    }
+  }
+  expect_eq(answer.status, 504)
+  expect_eq(seen.get(), "ready stored ")
+  expect_eq(Entry.count(), 1)
+}

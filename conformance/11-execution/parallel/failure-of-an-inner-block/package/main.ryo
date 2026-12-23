@@ -1,0 +1,41 @@
+error Broken() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn hold() -> int {
+  defer note("out")
+  note("ready")
+  sleep(1h)
+  1
+}
+
+fn breaker() -> int {
+  wait_for("ready")
+  throw Broken()
+}
+
+fn inner() -> int {
+  parallel {
+    let a = breaker()
+    let b = 5
+  }
+  a + b
+}
+
+fn both() -> int {
+  parallel {
+    let c = hold()
+    let d = inner()
+  }
+  c + d
+}
+
+pub fn trail() -> str {
+  seen.set("")
+  let got = both() catch { Broken => -1 }
+  "{seen.get()}{got}"
+}

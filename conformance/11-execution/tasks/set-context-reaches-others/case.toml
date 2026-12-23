@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a context computed from one that is set sees the value set"
+rules = ["R-12.7-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[1,25,1]' }

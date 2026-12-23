@@ -1,0 +1,8 @@
+kind = "accept"
+title = "the timeout of a job does not shorten a call of it in a request"
+rules = ["R-22.1-4", "R-12.8-T1-5"]
+issues = ["SFI-286", "SFI-278"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

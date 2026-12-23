@@ -1,0 +1,6 @@
+fn firsts(xs: [int]) -> [int] {
+  parallel_map(xs) { x =>
+    if x > 9 { return [] }
+    x
+  }
+}

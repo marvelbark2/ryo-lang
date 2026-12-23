@@ -1,0 +1,7 @@
+let stock = atom(["salt": 1])
+
+pub fn outcome() -> [int] {
+  var mine = stock.get()
+  mine["oil"] = 5
+  [mine.len(), stock.get().len()]
+}

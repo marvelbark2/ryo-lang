@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a failure caught around an inner block leaves the outer siblings running"
+rules = ["R-11.6-4", "R-11.6-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"broken caught steady 72"' }

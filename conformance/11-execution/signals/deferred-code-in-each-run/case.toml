@@ -1,0 +1,18 @@
+kind = "script"
+title = "the deferred code of a handler runs once in every run, before the commit is tried"
+rules = ["R-9.6-1", "R-19.3-T1-1", "R-11.5-T1-3"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+request = { method = "POST", target = "/keep" }
+expect = { status = 200 }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/in" }, { method = "PUT", url = "https://bell.example/ring/out" }, { method = "PUT", url = "https://bell.example/ring/in" }, { method = "PUT", url = "https://bell.example/ring/out" }]
+ordered = true

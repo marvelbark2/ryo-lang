@@ -1,0 +1,11 @@
+let news = broadcast(str)
+
+post "/both" with { public: true } {
+  parallel {
+    news.publish("hello")
+    let n = one()
+  }
+  n
+}
+
+fn one() -> int { 1 }

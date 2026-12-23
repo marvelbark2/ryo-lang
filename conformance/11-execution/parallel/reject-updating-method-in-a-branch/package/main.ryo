@@ -1,0 +1,13 @@
+fn one() -> int { 1 }
+
+fn both() -> [int] {
+  var found = [0]
+  parallel {
+    let a = one()
+    let b = {
+      found.push(2)
+      3
+    }
+  }
+  found + [a, b]
+}

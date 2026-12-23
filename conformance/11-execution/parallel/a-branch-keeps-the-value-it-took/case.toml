@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "what is added to a list below the block does not reach the copy that a branch read"
+rules = ["R-11.6-3", "R-8.3-2", "R-6.2-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "counts"
+
+[[vector]]
+name = "the outcome"
+call = "counts"
+returns = { json = '[1,3,3,1]' }

@@ -1,0 +1,18 @@
+let gauge = atom(1)
+
+context level: int { gauge.get() }
+
+post "/raise" with { public: true, transaction: false } { gauge.set(gauge.get() + 1) }
+
+fn later() -> stream<str> {
+  stream(str) { out =>
+    sleep(10s)
+    out.send("sent at {level}")
+  }
+}
+
+ws "/line" (conn: Socket<str, str>) with { public: true } {
+  conn.send("opened at {level}")
+  conn.forward(later())
+  conn.wait()
+}

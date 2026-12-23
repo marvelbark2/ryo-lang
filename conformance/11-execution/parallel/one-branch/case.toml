@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a block with a single branch yields its name"
+rules = ["R-11.6-1", "R-11.6-2"]
+
+[vectors]
+subject = "alone"
+
+[[vector]]
+name = "the outcome"
+call = "alone"
+returns = { json = '42' }

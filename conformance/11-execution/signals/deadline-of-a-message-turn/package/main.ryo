@@ -1,0 +1,9 @@
+table Entry { label: str }
+
+ws "/line" (conn: Socket<str, str>) with { public: true, timeout: 1m } {
+  conn.each { label =>
+    Entry.insert({ label })
+    conn.send("done {label}")
+    if label == "slow" { sleep(1h) }
+  }
+}

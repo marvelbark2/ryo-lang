@@ -1,0 +1,32 @@
+let seen = atom("")
+
+table Entry { label: str }
+
+post "/keep" with { public: true, timeout: 1m } {
+  Entry.insert({ label: "kept" })
+  after_commit {
+    seen.set("committed")
+    sleep(2m)
+  }
+  "done"
+}
+
+post "/over" with { public: true, transaction: false } { seen.set("over") }
+
+test "the row" {
+  parallel {
+    {
+      let answer = request.post("/keep")
+      expect(answer.status > 0)
+      expect_eq(request.post("/over").status, 204)
+    }
+    {
+      while seen.get() != "committed" { sleep(0s) }
+      while seen.get() != "over" {
+        advance_time(1m)
+        sleep(0s)
+      }
+    }
+  }
+  expect_eq(Entry.count(), 1)
+}

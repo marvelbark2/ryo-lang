@@ -1,0 +1,8 @@
+kind = "accept"
+title = "rows written without a transaction stay when the deadline comes"
+rules = ["R-19.2-4", "R-11.5-T1-2"]
+issues = ["SFI-286", "SFI-278"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

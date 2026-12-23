@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a socket whose handler reaches its deadline before the handshake is refused with 504"
+rules = ["R-16.4-2", "R-16.4-11", "R-11.5-4"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

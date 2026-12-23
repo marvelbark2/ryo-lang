@@ -1,0 +1,8 @@
+fn total(xs: [int]) -> int {
+  var sum = 0
+  let same = parallel_map(xs) { x =>
+    sum += x
+    x
+  }
+  sum + same.len()
+}

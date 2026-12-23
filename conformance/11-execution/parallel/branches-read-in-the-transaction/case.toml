@@ -1,0 +1,7 @@
+kind = "accept"
+title = "branches read what the turn wrote before their block"
+rules = ["R-11.6-5", "R-19.1-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

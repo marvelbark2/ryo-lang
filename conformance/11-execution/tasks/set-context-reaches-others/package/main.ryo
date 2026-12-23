@@ -1,0 +1,9 @@
+context width: int { 1 }
+
+context area: int { width * width }
+
+pub fn outcome() -> [int] {
+  let before = area
+  let within = with_context(width: 5) { area }
+  [before, within, area]
+}

@@ -1,0 +1,6 @@
+let shelf = atom(["salt", "oil"])
+
+pub fn outcome() -> [str] {
+  shelf.set(["rice"])
+  shelf.get()
+}

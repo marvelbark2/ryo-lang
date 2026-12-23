@@ -1,0 +1,32 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+error Spoilt() -> 409
+
+fn spoil() -> void {
+  note("spoil")
+  throw Spoilt()
+}
+
+post "/slow" with { public: true, transaction: false, timeout: 1m } {
+  defer note("out")
+  defer spoil()
+  note("ready")
+  sleep(1h)
+  "done"
+}
+
+test "the request is over" {
+  parallel {
+    let answer = request.post("/slow")
+    {
+      wait_for("ready")
+      advance_time(61s)
+    }
+  }
+  expect_eq(answer.status, 504)
+  expect_eq(seen.get(), "ready spoil out ")
+}

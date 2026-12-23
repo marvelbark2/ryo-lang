@@ -1,0 +1,11 @@
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+table Entry { label: str }
+
+post "/keep" with { public: true, transaction: false } {
+  let before = rates.latest()
+  after_response { Entry.insert({ label: "rate {rates.latest()}" }) }
+  before
+}

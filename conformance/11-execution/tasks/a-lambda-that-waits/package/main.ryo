@@ -1,0 +1,8 @@
+fn slow_double(n: int) -> int {
+  sleep(0s)
+  n * 2
+}
+
+pub fn outcome() -> [int] {
+  [3, 1, 2].filter(n => slow_double(n) > 2).map(n => slow_double(n))
+}

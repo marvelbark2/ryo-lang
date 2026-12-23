@@ -1,0 +1,8 @@
+fn double(n: int) -> int { n * 2 }
+
+fn both() -> int {
+  var n = 1
+  parallel { let a = double(n) }
+  n = 5
+  a + n
+}

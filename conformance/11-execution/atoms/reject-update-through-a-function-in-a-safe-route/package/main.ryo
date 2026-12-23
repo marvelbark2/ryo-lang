@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+fn raise() -> int { gauge.update(n => n + 1) }
+
+get "/gauge" with { public: true } { raise() }

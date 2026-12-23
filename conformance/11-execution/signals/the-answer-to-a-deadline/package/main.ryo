@@ -1,0 +1,27 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn entry_of(told: json, key: str) -> str { told.get(key)?.as_str() ?? "none" }
+
+post "/slow" with { public: true, transaction: false, timeout: 1m } {
+  note("ready")
+  sleep(1h)
+  "done"
+}
+
+test "the request is over" {
+  parallel {
+    let answer = request.post("/slow")
+    {
+      wait_for("ready")
+      advance_time(61s)
+    }
+  }
+  expect_eq(answer.status, 504)
+  let told = answer.json()
+  expect_eq(entry_of(told, "type"), "urn:ryo:error:timeout")
+  expect_eq(entry_of(told, "what"), "request")
+}

@@ -21,6 +21,7 @@ use crate::desc::{DescId, DescTable, Kind, Ret, TypeDesc};
 use crate::layout::{
     Decimal, HEADER_SIZE, OBJECT_ALIGN, ObjHeader, Repr, Scalar, ScalarKind, Slot, Word,
 };
+use crate::task::Task;
 
 /// The entry point of every native function: one shape for the interpreter
 /// and the native tier, so both call the same binding table (plan ch. 4.6).
@@ -545,6 +546,14 @@ pub unsafe trait Host<'r> {
     /// As provided there is none.
     fn service(&self, ty: TypeId) -> Option<&dyn Any> {
         let _ = ty;
+        None
+    }
+
+    /// The task that the call runs on, by which a native waits for time,
+    /// starts children and knows its signals ([`crate::task`]).
+    ///
+    /// As provided there is none.
+    fn task(&self) -> Option<&Task<'r>> {
         None
     }
 }
@@ -1094,6 +1103,12 @@ impl<'c, 'r> NativeCx<'c, 'r> {
     /// The call's channel.
     pub fn channel(&mut self) -> &mut Channel<'r> {
         &mut self.channel
+    }
+
+    /// The task that the call runs on ([`Host::task`]). It borrows the
+    /// context; a future keeps a clone.
+    pub fn task(&self) -> Option<&Task<'r>> {
+        self.host.task()
     }
 
     /// Calls a native entry and receives its outcome: the caller's side of
@@ -2448,31 +2463,47 @@ fn guarded<'c, 'r>(
     cx: &mut NativeCx<'c, 'r>,
     f: impl FnOnce(&mut NativeCx<'c, 'r>) -> Status,
 ) -> Status {
-    match panic::catch_unwind(AssertUnwindSafe(|| f(&mut *cx))) {
+    match caught(|| f(&mut *cx)) {
         Ok(status) => status,
-        Err(payload) => {
-            let fault = panic_fault(&*payload);
-            cx.channel.clear();
+        Err(fault) => {
+            // What the body left there may break as well when it is dropped.
+            let _ = caught(|| drop(cx.channel.take_failure()));
+            let _ = caught(|| drop(cx.channel.take_pending()));
             cx.channel.fail(Failure::Fault(fault))
         }
     }
 }
 
-/// The fault `internal` for a panic with `payload`.
-#[cold]
-fn panic_fault(payload: &(dyn Any + Send)) -> Fault {
-    Fault::internal(
-        payload
-            .downcast_ref::<&str>()
-            .map(|s| (*s).to_owned())
-            .or_else(|| payload.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "a native function panicked".to_owned()),
-    )
-}
-
 /// What `f` yields, or the fault `internal` if it panics.
 pub(super) fn caught<T>(f: impl FnOnce() -> T) -> Result<T, Fault> {
-    panic::catch_unwind(AssertUnwindSafe(f)).map_err(|payload| panic_fault(&*payload))
+    caught_as("a native function panicked", f)
+}
+
+/// What `f` yields, or the fault `internal` if it panics, with the text of
+/// the panic, or `unsaid` if it has none. No panic leaves this function.
+pub(crate) fn caught_as<T>(unsaid: &'static str, f: impl FnOnce() -> T) -> Result<T, Fault> {
+    panic::catch_unwind(AssertUnwindSafe(f)).map_err(|payload| panic_fault(payload, unsaid))
+}
+
+/// The fault `internal` for a panic with `payload`, which is dropped.
+#[cold]
+fn panic_fault(payload: Box<dyn Any + Send>, unsaid: &'static str) -> Fault {
+    let message = payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_owned())
+        .or_else(|| payload.downcast_ref::<String>().cloned());
+    let fault = Fault::internal(message.unwrap_or_else(|| unsaid.to_owned()));
+    // What was thrown may panic when it is dropped, and so may what that
+    // throws. Whoever goes on like this is let go in the end.
+    let mut thrown = payload;
+    for _ in 0..4 {
+        match panic::catch_unwind(AssertUnwindSafe(|| drop(thrown))) {
+            Ok(()) => return fault,
+            Err(again) => thrown = again,
+        }
+    }
+    std::mem::forget(thrown);
+    fault
 }
 
 /// Checks a callee's status against its results and channel: finishing
@@ -2804,8 +2835,9 @@ where
 }
 
 /// Gives back the moved counts among argument words that no body will read.
-/// A release can resume the panic of a resource's `close`; it must not
-/// unwind out of the entry.
+/// A release can resume the panic of a resource's `close`: it must neither
+/// unwind out of the entry nor keep the next arguments from being given back,
+/// so each is released by itself.
 ///
 /// # Safety
 ///
@@ -2818,12 +2850,16 @@ unsafe fn give_back_moved(args: *const Word, nargs: usize, params: &[Param]) {
         return;
     }
     // SAFETY: the caller guarantees `args` points to `nargs` words.
-    let words = unsafe { core::slice::from_raw_parts(args, nargs) };
-    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: the words are the arguments of `params`, each moved
-        // reference word a count given to the callee, none taken.
-        unsafe { release_moved(words, params, 0) }
-    }));
+    let mut words = unsafe { core::slice::from_raw_parts(args, nargs) };
+    for p in params {
+        let (own, rest) = words.split_at(p.words() as usize);
+        words = rest;
+        let _ = caught(|| {
+            // SAFETY: the words are the argument of the one parameter `p`, a
+            // moved reference word a count given to the callee, not taken.
+            unsafe { release_moved(own, core::slice::from_ref(p), 0) }
+        });
+    }
 }
 
 /// [`run_native`] for a signature of plain slots, whose argument and result

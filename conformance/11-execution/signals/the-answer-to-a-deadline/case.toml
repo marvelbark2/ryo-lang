@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the answer after a deadline names a timeout of the request"
+rules = ["R-11.5-4", "R-13.6-1"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

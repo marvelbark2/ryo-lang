@@ -1,0 +1,7 @@
+fn nest(n: int) -> int {
+  if n == 0 { return 0 }
+  parallel { let below = nest(n - 1) }
+  below + 1
+}
+
+pub fn depth() -> int { nest(2500) }

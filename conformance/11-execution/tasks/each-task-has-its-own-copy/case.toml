@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "two branches change their copies of one list, and the list stays as it was"
+rules = ["R-11.4-3", "R-6.2-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[[1],[2,2],[3,3]]' }

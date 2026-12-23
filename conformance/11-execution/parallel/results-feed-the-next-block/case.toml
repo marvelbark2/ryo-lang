@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a later block of branches uses the names that an earlier one bound"
+rules = ["R-11.6-2"]
+
+[vectors]
+subject = "chain"
+
+[[vector]]
+name = "the outcome"
+call = "chain"
+returns = { json = '[2,20,44,36]' }

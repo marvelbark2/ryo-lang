@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a route with no timeout of its own is stopped after half a minute and not long before"
+rules = ["R-12.8-T1-5", "R-11.5-T1-2"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

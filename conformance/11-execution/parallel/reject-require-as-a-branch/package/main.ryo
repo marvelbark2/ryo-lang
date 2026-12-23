@@ -1,0 +1,9 @@
+fn one() -> int { 1 }
+
+fn both(n: int) -> int {
+  parallel {
+    let a = one()
+    require n > 0 else "too small"
+  }
+  a + n
+}

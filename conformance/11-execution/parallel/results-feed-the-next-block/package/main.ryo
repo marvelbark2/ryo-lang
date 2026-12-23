@@ -1,0 +1,13 @@
+fn double(n: int) -> int { n * 2 }
+
+pub fn chain() -> [int] {
+  parallel {
+    let a = double(1)
+    let b = double(10)
+  }
+  parallel {
+    let c = double(a + b)
+    let d = double(b - a)
+  }
+  [a, b, c, d]
+}

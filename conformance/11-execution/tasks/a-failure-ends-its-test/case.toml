@@ -1,0 +1,8 @@
+kind = "accept"
+title = "an error or a fault that a test does not catch fails that test and no other"
+rules = ["R-9.7-T1-6", "R-9.2-2"]
+
+[expect.tests]
+"with an error" = { throws = "Broken" }
+"with a fault" = { fault = "index" }
+"without a failure" = "pass"

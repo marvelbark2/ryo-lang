@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a cancellation in the lambda given to map ends the map"
+rules = ["R-8.4-2", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"ready x1 -1"' }

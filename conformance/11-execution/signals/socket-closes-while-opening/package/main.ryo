@@ -1,0 +1,11 @@
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+ws "/line" (conn: Socket<str, str>) with { public: true } {
+  defer bell.ring("out")
+  conn.send("hello")
+  bell.ring("ready")
+  sleep(1h)
+  bell.ring("late")
+}

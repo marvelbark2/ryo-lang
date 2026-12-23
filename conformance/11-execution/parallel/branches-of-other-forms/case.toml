@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an if, a match, a caught call and a block in braces are branches like a call"
+rules = ["R-11.6-1", "R-7.2-3"]
+
+[vectors]
+subject = "total"
+
+[[vector]]
+name = "the outcome"
+call = "total"
+returns = { json = '3111' }

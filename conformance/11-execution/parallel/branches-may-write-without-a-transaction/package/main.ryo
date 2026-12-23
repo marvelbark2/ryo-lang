@@ -1,0 +1,9 @@
+table Entry { label: str }
+
+post "/both" with { public: true, transaction: false } {
+  parallel {
+    Entry.insert({ label: "left" })
+    Entry.insert({ label: "right" })
+  }
+  Entry.count()
+}

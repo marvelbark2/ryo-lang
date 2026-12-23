@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a context set within one branch is not set for its sibling"
+rules = ["R-11.6-5", "R-12.7-5"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "levels"
+
+[[vector]]
+name = "the outcome"
+call = "levels"
+returns = { json = '[4,1]' }

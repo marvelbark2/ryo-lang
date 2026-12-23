@@ -1,0 +1,7 @@
+# The mistake is at 5:5: the name one, whose call yields a value and does nothing else.
+kind = "reject"
+title = "a branch may not call a function whose only result is a value it drops"
+rules = ["R-7.2-4", "R-11.6-1"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

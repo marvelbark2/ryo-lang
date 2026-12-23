@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a branch that waits for a context computes it when the one that began is cancelled"
+rules = ["R-11.6-5", "R-11.6-4"]
+issues = ["SFI-282", "SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '[-1,5]' }

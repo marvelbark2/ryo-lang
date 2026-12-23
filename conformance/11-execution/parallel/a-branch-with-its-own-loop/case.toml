@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "break and continue may be used on a loop that a branch contains"
+rules = ["R-11.6-3", "R-8.4-1"]
+
+[vectors]
+subject = "odd"
+
+[[vector]]
+name = "the outcome"
+call = "odd"
+returns = { json = '9' }

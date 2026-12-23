@@ -1,0 +1,20 @@
+kind = "script"
+title = "a message whose turn fails is undone, and the connection closes with 1011"
+rules = ["R-9.7-T1-3", "R-16.5-T1-7", "R-16.5-1"]
+needs = ["database"]
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "line", text = '"good"' }
+
+[[step]]
+send = { conn = "line", text = '"bad"' }
+
+[[step]]
+expect_messages = { conn = "line", messages = [{ text = '"got good"' }], closed = 1011 }
+
+[[step]]
+expect_table = { table = "entry", rows = [{ label = "good" }] }

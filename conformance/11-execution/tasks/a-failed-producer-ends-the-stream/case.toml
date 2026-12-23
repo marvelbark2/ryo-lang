@@ -1,0 +1,10 @@
+kind = "script"
+title = "a producer that fails after an item gives the client an event that says so"
+rules = ["R-9.7-T1-5", "R-16.2-4", "R-16.3-4"]
+
+[[step]]
+open = { conn = "feed", target = "/feed" }
+expect = { status = 200 }
+
+[[step]]
+expect_body = { conn = "feed", body = { text = "data: 1\n\nevent: error\ndata: {\"type\":\"urn:ryo:error:early\"{{*}}}\n\n" }, ended = true }

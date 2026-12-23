@@ -1,0 +1,8 @@
+# The mistake is at 4:39: the name Entry, where the write begins.
+# R-11.6-6 says this of a branch too; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "in a transaction the block for the items does not write rows"
+rules = ["R-11.6-6", "R-10.4-T1-3", "R-11.6-7"]
+
+[expect]
+rejected_by = ["R-10.4-T1-3"]

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "freezing the clock far ahead ends no sleep"
+rules = ["R-29.6-T1-5", "R-26.5-T1-3"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

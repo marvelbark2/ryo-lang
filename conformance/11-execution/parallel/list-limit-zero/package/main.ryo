@@ -1,0 +1,3 @@
+fn whole(limit: int) -> int { parallel_map([1, 2], limit: limit) { n => n }.sum() }
+
+pub fn outcome() -> int { whole(0) }

@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "update yields what it stored and not what was there before"
+rules = ["R-11.7-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[40,40]' }

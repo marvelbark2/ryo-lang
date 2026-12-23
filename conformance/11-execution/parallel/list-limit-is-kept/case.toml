@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "no more items run at a time than the limit allows"
+rules = ["R-11.6-7", "R-26.2-T1-16"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "peak"
+
+[[vector]]
+name = "the outcome"
+call = "peak"
+returns = { json = 'true' }

@@ -1,0 +1,9 @@
+let shelf = atom([0])
+
+pub fn outcome() -> [[int]] {
+  var mine = [1]
+  shelf.set(mine)
+  mine.push(2)
+  mine[0] = 9
+  [mine, shelf.get()]
+}

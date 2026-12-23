@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "the function of an update may log, for that is no effect"
+rules = ["R-11.7-2", "R-10.4-T1-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '2' }

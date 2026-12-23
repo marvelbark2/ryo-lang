@@ -1,0 +1,12 @@
+let gauge = atom(0)
+
+context level: int { 100 % gauge.get() }
+
+fn read() -> int { level catch { Fault => -1 } }
+
+pub fn outcome() -> [int] {
+  gauge.set(0)
+  let first = read()
+  gauge.set(7)
+  [first, read()]
+}

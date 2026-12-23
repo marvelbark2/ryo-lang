@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "what follows the block runs after its slowest branch"
+rules = ["R-11.6-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"quick slow after "' }

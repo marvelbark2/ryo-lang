@@ -1,0 +1,24 @@
+kind = "script"
+title = "a stream goes on after the timeout of its route once the response has begun"
+rules = ["R-16.3-6", "R-11.5-T1-2"]
+issues = ["SFI-278"]
+
+[[step]]
+open = { conn = "ticks", target = "/ticks", headers = [["accept", "application/x-ndjson"]] }
+expect = { status = 200 }
+
+[[step]]
+expect_body = { conn = "ticks", body = { text = "1\n" } }
+
+[[step]]
+advance_ms = 60000
+
+[[step]]
+advance_ms = 540000
+
+[[step]]
+request = { method = "POST", target = "/open" }
+expect = { status = 204 }
+
+[[step]]
+expect_body = { conn = "ticks", body = { text = "2\n" }, ended = true }

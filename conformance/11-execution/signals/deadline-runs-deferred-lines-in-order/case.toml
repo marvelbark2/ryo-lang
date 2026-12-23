@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a deadline unwinds the called function first, then the handler from its last line up"
+rules = ["R-9.6-2", "R-11.5-3", "R-11.5-T1-2"]
+issues = ["SFI-286", "SFI-278"]
+
+[expect]
+tests = "pass"

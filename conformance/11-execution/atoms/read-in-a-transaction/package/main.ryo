@@ -1,0 +1,5 @@
+let gauge = atom(12)
+
+fn read() -> int { gauge.get() }
+
+test "a read" { expect_eq(read() + gauge.get(), 24) }

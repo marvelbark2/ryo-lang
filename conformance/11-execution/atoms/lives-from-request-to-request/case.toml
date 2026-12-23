@@ -1,0 +1,15 @@
+kind = "script"
+title = "what one request writes the next one reads"
+rules = ["R-11.7-3", "R-11.4-3"]
+
+[[step]]
+request = { method = "POST", target = "/gauge" }
+expect = { status = 200, body = { json = "5" } }
+
+[[step]]
+request = { method = "POST", target = "/gauge" }
+expect = { status = 200, body = { json = "10" } }
+
+[[step]]
+request = { target = "/gauge" }
+expect = { status = 200, body = { json = "10" } }

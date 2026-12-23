@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "calls above parallel_map and calls within its block pass the limit of depth together"
+rules = ["R-1.4-T1-4", "R-11.6-7"]
+issues = ["SFI-287"]
+
+[vectors]
+subject = "depth"
+
+[[vector]]
+name = "the outcome"
+call = "depth"
+faults = "stack_overflow"

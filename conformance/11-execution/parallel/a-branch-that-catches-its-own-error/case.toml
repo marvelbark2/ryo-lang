@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "an error caught within its branch cancels nobody"
+rules = ["R-11.6-4", "R-9.4-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"risky steady 72"' }

@@ -1,0 +1,11 @@
+table Entry { label: str }
+
+post "/both" with { public: true } {
+  after_commit {
+    parallel {
+      Entry.insert({ label: "left" })
+      Entry.insert({ label: "right" })
+    }
+  }
+  "done"
+}

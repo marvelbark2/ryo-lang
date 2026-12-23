@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a producer goes on after an item only when its reader takes the next"
+rules = ["R-16.2-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = 'true' }

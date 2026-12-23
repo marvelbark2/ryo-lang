@@ -1,0 +1,8 @@
+let shelf = atom([0])
+
+pub fn outcome() -> [[int]] {
+  shelf.set([1])
+  let before = shelf.get()
+  shelf.update(xs => xs + [2])
+  [before, shelf.get()]
+}

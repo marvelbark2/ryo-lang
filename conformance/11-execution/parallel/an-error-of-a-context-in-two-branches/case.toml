@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "two branches that read a failing context meet the same error"
+rules = ["R-11.6-5", "R-11.3-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "same"
+
+[[vector]]
+name = "the outcome"
+call = "same"
+returns = { json = 'true' }

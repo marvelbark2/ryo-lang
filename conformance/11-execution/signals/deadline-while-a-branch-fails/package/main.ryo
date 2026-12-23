@@ -1,0 +1,46 @@
+error Broken() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+post "/go" with { public: true, transaction: false } { note("go") }
+
+fn breaker() -> int {
+  wait_for("ready")
+  throw Broken()
+}
+
+fn slow_to_end() -> int {
+  defer {
+    note("ending")
+    wait_for("go")
+    note("ended")
+  }
+  note("ready")
+  sleep(1h)
+  1
+}
+
+post "/slow" with { public: true, transaction: false, timeout: 10s } {
+  parallel {
+    let a = slow_to_end()
+    let b = breaker()
+  }
+  a + b
+}
+
+test "the request is over" {
+  parallel {
+    let answer = request.post("/slow")
+    {
+      wait_for("ending")
+      advance_time(20s)
+      expect_eq(request.post("/go").status, 204)
+    }
+  }
+  expect_eq(answer.status, 504)
+  expect_eq(seen.get(), "ready ending go ended ")
+}

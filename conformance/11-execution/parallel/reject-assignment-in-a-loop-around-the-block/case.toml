@@ -1,0 +1,8 @@
+# The mistake is at 6:5: the name n, which a branch in the same loop captures.
+kind = "reject"
+title = "in a loop with branches a variable they read cannot be assigned, above the block either"
+rules = ["R-7.4-1", "R-11.6-3", "R-8.3-3"]
+issues = ["SFI-447"]
+
+[expect]
+rejected_by = ["R-7.4-1"]

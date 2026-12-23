@@ -1,0 +1,18 @@
+error Broken() -> 409
+
+let started = atom(0)
+
+fn work(n: int) -> int {
+  let turn = started.update(s => s + 1)
+  sleep(0s)
+  if turn == 2 { throw Broken() }
+  n
+}
+
+fn whole() -> int { parallel_map([1, 2, 3, 4], limit: 1) { n => work(n) }.len() }
+
+pub fn outcome() -> [int] {
+  started.set(0)
+  let got = whole() catch { Broken => -1 }
+  [got, started.get()]
+}

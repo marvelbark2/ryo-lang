@@ -1,0 +1,7 @@
+let gauge = atom(0)
+
+pub fn outcome() -> [int] {
+  gauge.set(4)
+  let got = gauge.update(n => n * 10)
+  [got, gauge.get()]
+}

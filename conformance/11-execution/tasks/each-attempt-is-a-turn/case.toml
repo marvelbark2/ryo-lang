@@ -1,0 +1,21 @@
+kind = "script"
+title = "a second attempt of a job computes its contexts again"
+rules = ["R-11.3-T1-5", "R-22.3-1"]
+needs = ["database"]
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+run_jobs = true
+
+[[step]]
+advance_ms = 3601000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+call = "trail"
+returns = { json = '"level1 level1 level2 level2 "' }

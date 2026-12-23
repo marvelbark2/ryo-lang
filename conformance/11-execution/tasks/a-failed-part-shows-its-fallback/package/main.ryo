@@ -1,0 +1,13 @@
+error Early() -> 409
+
+fn Shown(n: int) -> html {
+  if n > 1 { throw Early() }
+  <p>{n}</p>
+}
+
+get "/page" with { public: true } {
+  <main>
+    <Deferred of={Shown} n={1} />
+    <Deferred of={Shown} n={2} fallback={<b>none</b>} />
+  </main>
+}

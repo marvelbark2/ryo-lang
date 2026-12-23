@@ -1,0 +1,15 @@
+kind = "script"
+title = "an event emitted in an open transaction block of a cancelled branch is not stored"
+rules = ["R-11.5-3", "R-11.6-4", "R-19.1-2"]
+issues = ["SFI-278"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/both" }
+expect = { status = 409 }
+
+[[step]]
+advance_ms = 3600000
+
+[[step]]
+expect_events = []

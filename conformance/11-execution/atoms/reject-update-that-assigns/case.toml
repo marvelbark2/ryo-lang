@@ -1,0 +1,8 @@
+# The mistake is at 6:5: the name last, a variable of the function.
+kind = "reject"
+title = "the function of an update does not assign a variable of the function around it"
+rules = ["R-7.4-1", "R-11.7-2", "R-8.3-3"]
+issues = ["SFI-447"]
+
+[expect]
+rejected_by = ["R-7.4-1"]

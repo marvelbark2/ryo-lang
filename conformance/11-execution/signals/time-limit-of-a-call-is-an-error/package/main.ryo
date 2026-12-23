@@ -1,0 +1,5 @@
+client rates with { base: "https://rates.example", timeout: 2s } {
+  fn latest() -> int = get "/latest"
+}
+
+get "/rate" with { public: true, timeout: 1m } { rates.latest() catch { Timeout => 7 } }

@@ -1,0 +1,14 @@
+# No rule orders the end of the producer against that of its reader, so the
+# words are sorted.
+kind = "vectors"
+title = "a cancelled reader of a stream closes it, and the producer unwinds"
+rules = ["R-16.1-4", "R-11.5-T1-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail, sorted"
+call = "trail"
+returns = { json = '["-1","producer","reader","ready","t1"]' }

@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an update whose function meets a fault leaves the value"
+rules = ["R-11.7-2", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+call = "outcome"
+returns = { json = '[-1,5]' }

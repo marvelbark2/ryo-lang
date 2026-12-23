@@ -1,0 +1,3 @@
+let shelf = atom(["salt", "oil"])
+
+pub fn outcome() -> [str] { shelf.get() }

@@ -1,0 +1,10 @@
+let gauge = atom(1)
+
+pub fn outcome() -> int {
+  var last = 0
+  let got = gauge.update(n => {
+    last = n
+    n + 1
+  })
+  got + last
+}

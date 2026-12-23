@@ -1,0 +1,8 @@
+# The mistake is at 8:7: the name found, a variable of the function.
+kind = "reject"
+title = "a branch cannot add to a list variable declared outside the block"
+rules = ["R-7.4-1", "R-11.6-3", "R-6.2-3"]
+issues = ["SFI-59", "SFI-447"]
+
+[expect]
+rejected_by = ["R-7.4-1"]

@@ -1,0 +1,12 @@
+let left = atom(0)
+
+let right = atom(0)
+
+fn raise(gauge: Atom<int>, by: int) -> int { gauge.update(n => n + by) }
+
+pub fn outcome() -> [int] {
+  left.set(1)
+  right.set(10)
+  let got = raise(right, 5)
+  [got, left.get(), right.get()]
+}

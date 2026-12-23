@@ -1,0 +1,28 @@
+error Broken() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn risky() -> int {
+  note("risky")
+  throw Broken()
+}
+
+fn steady() -> int {
+  wait_for("risky")
+  for i in 1..3 { sleep(0s) }
+  note("steady")
+  2
+}
+
+pub fn trail() -> str {
+  seen.set("")
+  parallel {
+    let a = risky() catch { Broken => 7 }
+    let b = steady()
+  }
+  "{seen.get()}{a}{b}"
+}

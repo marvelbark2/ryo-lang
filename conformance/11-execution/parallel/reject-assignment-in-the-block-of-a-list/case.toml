@@ -1,0 +1,8 @@
+# The mistake is at 4:5: the name sum, a variable of the function.
+kind = "reject"
+title = "the block for the items cannot assign a variable of the function"
+rules = ["R-7.4-1", "R-11.6-7", "R-8.3-3"]
+issues = ["SFI-447"]
+
+[expect]
+rejected_by = ["R-7.4-1"]

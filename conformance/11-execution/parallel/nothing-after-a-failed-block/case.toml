@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "the lines after a block with a failed branch are not run"
+rules = ["R-11.6-4", "R-9.2-2"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the outcome"
+call = "trail"
+returns = { json = '"-1"' }

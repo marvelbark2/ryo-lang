@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a cancelled function runs its deferred lines from the last to the first"
+rules = ["R-9.6-2", "R-11.5-3"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "trail"
+
+[[vector]]
+name = "the trail"
+call = "trail"
+returns = { json = '"ready three two one -1"' }

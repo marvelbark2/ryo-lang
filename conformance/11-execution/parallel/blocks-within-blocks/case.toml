@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "branches within branches give their results outward"
+rules = ["R-11.6-1", "R-11.6-2"]
+
+[vectors]
+subject = "whole"
+
+[[vector]]
+name = "the outcome"
+call = "whole"
+returns = { json = '[1011,2021]' }

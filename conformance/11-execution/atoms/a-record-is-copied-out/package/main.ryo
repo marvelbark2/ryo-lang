@@ -1,0 +1,10 @@
+type Tank { name: str, levels: [int] }
+
+let tank = atom(Tank(name: "north", levels: [1, 2]))
+
+pub fn outcome() -> [Tank] {
+  var mine = tank.get()
+  mine.levels[0] = 7
+  mine.name = "south"
+  [mine, tank.get()]
+}

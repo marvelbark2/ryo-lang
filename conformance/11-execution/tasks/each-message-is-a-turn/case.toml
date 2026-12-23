@@ -1,0 +1,27 @@
+kind = "script"
+title = "a message turn holds nothing that the opening or an earlier message computed"
+rules = ["R-11.3-T1-3", "R-11.3-3", "R-16.4-3"]
+
+[[step]]
+connect = { conn = "line", target = "/line" }
+expect = { status = 101 }
+
+[[step]]
+request = { method = "POST", target = "/raise" }
+expect = { status = 204 }
+
+[[step]]
+send = { conn = "line", text = '"one"' }
+
+[[step]]
+expect_messages = { conn = "line", messages = [{ text = '"opened at 1"' }, { text = '"one at 2"' }] }
+
+[[step]]
+request = { method = "POST", target = "/raise" }
+expect = { status = 204 }
+
+[[step]]
+send = { conn = "line", text = '"two"' }
+
+[[step]]
+expect_messages = { conn = "line", messages = [{ text = '"two at 3"' }] }

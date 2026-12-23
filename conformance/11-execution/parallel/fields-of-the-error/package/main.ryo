@@ -1,0 +1,18 @@
+error Refused(reason: str, count: int) -> 409
+
+fn ask(count: int) -> int {
+  if count > 2 { throw Refused("many", count) }
+  count
+}
+
+fn both() -> int {
+  parallel {
+    let a = ask(1)
+    let b = ask(3)
+  }
+  a + b
+}
+
+pub fn outcome() -> str {
+  "{both()}" catch { Refused(reason, count) => "{reason} {count}" }
+}

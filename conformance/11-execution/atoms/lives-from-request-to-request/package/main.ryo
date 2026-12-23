@@ -1,0 +1,5 @@
+let gauge = atom(0)
+
+get "/gauge" with { public: true } { gauge.get() }
+
+post "/gauge" with { public: true, transaction: false } { gauge.update(n => n + 5) }

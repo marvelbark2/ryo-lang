@@ -1,0 +1,7 @@
+kind = "script"
+title = "a deferred part that fails is replaced by its fallback, and the page stands"
+rules = ["R-9.7-T1-4", "R-14.7-5"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, body = { html = "<main><p>1</p><b>none</b></main>" } }

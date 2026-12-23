@@ -1,0 +1,41 @@
+error Spoilt() -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn late() -> int {
+  defer spoil()
+  note("ready")
+  sleep(1h)
+  1
+}
+
+fn spoil() -> void { throw Spoilt() }
+
+fn early(xs: [int]) -> int {
+  wait_for("ready")
+  xs[3]
+}
+
+fn both() -> int {
+  parallel {
+    let a = late()
+    let b = early([1])
+  }
+  a + b
+}
+
+pub fn trail() -> str {
+  seen.set("")
+  let got = both() catch {
+    Spoilt => 7
+    Fault(name) => {
+      note(name)
+      8
+    }
+  }
+  "{seen.get()}{got}"
+}

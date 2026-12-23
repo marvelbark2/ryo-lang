@@ -1,0 +1,36 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn ticks() -> stream<int> {
+  stream(int) { out =>
+    defer note("producer")
+    out.send(1)
+    wait_for("t1")
+    note("ready")
+    sleep(1h)
+    out.send(2)
+  }
+}
+
+post "/slow" with { public: true, transaction: false, timeout: 1m } {
+  defer note("reader")
+  for tick in ticks() { note("t{tick}") }
+  "done"
+}
+
+test "the request is over" {
+  parallel {
+    let answer = request.post("/slow")
+    {
+      wait_for("ready")
+      advance_time(61s)
+    }
+  }
+  expect_eq(answer.status, 504)
+  wait_for("producer")
+  expect(seen.get().contains("reader"))
+  expect(!seen.get().contains("t2"))
+}
