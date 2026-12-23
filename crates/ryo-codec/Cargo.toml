@@ -13,3 +13,13 @@ workspace = true
 [dependencies]
 ryo-rt = { workspace = true }
 ryo-plan = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+
+# The Bench line of T-CD-02, with criterion: a form of twenty fields, from its
+# bytes to the finished record.
+[[bench]]
+name = "form"
+harness = false

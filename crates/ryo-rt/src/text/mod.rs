@@ -13,6 +13,8 @@
 //!   compiler can use it.
 //! - [`TextBuilder`], the one buffer a string with holes is built in
 //!   (§7.11), and [`FloatText`], the text form of a `float` (§24.2).
+//! - [`form`], the text form of a value of any type that has one (§24.2),
+//!   by its descriptor: read and written.
 //! - [`value`], the step from these results to runtime values.
 //!
 //! Comparison and order (§6.7(2)) are in [`crate::cmp`].
@@ -140,6 +142,7 @@
 #![warn(missing_docs)]
 
 mod build;
+pub mod form;
 pub mod literal;
 mod ops;
 mod pattern;
