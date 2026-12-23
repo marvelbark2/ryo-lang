@@ -523,13 +523,19 @@ mod tests {
             .unwrap();
         let mut sent = 5;
         for piece in [0, 1, 1_000, 100_000, 1_000_000] {
-            server.write_all(&vec![0; piece]).await.unwrap();
+            let bytes = vec![0; piece];
             sent += piece;
-            while wire.read.len() < sent {
-                let next = poll_fn(|cx| wire.poll_message(cx));
-                let waited = tokio::time::timeout(Duration::from_millis(5), next).await;
-                assert!(waited.is_err(), "the message is not complete");
-            }
+            // Both at once: no system promises that its sockets hold a piece
+            // that nobody reads.
+            let writing = async { server.write_all(&bytes).await.unwrap() };
+            let reading = async {
+                while wire.read.len() < sent {
+                    let next = poll_fn(|cx| wire.poll_message(cx));
+                    let waited = tokio::time::timeout(Duration::from_millis(5), next).await;
+                    assert!(waited.is_err(), "the message is not complete");
+                }
+            };
+            tokio::join!(writing, reading);
             let held = wire.read.capacity();
             assert!(
                 held <= 2 * (sent + READ_ROOM),
