@@ -1,0 +1,560 @@
+//! When a signal is delivered to a task that holds nothing back (§11.5), and
+//! what bounds its statements.
+
+mod task_support;
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ryo_rt::abi::SignalKind::{self, Cancel, Deadline, Retry};
+use ryo_rt::abi::{Completion, Failure, FaultKind, Value};
+use ryo_rt::layout::Duration as Micros;
+use ryo_rt::signal::Signals;
+use ryo_rt::task::testing::Point;
+use ryo_rt::task::{Task, TurnEnd, TurnKind};
+use ryo_rt::time::TestClock;
+use task_support::*;
+
+const ALL: [SignalKind; 3] = [Cancel, Deadline, Retry];
+
+#[test]
+fn at_a_wait_the_innermost_frame_fails_first() {
+    for kind in ALL {
+        for point in [Point::BeforeWait(2), Point::InWait(2)] {
+            let s = Script::new();
+            let inner = s.add([
+                defer(Say("inner deferred 1")),
+                defer(Say("inner deferred 2")),
+                Pause,
+                Say("still there"),
+                Sleep(1_000),
+                Say("not reached"),
+            ]);
+            let f = s.add([
+                defer(Say("outer deferred")),
+                Call(inner),
+                Say("not reached"),
+            ]);
+            let sim = s.sim();
+            sim.raise("1", point, kind);
+            let turn = sim.runtime().turn(TurnKind::Request);
+            let signals = turn.signals();
+            assert_eq!(s.run(&sim, turn, f), ended(kind));
+            let lines = [
+                "still there",
+                "inner deferred 2",
+                "inner deferred 1",
+                "outer deferred",
+            ];
+            assert_eq!(s.said(), lines);
+            assert_eq!(sim.elapsed(), ms(0), "the sleep has not run");
+            assert!(sim.reached_all_points());
+            assert_eq!(signals.pending(), None);
+            assert_eq!(signals.unwinding(), Some(kind));
+        }
+    }
+}
+
+/// Says when it is first polled and when it is dropped, and ends after `time`.
+struct Statement {
+    script: Rc<Script>,
+    sleep: ryo_rt::task::Nap,
+    begun: bool,
+}
+
+impl Future for Statement {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if !std::mem::replace(&mut self.begun, true) {
+            self.script.say("begun");
+        }
+        std::pin::Pin::new(&mut self.sleep).poll(cx)
+    }
+}
+
+impl Drop for Statement {
+    fn drop(&mut self) {
+        self.script.say("dropped");
+    }
+}
+
+fn statement(s: &Rc<Script>, time: u64) -> Step {
+    let script = s.clone();
+    waits(move |task| Statement {
+        script: script.clone(),
+        sleep: task.sleep(ms(time)),
+        begun: false,
+    })
+}
+
+#[test]
+fn what_is_in_flight_is_dropped_before_the_deferred_code_runs() {
+    for kind in ALL {
+        let s = Script::new();
+        let f = s.add([defer(Say("deferred")), statement(&s, 10)]);
+        let sim = s.sim();
+        sim.raise("1", Point::InWait(1), kind);
+        let turn = sim.runtime().turn(TurnKind::Request);
+        assert_eq!(s.run(&sim, turn, f), ended(kind));
+        assert_eq!(s.said(), ["begun", "dropped", "deferred"]);
+    }
+}
+
+#[test]
+fn what_has_not_begun_never_does() {
+    for kind in ALL {
+        let s = Script::new();
+        let f = s.add([raises(kind), statement(&s, 10)]);
+        assert_eq!(s.end_of(f), ended(kind));
+        assert_eq!(s.said(), ["dropped"]);
+    }
+}
+
+/// *Interim.*
+#[test]
+fn a_wait_that_is_ready_at_the_same_time_loses() {
+    for kind in ALL {
+        let s = Script::new();
+        let f = s.add([statement(&s, 10), Say("not reached")]);
+        let sim = s.sim();
+        let turn = sim.runtime().turn(TurnKind::Request);
+        sim.raise_at(&turn.signals(), ms(10), kind);
+        assert_eq!(s.run(&sim, turn, f), ended(kind));
+        assert_eq!(s.said(), ["begun", "dropped"]);
+        assert_eq!(sim.elapsed(), ms(10));
+    }
+}
+
+#[test]
+fn at_the_next_iteration_of_a_loop() {
+    for kind in ALL {
+        let s = Script::new();
+        let f = s.add([
+            defer(Say("deferred")),
+            Loop(3),
+            raises(kind),
+            Say("before the loop"),
+            Loop(1),
+            Say("not reached"),
+        ]);
+        let sim = s.sim();
+        let turn = sim.runtime().turn(TurnKind::Request);
+        assert_eq!(s.run(&sim, turn, f), ended(kind));
+        assert_eq!(s.said(), ["before the loop", "deferred"]);
+        // The raised signal has spent the word: that check was slow, and the
+        // ones before were not.
+        assert_eq!(sim.counts("1"), (0, 1));
+    }
+}
+
+#[test]
+fn a_long_loop_yields_and_is_stopped() {
+    for kind in ALL {
+        let s = Script::new();
+        let f = s.add([Loop(1_000), Say("not reached")]);
+        let sim = s.sim_builder().runtime(|r| r.budget(100)).build();
+        sim.raise("1", Point::AtCheck(3), kind);
+        let turn = sim.runtime().turn(TurnKind::Request);
+        assert_eq!(s.run(&sim, turn, f), ended(kind));
+        // Two yields, and then the check that delivers.
+        assert_eq!(sim.counts("1"), (2, 3));
+        assert_eq!(s.said(), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_loop_lets_the_others_run() {
+    let s = Script::new();
+    let long = s.add([Loop(250), Say("the loop is over")]);
+    let short = s.add([Say("one"), Pause, Say("two")]);
+    let f = s.add([Parallel(vec![long, short])]);
+    let sim = s.sim_builder().runtime(|r| r.budget(100)).build();
+    let turn = sim.runtime().turn(TurnKind::Test);
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
+    assert_eq!(s.said(), ["one", "two", "the loop is over"]);
+}
+
+#[test]
+fn a_task_that_does_neither_is_not_interrupted() {
+    for kind in ALL {
+        let s = Script::new();
+        let inner = s.add([Say("inner"), Return(7)]);
+        let f = s.add([
+            Pause,
+            raises(kind),
+            // A native that did not wait delivers nothing.
+            does(|_| {}),
+            Call(inner),
+            Say("to the end"),
+        ]);
+        let sim = s.sim();
+        let turn = sim.runtime().turn(TurnKind::Request);
+        let signals = turn.signals();
+        assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(7));
+        assert_eq!(s.said(), ["inner", "to the end"]);
+        // Nobody runs a cancelled turn again.
+        assert_eq!(signals.pending(), Some(kind));
+        assert!(signals.is_pending(kind));
+        assert_eq!(signals.unwinding(), None);
+    }
+}
+
+/// *Interim:* cancellation, then deadline, then retry.
+#[test]
+fn of_two_signals_the_first_kind_is_delivered_and_the_other_stays() {
+    for a in ALL {
+        for b in ALL.into_iter().filter(|&b| b != a) {
+            for at_a_loop in [false, true] {
+                let s = Script::new();
+                let stop = if at_a_loop { Loop(1) } else { Pause };
+                let f = s.add([defer(Pause), raises(a), raises(b), stop]);
+                let sim = s.sim();
+                let turn = sim.runtime().turn(TurnKind::Request);
+                let signals = turn.signals();
+                let order = |k| ALL.iter().position(|&x| x == k);
+                let (first, other) = if order(a) < order(b) { (a, b) } else { (b, a) };
+                assert_eq!(s.run(&sim, turn, f), ended(first));
+                assert_eq!(signals.pending(), Some(other));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_native_that_calls_back_fails_after_its_function() {
+    for kind in ALL {
+        let s = Script::new();
+        let inner = s.add([defer(Say("function")), Pause, Pause]);
+        let middle = s.add([
+            defer(Say("native's caller")),
+            s.calls_back(inner, Duration::ZERO),
+        ]);
+        let f = s.add([defer(Say("outer")), s.calls_back(middle, Duration::ZERO)]);
+        let sim = s.sim();
+        sim.raise("1", Point::InWait(2), kind);
+        let turn = sim.runtime().turn(TurnKind::Request);
+        assert_eq!(s.run(&sim, turn, f), ended(kind));
+        assert_eq!(s.said(), ["function", "native's caller", "outer"]);
+    }
+}
+
+/// What the wait gave holds frames with deferred code, so the waits around it
+/// deliver nothing until those frames have gone on.
+#[test]
+fn a_wait_around_one_that_has_ended_delivers_nothing() {
+    let s = Script::new();
+    let inner = s.add([
+        defer(Say("function")),
+        Pause,
+        Say("the function goes on"),
+        Pause,
+        Say("not reached"),
+    ]);
+    // It breaks the rule for natives, and waits before it goes on.
+    let f = s.add([defer(Say("outer")), s.calls_back(inner, ms(10))]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    sim.raise_at(&turn.signals(), ms(5), Cancel);
+    assert_eq!(s.run(&sim, turn, f), ended(Cancel));
+    assert_eq!(s.said(), ["the function goes on", "function", "outer"]);
+    // The native waited after each: the first time nobody delivered, and the
+    // second time the task was unwinding.
+    assert_eq!(sim.elapsed(), ms(20));
+}
+
+// ── The deadline ───────────────────────────────────────────────────────────
+
+#[test]
+fn a_deadline_wakes_a_task_that_waits() {
+    let s = Script::new();
+    let f = s.add([defer(Say("deferred")), Sleep(1_000), Say("not reached")]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(20));
+    assert_eq!(s.run(&sim, turn, f), ended(Deadline));
+    assert_eq!(sim.elapsed(), ms(20));
+    assert_eq!(s.said(), ["deferred"]);
+}
+
+#[test]
+fn a_turn_that_ends_in_time_has_no_deadline_left() {
+    let s = Script::new();
+    let f = s.add([Sleep(19)]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(20));
+    let signals = turn.signals();
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
+    assert_eq!(sim.elapsed(), ms(19));
+    assert_eq!(signals.pending(), None);
+}
+
+#[test]
+fn a_slow_check_reads_the_clock() {
+    let s = Script::new();
+    let f = s.add([Loop(1_000)]);
+    let builder = s.sim_builder();
+    let clock = Arc::new(TestClock::with_base(builder.time().clone()));
+    let sim = builder
+        .runtime(|r| r.budget(100).clock(clock.clone()))
+        .build();
+    sim.at("1", Point::AtCheck(4), move |_| {
+        clock.advance(Micros(20_000)).unwrap();
+    });
+    let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(20));
+    assert_eq!(s.run(&sim, turn, f), ended(Deadline));
+    assert_eq!(sim.counts("1").1, 4);
+}
+
+/// §11.5(6).
+#[test]
+fn the_time_left_bounds_what_a_turn_begins() {
+    let s = Script::new();
+    let seen = Rc::new(Cell::new([None; 4]));
+    let look = |i: usize| {
+        let seen = seen.clone();
+        does(move |cx| {
+            let mut all = seen.get();
+            all[i] = cx.task().unwrap().signals().time_left();
+            seen.set(all);
+        })
+    };
+    let f = s.add([
+        look(0),
+        Sleep(30),
+        look(1),
+        // Under a signal: what is left to unwind.
+        defer(look(3)),
+        defer(Sleep(1_000)),
+        defer(look(2)),
+        Sleep(1_000),
+    ]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(100));
+    assert_eq!(s.run(&sim, turn, f), ended(Deadline));
+    assert_eq!(
+        seen.get(),
+        [
+            Some(ms(100)),
+            Some(ms(70)),
+            Some(ms(30_000)),
+            Some(ms(29_000))
+        ]
+    );
+    let free = sim.runtime().turn(TurnKind::Test).signals();
+    assert_eq!((free.deadline(), free.time_left()), (None, None));
+}
+
+/// Deferred code that runs without a signal has the deadline.
+#[test]
+fn deferred_code_after_an_error_is_bounded_by_the_deadline() {
+    let s = Script::new();
+    let seen = Rc::new(Cell::new(None));
+    let to = seen.clone();
+    let f = s.add([
+        defer(does(move |cx| {
+            to.set(cx.task().unwrap().signals().time_left());
+        })),
+        FailA,
+    ]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(100));
+    assert_eq!(s.run(&sim, turn, f), failed("A"));
+    assert_eq!(seen.get(), Some(ms(100)));
+}
+
+// ── Another thread ─────────────────────────────────────────────────────────
+
+#[test]
+fn another_thread_cancels_a_turn_that_waits_or_loops() {
+    let s = Script::new();
+    let sleeps = s.add([Sleep(1_000)]);
+    let loops = s.add([Loop(u32::MAX)]);
+    for (f, point) in [
+        (sleeps, Point::InWait(1)),
+        (sleeps, Point::BeforeWait(1)),
+        (loops, Point::AtCheck(3)),
+    ] {
+        let sim = s.sim_builder().runtime(|r| r.budget(100)).build();
+        let turn = sim.runtime().turn(TurnKind::Request);
+        let canceller = turn.signals().canceller();
+        sim.at("1", point, move |_| {
+            std::thread::spawn(move || canceller.cancel())
+                .join()
+                .unwrap();
+        });
+        assert_eq!(s.run(&sim, turn, f), ended(Cancel));
+        assert_eq!(sim.elapsed(), ms(0));
+    }
+}
+
+#[test]
+fn a_turn_that_was_cancelled_before_it_began_stops_at_its_first_wait() {
+    let s = Script::new();
+    let f = s.add([Say("begins"), Pause, Say("not reached")]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let canceller = turn.signals().canceller();
+    canceller.cancel_within(ms(5));
+    assert_eq!(s.run(&sim, turn, f), ended(Cancel));
+    assert_eq!(s.said(), ["begins"]);
+    // It does nothing to one that has ended.
+    canceller.cancel();
+}
+
+// ── Without a wait of the task ─────────────────────────────────────────────
+
+#[test]
+fn a_future_tells_when_a_signal_is_due() {
+    let s = Script::new();
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let signals: Signals = turn.signals();
+    let told = sim.spawn({
+        let signals = signals.clone();
+        async move { signals.until_due().await }
+    });
+    // One that is asked for while the task unwinds tells of nothing that is
+    // held back.
+    let held = Rc::new(Cell::new(None));
+    let to = held.clone();
+    let f = s.add([
+        defer(raises(Cancel)),
+        defer(does(move |cx| {
+            to.set(Some(cx.task().unwrap().signals().until_due()));
+        })),
+        Sleep(10),
+        raises(Deadline),
+        Sleep(10),
+    ]);
+    assert_eq!(told.take(), None);
+    assert_eq!(s.run(&sim, turn, f), ended(Deadline));
+    // The task has delivered it by now.
+    sim.run();
+    assert_eq!(told.take(), Some(Deadline));
+    let mut held = Box::pin(held.take().unwrap());
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(held.as_mut().poll(&mut cx).is_pending());
+}
+
+/// The body of a turn waits for futures of its own.
+#[test]
+fn a_signal_ends_a_wait_of_the_body() {
+    for kind in ALL {
+        let s = Script::new();
+        let sim = s.sim();
+        let script = s.clone();
+        let turn = sim.runtime().turn(TurnKind::Request).run([], {
+            async move |task: Task<'_>, []| {
+                let sent = task.until_signal(task.sleep(ms(5))).await;
+                assert_eq!(sent, Ok(()));
+                let sent = task.until_signal(task.sleep(ms(50))).await;
+                script.say(format!("{sent:?}"));
+                assert_eq!(task.signals().unwinding(), Some(kind));
+                // What tidies up may wait: signals are held back.
+                assert_eq!(task.until_signal(task.sleep(ms(5))).await, Ok(()));
+                Err::<(), _>(Failure::Signal(sent.unwrap_err()))
+            }
+        });
+        sim.raise("1", Point::InWait(2), kind);
+        assert_eq!(sim.block_on(turn), ended(kind));
+        assert_eq!(s.said(), [format!("Err({kind:?})")]);
+        assert_eq!(sim.elapsed(), ms(10));
+        nothing_is_left(&sim);
+    }
+}
+
+/// A call inside such a wait gets the signal in its innermost frame.
+#[test]
+fn a_call_within_a_wait_of_the_body_fails_from_the_inside() {
+    let s = Script::new();
+    let f = s.add([defer(Say("deferred")), defer(Pause), Pause, Pause]);
+    let sim = s.sim();
+    let script = s.clone();
+    let turn = sim
+        .runtime()
+        .turn(TurnKind::Request)
+        .run([], async move |task: Task<'_>, []| {
+            let call = async { script.call_in(&task, f).await.unwrap_err() };
+            let ended = task.until_signal(call).await;
+            script.say(format!("{ended:?}"));
+            Err::<(), _>(ended.unwrap())
+        });
+    sim.raise("1", Point::InWait(3), Cancel);
+    assert_eq!(sim.block_on(turn), ended(Cancel));
+    assert_eq!(s.said(), ["deferred", "Ok(Signal(Cancel))"]);
+}
+
+// ── A panic in a poll ──────────────────────────────────────────────────────
+
+#[test]
+fn a_panic_in_a_wait_is_a_fault_there() {
+    let s = Script::new();
+    let f = s.add([
+        defer(Say("deferred")),
+        defer(Pause),
+        waits(|task| {
+            let nap = task.sleep(ms(1));
+            async move {
+                nap.await;
+                panic!("a driver has a bug");
+            }
+        }),
+        Say("not reached"),
+    ]);
+    let end = s.end_of(f);
+    let fault = faulted(&end);
+    assert_eq!(fault.kind, FaultKind::Internal);
+    assert_eq!(fault.message, "a driver has a bug");
+    assert_eq!(s.said(), ["deferred"]);
+}
+
+/// The one of the drop is logged, since the task has its failure already.
+#[test]
+fn a_panic_in_the_drop_of_what_was_in_flight_is_logged() {
+    struct Bad;
+    impl Drop for Bad {
+        fn drop(&mut self) {
+            panic!("cannot cancel");
+        }
+    }
+    let s = Script::new();
+    let f = s.add([
+        defer(Say("deferred")),
+        native(|cx| {
+            let (nap, bad) = (cx.task().unwrap().sleep(ms(5)), Bad);
+            cx.wait(Box::pin(async move {
+                nap.await;
+                std::mem::forget(bad);
+                Completion::Ready(Value::Void)
+            }))
+        }),
+    ]);
+    let sim = s.sim();
+    sim.raise("1", Point::InWait(1), Cancel);
+    let turn = sim.runtime().turn(TurnKind::Request);
+    assert_eq!(s.run(&sim, turn, f), ended(Cancel));
+    assert_eq!(
+        s.said(),
+        ["logged fault internal: cannot cancel", "deferred"]
+    );
+}
+
+#[test]
+fn a_panic_in_the_body_ends_the_turn_with_a_fault() {
+    let s = Script::new();
+    let sim = s.sim();
+    let turn = sim
+        .runtime()
+        .turn(TurnKind::Test)
+        .run([], async |_: Task<'_>, []| -> Result<(), Failure<'_>> {
+            panic!("the body has a bug")
+        });
+    let end = sim.block_on(turn);
+    assert_eq!(faulted(&end).message, "the body has a bug");
+    nothing_is_left(&sim);
+}

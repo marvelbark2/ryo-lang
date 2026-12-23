@@ -2311,6 +2311,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "subtle",
+ "tokio",
 ]
 
 [[package]]

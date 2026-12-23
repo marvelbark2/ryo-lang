@@ -21,6 +21,7 @@ use crate::desc::{DescId, DescTable, Kind, Ret, TypeDesc};
 use crate::layout::{
     Decimal, HEADER_SIZE, OBJECT_ALIGN, ObjHeader, Repr, Scalar, ScalarKind, Slot, Word,
 };
+use crate::task::Task;
 
 /// The entry point of every native function: one shape for the interpreter
 /// and the native tier, so both call the same binding table (plan ch. 4.6).
@@ -545,6 +546,14 @@ pub unsafe trait Host<'r> {
     /// As provided there is none.
     fn service(&self, ty: TypeId) -> Option<&dyn Any> {
         let _ = ty;
+        None
+    }
+
+    /// The task that the call runs on, by which a native waits for time,
+    /// starts children and knows its signals ([`crate::task`]).
+    ///
+    /// As provided there is none.
+    fn task(&self) -> Option<&Task<'r>> {
         None
     }
 }
@@ -1094,6 +1103,12 @@ impl<'c, 'r> NativeCx<'c, 'r> {
     /// The call's channel.
     pub fn channel(&mut self) -> &mut Channel<'r> {
         &mut self.channel
+    }
+
+    /// The task that the call runs on ([`Host::task`]). It borrows the
+    /// context; a future keeps a clone.
+    pub fn task(&self) -> Option<&Task<'r>> {
+        self.host.task()
     }
 
     /// Calls a native entry and receives its outcome: the caller's side of

@@ -1,0 +1,729 @@
+//! The kinds of turns (§11.3): what each starts with, how a task goes over to
+//! another, continuation turns, and turns inside a turn.
+
+mod task_support;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use ryo_rt::abi::SignalKind::{Cancel, Deadline, Retry};
+use ryo_rt::abi::{
+    Completion, Effect, Failure, Fault, FaultKind, HeldEffects, NewObj, Owned, PlainEffects,
+    Status, Value,
+};
+use ryo_rt::handle::{Resource, new_object};
+use ryo_rt::region::{Region, RegionHost};
+use ryo_rt::task::testing::Point;
+use ryo_rt::task::{Continuation, Ending, Task, TurnEnd, TurnFailure, TurnKind};
+use task_support::*;
+
+const KINDS: [TurnKind; 7] = [
+    TurnKind::Request,
+    TurnKind::SocketOpening,
+    TurnKind::SocketMessage,
+    TurnKind::SocketClosing,
+    TurnKind::JobAttempt,
+    TurnKind::Test,
+    TurnKind::Continuation,
+];
+
+#[test]
+fn a_turn_knows_its_kind() {
+    let s = Script::new();
+    let sim = s.sim();
+    for kind in KINDS {
+        let turn = sim
+            .runtime()
+            .turn(kind)
+            .run([], async |task: Task<'_>, []| Ok(task.kind()));
+        assert_eq!(sim.block_on(turn), TurnEnd::Value(kind));
+    }
+    nothing_is_left(&sim);
+}
+
+#[test]
+fn the_end_of_a_turn_says_how_it_ended() {
+    let s = Script::new();
+    assert_eq!(s.end_of(s.add([Return(4)])), TurnEnd::Value(4));
+    assert_eq!(s.end_of(s.add([FailA])), failed("A"));
+    let end = s.end_of(s.add([Fault]));
+    assert!(matches!(end, TurnEnd::Failed(TurnFailure::Fault(_))));
+}
+
+/// The body calls one function value after another, with arguments.
+#[test]
+fn a_body_calls_function_values_with_arguments() {
+    let s = Script::new();
+    let guard = s.add([Say("guard"), Pause]);
+    let handler = s.add([SayArg("handler of"), Pause, Return(3)]);
+    let sim = s.sim();
+    let script = s.clone();
+    let turn = sim
+        .runtime()
+        .turn(TurnKind::Request)
+        .run([], async move |task: Task<'_>, []| {
+            script.call_in(&task, guard).await?;
+            let handler = task.with_cx(|cx| closure(cx, script.ids.mapper, handler));
+            let eight = || Value::Scalar(ryo_rt::layout::Scalar::Int(8));
+            let given = task.call(&handler, vec![eight()]).await?;
+            // Arguments that do not fit.
+            for args in [vec![], vec![Value::Null], vec![eight(), eight()]] {
+                let end = task.call(&handler, args).await;
+                assert!(matches!(end, Err(Failure::Fault(_))));
+            }
+            Ok(int(&given))
+        });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(3));
+    assert_eq!(s.said(), ["guard", "handler of 8"]);
+}
+
+/// What a turn carries is found by natives, in branches and in turns inside.
+#[test]
+fn a_native_finds_the_services_of_its_turn() {
+    #[derive(Debug, PartialEq)]
+    struct Name(&'static str);
+    let s = Script::new();
+    let look = {
+        let script = s.clone();
+        does(move |cx| {
+            script.say(cx.service::<Name>().unwrap().0);
+            assert_eq!(cx.service::<u32>(), Some(&7));
+            assert_eq!(cx.service::<i8>(), None);
+        })
+    };
+    let leaf = s.add([look.clone()]);
+    let f = s.add([
+        look,
+        Parallel(vec![leaf]),
+        s.turn_inside(leaf, |t| t),
+        s.turn_inside(leaf, |t| t.service(Name("the message's"))),
+    ]);
+    let sim = s
+        .sim_builder()
+        .runtime(|r| r.service(Name("the worker's")).service(7u32))
+        .build();
+    let turn = sim.runtime().turn(TurnKind::Test);
+    s.run(&sim, turn, f);
+    let turn = sim.runtime().turn(TurnKind::Test);
+    s.run(&sim, turn.service(Name("the turn's")), f);
+    let mut said = s.said();
+    said.retain(|l| !l.starts_with("the turn inside"));
+    let lines = [
+        "the worker's",
+        "the worker's",
+        "the worker's",
+        "the message's",
+        "the turn's",
+        "the turn's",
+        "the turn's",
+        "the message's",
+    ];
+    assert_eq!(said, lines);
+}
+
+// ── Running again ──────────────────────────────────────────────────────────
+
+/// A request's next run is a new turn, with a region and a table of its own.
+#[test]
+fn a_caller_runs_a_request_again() {
+    let s = Script::new();
+    let user = s.add([Return(1)]);
+    let left = Rc::new(Cell::new(2));
+    let conflicts = left.clone();
+    let f = s.add([
+        Read(1, user),
+        native(move |cx| match conflicts.get() {
+            0 => Status::Done,
+            n => {
+                conflicts.set(n - 1);
+                cx.fail(Failure::Signal(Retry))
+            }
+        }),
+        Return(8),
+    ]);
+    let sim = s.sim();
+    let mut runs = 0;
+    let end = loop {
+        runs += 1;
+        let turn = sim.runtime().turn(TurnKind::Request);
+        let signals = turn.signals();
+        match s.run(&sim, turn, f) {
+            TurnEnd::Failed(TurnFailure::Signal(Retry))
+                if runs < 5 && !signals.is_pending(Cancel) => {}
+            end => break end,
+        }
+    };
+    assert_eq!((end, runs), (TurnEnd::Value(8), 3));
+    let once = ["computes context 1"];
+    assert_eq!(s.said(), once.repeat(3));
+}
+
+/// §11.3(4), and what the cancellation of the turn does to it.
+#[test]
+fn a_retry_with_a_cancellation_pending_is_not_run_again() {
+    let s = Script::new();
+    let f = s.add([defer(raises(Cancel)), FailWith(Retry)]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let signals = turn.signals();
+    assert_eq!(s.run(&sim, turn, f), ended(Retry));
+    assert!(signals.is_pending(Cancel));
+}
+
+// ── Going over ─────────────────────────────────────────────────────────────
+
+/// A socket: its opening, its messages in a turn each, and its closing.
+#[test]
+fn a_task_goes_over_from_opening_to_closing() {
+    let s = Script::new();
+    let user = s.add([Return(1)]);
+    let reads = s.add([Read(1, user), Read(1, user)]);
+    let sim = s.sim();
+    let script = s.clone();
+    let turn = sim.runtime().turn(TurnKind::SocketOpening).timeout(ms(10));
+    let turn = turn.run([], async move |task: Task<'_>, []| {
+        script.call_in(&task, reads).await?;
+        let kept = task.with_effects(|e| e.record(Effect::Collected(Box::new(1u8))));
+        assert!(kept.unwrap().is_ok());
+        task.leave_turn().unwrap();
+        assert_eq!(task.signals().deadline(), None);
+        // The deadline of the opening does not end the connection.
+        task.until_signal(task.sleep(ms(50))).await.unwrap();
+        for _ in 0..2 {
+            let message = task.inner_turn(TurnKind::SocketMessage).timeout(ms(10));
+            let end = message.run([], async |task: Task<'_>, []| {
+                script.say(format!("{:?}", task.kind()));
+                script.call_in(&task, reads).await
+            });
+            assert_eq!(end.await, TurnEnd::Value(1));
+        }
+        let before = task
+            .go_over(
+                TurnKind::SocketClosing,
+                Some(ms(20)),
+                Box::new(PlainEffects::new()),
+            )
+            .unwrap();
+        script.say(format!("{:?}", task.kind()));
+        let mut before = before;
+        let collected = ryo_rt::abi::take_collected::<u8>(&mut *before).unwrap();
+        assert_eq!(collected, [1], "the effects of the opening");
+        assert_eq!(task.signals().time_left(), Some(ms(20)));
+        script.call_in(&task, reads).await?;
+        let slept = task.until_signal(task.sleep(ms(50))).await;
+        slept.map_err(Failure::Signal)?;
+        Ok(())
+    });
+    assert_eq!(sim.block_on(turn), ended(Deadline));
+    assert_eq!(sim.elapsed(), ms(70));
+    let (computes, has) = ("computes context 1", "context 1 is 1");
+    let lines = [
+        computes,
+        has,
+        "SocketMessage",
+        computes,
+        has,
+        "SocketMessage",
+        computes,
+        has,
+        "SocketClosing",
+        computes,
+        has,
+    ];
+    assert_eq!(s.said(), lines);
+    nothing_is_left(&sim);
+}
+
+/// *Interim.*
+#[test]
+fn of_what_is_pending_only_a_cancellation_goes_over() {
+    for (kind, stays) in [(Cancel, true), (Deadline, false), (Retry, false)] {
+        let s = Script::new();
+        let sim = s.sim();
+        let turn =
+            sim.runtime()
+                .turn(TurnKind::SocketOpening)
+                .run([], async move |task: Task<'_>, []| {
+                    let signals = task.signals();
+                    signals.raise(kind);
+                    task.leave_turn().unwrap();
+                    assert_eq!(signals.pending(), stays.then_some(Cancel));
+                    let effects = Box::new(PlainEffects::new());
+                    task.go_over(TurnKind::SocketClosing, None, effects)
+                        .unwrap();
+                    assert_eq!(signals.due(), stays.then_some(Cancel));
+                    Ok(())
+                });
+        assert_eq!(sim.block_on(turn), TurnEnd::Value(()));
+    }
+}
+
+/// A task unwinds until it ends, so a body that is stopped has no other turn
+/// before it: it holds signals back there too, and its time runs on.
+#[test]
+fn a_task_that_unwinds_does_so_in_the_next_turn_too() {
+    for (sleeps, whole) in [(100, true), (40_000, false)] {
+        let s = Script::new();
+        let sim = s.sim();
+        let turn = sim
+            .runtime()
+            .turn(TurnKind::SocketOpening)
+            .timeout(ms(10))
+            .run([], async move |task: Task<'_>, []| {
+                let signals = task.signals();
+                assert_eq!(task.until_signal(task.sleep(ms(20))).await, Err(Deadline));
+                let effects = Box::new(PlainEffects::new());
+                task.go_over(TurnKind::SocketClosing, Some(ms(5)), effects)
+                    .unwrap();
+                assert_eq!(signals.unwinding(), Some(Deadline));
+                assert_eq!(signals.time_left(), Some(ms(30_000)));
+                assert_eq!(task.until_signal(task.sleep(ms(sleeps))).await, Ok(()));
+                // It is not stopped by the same signal twice.
+                assert_eq!(signals.due(), None);
+                Ok(())
+            });
+        let end = if whole {
+            TurnEnd::Value(())
+        } else {
+            TurnEnd::Abandoned
+        };
+        assert_eq!(sim.block_on(turn), end);
+        nothing_is_left(&sim);
+    }
+}
+
+#[test]
+fn a_branch_does_not_go_over() {
+    let s = Script::new();
+    let branch = s.add([does(|cx| {
+        let task = cx.task().unwrap();
+        assert!(task.leave_turn().is_err());
+        let effects = Box::new(PlainEffects::new());
+        assert!(
+            task.go_over(TurnKind::SocketClosing, None, effects)
+                .is_err()
+        );
+    })]);
+    let f = s.add([Parallel(vec![branch])]);
+    assert_eq!(s.end_of(f), TurnEnd::Value(0));
+}
+
+// ── Turns inside a turn ────────────────────────────────────────────────────
+
+/// Each has a region of its own, gone when it has ended.
+#[test]
+fn a_turn_inside_has_a_region_of_its_own() {
+    let s = Script::new();
+    let message = s.add([does(|cx| {
+        // An object that nobody gives back.
+        let ty = &cx.descs()[cx.task().unwrap().descs().id_of_str()];
+        std::mem::forget(NewObj::byte_string(cx, ty, b"left behind").unwrap());
+    })]);
+    let sizes = Rc::new(RefCell::new(Vec::new()));
+    let measure = {
+        let sizes = sizes.clone();
+        does(move |cx| {
+            let stats = cx.task().unwrap().region().stats();
+            sizes.borrow_mut().push(stats.live());
+        })
+    };
+    let turn = s.turn_inside(message, |t| t);
+    let f = s.add([measure.clone(), turn.clone(), turn.clone(), turn, measure]);
+    assert_eq!(s.end_of(f), TurnEnd::Value(0));
+    let sizes = sizes.borrow();
+    assert_eq!(sizes[0], sizes[1]);
+    assert_eq!(s.said(), ["the turn inside: Value(0)"; 3]);
+}
+
+trait StrId {
+    fn id_of_str(&self) -> ryo_rt::desc::DescId;
+}
+
+impl StrId for ryo_rt::desc::DescTable {
+    fn id_of_str(&self) -> ryo_rt::desc::DescId {
+        ryo_rt::desc::DescId::STR
+    }
+}
+
+/// The block of a socket's messages, which has captured a handle of the
+/// connection: no copy can be made of it, so each message is given a count.
+#[test]
+fn a_turn_inside_is_given_a_count_of_what_cannot_be_copied() {
+    let s = Script::new();
+    let closed = Rc::new(Cell::new(0));
+    let block = s.add([Say("a message"), Pause, Return(1)]);
+    let sim = s.sim();
+    let script = s.clone();
+    let on_close = closed.clone();
+    let turn =
+        sim.runtime()
+            .turn(TurnKind::SocketOpening)
+            .run([], async move |task: Task<'_>, []| {
+                let closed = on_close.clone();
+                let host = RegionHost::new(task.region(), task.descs());
+                let ty = &task.descs()[script.ids.stream];
+                let stream = new_object(&host, ty, Box::new(Closes(closed))).unwrap();
+                let holder = task.with_cx(|cx| {
+                    let ty = &cx.descs()[script.ids.holder];
+                    let mut holder = NewObj::closure(cx, ty, block).unwrap();
+                    holder.set(0, stream).unwrap();
+                    holder.finish().unwrap()
+                });
+                for _ in 0..2 {
+                    let message = task.inner_turn(TurnKind::SocketMessage);
+                    let end = message
+                        .run([holder.clone()], async |task: Task<'_>, [block]| {
+                            // It is no object of this region, and works like one.
+                            assert_eq!(task.region().stats().live(), 0);
+                            assert!(not_copied(&task, &block));
+                            let v = task.call(&block, vec![]).await?;
+                            Ok(int(&v))
+                        })
+                        .await;
+                    assert_eq!(end, TurnEnd::Value(1));
+                    assert_eq!(on_close.get(), 0, "the connection still holds it");
+                }
+                drop(holder);
+                assert_eq!(on_close.get(), 1);
+                Ok(())
+            });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(()));
+    assert_eq!(s.said(), ["a message", "a message"]);
+    nothing_is_left(&sim);
+}
+
+struct Closes(Rc<Cell<u32>>);
+
+impl Resource for Closes {
+    fn close(self: Box<Self>) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+fn not_copied<'r>(task: &Task<'r>, value: &Owned<'r>) -> bool {
+    let to = Region::new();
+    let host = RegionHost::new(&to, task.descs());
+    ryo_rt::rc::copy_out(value.val(), &host, &[]).is_err()
+}
+
+/// *Interim:* it counts on from the depth of the task around it.
+#[test]
+#[cfg_attr(miri, ignore = "2,000 levels take minutes")]
+fn recursion_through_turns_ends_with_a_fault() {
+    on_a_large_stack(turns_in_turns);
+}
+
+fn turns_in_turns() {
+    let s = Script::new();
+    let deepest = Rc::new(Cell::new(0));
+    let to = deepest.clone();
+    let look = does(move |cx| {
+        let depth = cx.task().unwrap().words().depth.get();
+        to.set(depth.max(to.get()));
+    });
+    s.add([look, s.turn_inside(0, |t| t)]);
+    assert_eq!(s.end_of(0), TurnEnd::Value(0));
+    assert_eq!(deepest.get(), 2_000);
+    let said = s.said();
+    assert_eq!(said.len(), 2_000);
+    assert!(said[0].contains("StackOverflow"), "{}", said[0]);
+    assert!(said[1..].iter().all(|l| l == "the turn inside: Value(0)"));
+}
+
+// ── Continuation turns ─────────────────────────────────────────────────────
+
+/// Starts the function `function` in a continuation turn, and keeps it in
+/// `to`.
+fn starts(s: &Rc<Script>, function: u32, to: &Rc<RefCell<Vec<Continuation>>>) -> Step {
+    let (block, to) = (s.ids.block, to.clone());
+    does(move |cx| {
+        let function = closure(cx, block, function);
+        let task = cx.task().unwrap();
+        let turn = task.continuation().timeout(ms(100)).call(function, vec![]);
+        to.borrow_mut().push(turn);
+    })
+}
+
+/// §11.3(2): it starts with what its creator holds then, and computes the
+/// rest by itself.
+#[test]
+fn a_continuation_starts_with_what_its_creator_holds() {
+    let s = Script::new();
+    let one = s.add([Return(1)]);
+    let turns = Rc::default();
+    let later = s.add([
+        Say("later"),
+        Read(1, one),
+        Read(2, one),
+        Pause,
+        Pause,
+        Read(3, one),
+    ]);
+    let f = s.add([
+        Read(1, one),
+        starts(&s, later, &turns),
+        // Not held at that moment.
+        Read(2, one),
+        Say("the creator goes on"),
+        Pause,
+        Pause,
+        // Nor does the creator get what the other has computed.
+        Read(3, one),
+        Return(5),
+    ]);
+    assert_eq!(s.end_of(f), TurnEnd::Value(5));
+    let lines = [
+        "computes context 1",
+        "computes context 2",
+        "the creator goes on",
+        "later",
+        "context 1 is 1",
+        "computes context 2",
+        "computes context 3",
+        "computes context 3",
+    ];
+    assert_eq!(s.said(), lines);
+}
+
+/// The turn's future ends when both have; the region lasts as long.
+#[test]
+fn a_continuation_goes_on_when_its_creator_has_ended() {
+    let s = Script::new();
+    let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+    let later = s.add([Sleep(20), Say("later")]);
+    let f = s.add([starts(&s, later, &turns), Say("done"), Return(5)]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(10));
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(5));
+    assert_eq!(s.said(), ["done", "later"]);
+    assert_eq!(sim.elapsed(), ms(20));
+    assert_eq!(turns.borrow()[0].ending(), Some(Ending::Done));
+}
+
+#[test]
+fn a_continuation_has_a_deadline_and_effects_of_its_own() {
+    let s = Script::new();
+    let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+    let later = s.add([
+        does(|cx| {
+            assert_eq!(cx.task().unwrap().kind(), TurnKind::Continuation);
+            assert!(cx.take_collected::<u8>().unwrap().is_empty());
+            cx.record_effect(Effect::Collected(Box::new(2u8))).unwrap();
+        }),
+        defer(Say("later deferred")),
+        Sleep(1_000),
+    ]);
+    let f = s.add([
+        does(|cx| {
+            cx.record_effect(Effect::Collected(Box::new(1u8))).unwrap();
+        }),
+        starts(&s, later, &turns),
+        Sleep(10),
+        does(|cx| assert_eq!(cx.take_collected::<u8>().unwrap(), [1])),
+        Return(5),
+    ]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request).timeout(ms(50));
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(5));
+    assert_eq!(sim.elapsed(), ms(100));
+    assert_eq!(s.said(), ["later deferred"]);
+    let turn = turns.borrow()[0].clone();
+    assert_eq!(turn.ending(), Some(Ending::Signal(Deadline)));
+    assert_eq!(turn.signals().unwinding(), Some(Deadline));
+}
+
+#[test]
+fn whoever_started_it_cancels_it() {
+    let s = Script::new();
+    let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+    let later = s.add([defer(Say("later deferred")), Sleep(1_000)]);
+    let stop = {
+        let turns = turns.clone();
+        native(move |cx| {
+            let turn = turns.borrow()[0].clone();
+            turn.cancel();
+            cx.wait(Box::pin(async move {
+                assert_eq!(turn.ended().await, Ending::Signal(Cancel));
+                Completion::Ready(Value::Void)
+            }))
+        })
+    };
+    let f = s.add([starts(&s, later, &turns), Pause, stop, Say("stopped")]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    let signals = turn.signals();
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
+    assert_eq!(s.said(), ["later deferred", "stopped"]);
+    assert_eq!(signals.pending(), None, "the creator goes on");
+}
+
+/// *Interim:* they go on after any other end of the body, but not after this
+/// one.
+#[test]
+fn the_continuations_of_a_body_that_ends_by_a_signal_are_cancelled() {
+    for (step, end, whole) in [
+        (raises(Cancel), ended(Cancel), false),
+        (FailA, failed("A"), true),
+    ] {
+        let s = Script::new();
+        let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+        let later = s.add([defer(Say("later deferred")), Sleep(20), Say("later")]);
+        let f = s.add([starts(&s, later, &turns), Pause, step, Pause]);
+        assert_eq!(s.end_of(f), end);
+        let said = s.said();
+        assert_eq!(said.contains(&"later".into()), whole, "{said:?}");
+        assert!(said.contains(&"later deferred".into()));
+    }
+}
+
+/// Past its time it is dropped alone, since its creator uses the region.
+#[test]
+fn a_continuation_that_does_not_unwind_is_dropped_alone() {
+    let s = Script::new();
+    let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+    let later = s.add([
+        defer(Say("not reached")),
+        defer(Sleep(60_000)),
+        Sleep(1_000),
+    ]);
+    let f = s.add([starts(&s, later, &turns), Sleep(40_000), Say("the creator")]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
+    assert_eq!(s.said(), ["the creator"]);
+    assert_eq!(turns.borrow()[0].ending(), Some(Ending::Abandoned));
+}
+
+#[test]
+fn a_failure_of_a_continuation_is_logged() {
+    let s = Script::new();
+    let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+    let bad = s.add([Pause, FailB]);
+    let f = s.add([starts(&s, bad, &turns), Return(1)]);
+    assert_eq!(s.end_of(f), TurnEnd::Value(1));
+    assert_eq!(s.said(), ["logged error B"]);
+    assert_eq!(turns.borrow()[0].ending(), Some(Ending::Error));
+}
+
+/// One of a Rust future, with effects that it is given.
+#[test]
+fn a_rust_future_is_a_continuation_too() {
+    let s = Script::new();
+    let one = s.add([Return(1)]);
+    let sim = s.sim();
+    let script = s.clone();
+    let turn = sim
+        .runtime()
+        .turn(TurnKind::Request)
+        .run([], async move |task: Task<'_>, []| {
+            let mut effects = PlainEffects::new();
+            effects
+                .record(Effect::Collected(Box::new(9u8)))
+                .map_err(Failure::Fault)?;
+            let turn = task
+                .continuation()
+                .effects(Box::new(effects))
+                .start(|task| async move {
+                    let given = task
+                        .with_effects(ryo_rt::abi::take_collected::<u8>)
+                        .unwrap();
+                    assert_eq!(given.unwrap(), [9]);
+                    script.say("runs beside");
+                    let function = script.value(&task, one);
+                    task.call(&function, vec![]).await?;
+                    Err(Failure::Fault(Fault::new(
+                        FaultKind::Internal,
+                        "a producer has a bug",
+                    )))
+                });
+            assert_eq!(turn.ending(), None);
+            assert_eq!(turn.ended().await, Ending::Fault);
+            Ok(())
+        });
+    assert_eq!(sim.block_on(turn), TurnEnd::Value(()));
+    let lines = ["runs beside", "logged fault internal: a producer has a bug"];
+    assert_eq!(s.said(), lines);
+    nothing_is_left(&sim);
+}
+
+#[test]
+fn a_continuation_of_a_branch_outlives_the_group() {
+    let s = Script::new();
+    let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+    let later = s.add([Sleep(10), Say("later")]);
+    let branch = s.add([starts(&s, later, &turns)]);
+    let bad = s.add([Pause, FailA]);
+    let f = s.add([Parallel(vec![branch, bad])]);
+    assert_eq!(s.end_of(f), failed("A"));
+    assert_eq!(s.said(), ["later"]);
+}
+
+// ── Marks ──────────────────────────────────────────────────────────────────
+
+/// Those that the block and its branches have started are cancelled before it
+/// runs again; those from before it, and a sibling's, are not.
+#[test]
+fn a_retry_cancels_the_continuations_that_its_block_has_started() {
+    let s = Script::new();
+    let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+    let named = |start: &'static str, end: &'static str, stopped: &'static str| {
+        s.add([Say(start), defer(Say(stopped)), Sleep(50), Say(end)])
+    };
+    let before = named("before starts", "before ends", "before is over");
+    let own = named("own starts", "own ends", "own is over");
+    let childs = named("child's starts", "child's ends", "child's is over");
+    let siblings = named("sibling's starts", "sibling's ends", "sibling's is over");
+    let child = s.add([starts(&s, childs, &turns)]);
+    let again = Rc::new(Cell::new(true));
+    let block = s.add([
+        Say("the block runs"),
+        starts(&s, own, &turns),
+        Parallel(vec![child]),
+        Sleep(10),
+        native(move |cx| match again.replace(false) {
+            true => cx.fail(Failure::Signal(Retry)),
+            false => Status::Done,
+        }),
+    ]);
+    let a = s.add([s.transaction(block)]);
+    let b = s.add([starts(&s, siblings, &turns)]);
+    let f = s.add([starts(&s, before, &turns), Parallel(vec![a, b])]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Request);
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
+    let said = s.said();
+    let count = |line: &str| said.iter().filter(|l| *l == line).count();
+    assert_eq!(count("before starts"), 1);
+    assert_eq!(count("before ends"), 1);
+    assert_eq!(count("sibling's ends"), 1);
+    assert_eq!((count("own starts"), count("own ends")), (2, 1));
+    assert_eq!((count("child's starts"), count("child's ends")), (2, 1));
+    // They have ended before the block runs again.
+    let second = said.iter().rposition(|l| l == "the block runs").unwrap();
+    for over in ["own is over", "child's is over"] {
+        assert!(said[..second].iter().any(|l| l == over), "{said:?}");
+    }
+}
+
+#[test]
+fn a_raise_at_a_wait_of_a_turn_inside_and_of_a_continuation() {
+    let s = Script::new();
+    let turns: Rc<RefCell<Vec<Continuation>>> = Rc::default();
+    let inner = s.add([Pause, Say("not reached")]);
+    let f = s.add([
+        starts(&s, inner, &turns),
+        s.turn_inside(inner, |t| t),
+        Say("the creator goes on"),
+    ]);
+    let sim = s.sim();
+    sim.raise("1+0", Point::InWait(1), Cancel);
+    sim.raise("1/1", Point::BeforeWait(1), Deadline);
+    let turn = sim.runtime().turn(TurnKind::Test);
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
+    assert!(sim.reached_all_points());
+    let lines = [
+        "the turn inside: Failed(Signal(Deadline))",
+        "the creator goes on",
+    ];
+    assert_eq!(s.said(), lines);
+}
