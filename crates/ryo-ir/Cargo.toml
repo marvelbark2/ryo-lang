@@ -28,3 +28,7 @@ ryo-syntax = { workspace = true }
 [[bench]]
 name = "image"
 harness = false
+
+[[bench]]
+name = "verify"
+harness = false

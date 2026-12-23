@@ -1,0 +1,59 @@
+fn f0 "count_words" function src0:2:3 direct (t13 borrow, t1 borrow) -> (t14) ; "map<str, int>", "int", "Tally"
+  r0: ref t13 ; "map<str, int>"
+  r1: t1 ; "int"
+  r2: own t13 ; "map<str, int>"
+  r3: t1 ; "int"
+  r4: own t14 ; "Tally"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: cursor
+  r9: ref t4 ; "str"
+  r10: t1 ; "int"
+  r11: ref(r4) t13 ; "map<str, int>"
+  r12: t1? ; "int"?
+  r13: t1 ; "int"
+  r14: t1 ; "int"
+b0:
+  r2 = new_map {}
+  r3 = const k0 ; 0
+  r4 = new_object t14, {r2, r3} ; "Tally"
+  r5 = const k0 ; 0
+  r6 = const k1 ; 1
+  r7 = le r6, r1
+  branch r7, b1, b8
+b1:
+  signal_check deliver @ src0:5:2 owned (r4)
+  r8 = map_start r0
+  jump b2
+b2:
+  r9, r10 = map_next r0, r8, b3, b7
+b3:
+  signal_check deliver @ src0:6:4 owned (r4)
+  r11 = field_get r4, .0
+  r12 = map_get r11, r9
+  r7 = is_null r12
+  branch r7, b4, b5
+b4:
+  r13 = const k0 ; 0
+  jump b6
+b5:
+  r13 = from_nullable r12 @ src0:7:27 owned (r4)
+  jump b6
+b6:
+  r14 = int_add r13, r10 @ src0:7:26 owned (r4)
+  store r4, .0[key r9], r14 @ src0:7:6 owned (r4)
+  r14 = int_add r5, r10 @ src0:8:6 owned (r4)
+  r3 = const k0 ; 0
+  r7 = le r3, r14
+  check r7, k3 @ src0:8:6 owned (r4) ; "`total` must be from 0 to 50"
+  r3 = const k2 ; 50
+  r7 = le r14, r3
+  check r7, k3 @ src0:8:6 owned (r4) ; "`total` must be from 0 to 50"
+  r5 = copy r14
+  jump b2
+b7:
+  range_next r6, r1, inclusive=true, b1, b8
+b8:
+  store r4, .1, r5 @ src0:11:2 owned (r4)
+  return (r4)

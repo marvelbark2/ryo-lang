@@ -1,0 +1,196 @@
+fn f0 "close" function src0:2:3 direct (t4 borrow, t13 borrow) -> () ; "str", "[str]"
+  r0: ref t4 ; "str"
+  r1: ref t13 ; "[str]"
+  r2: t0 ; "bool"
+  r3: own t4 ; "str"
+  r4: own t14 ; "Stuck"
+b0:
+  r2 = list_contains r1, r0
+  branch r2, b1, b2
+b1:
+  r3 = retain r0
+  r4 = new_object t14, {r3} ; "Stuck"
+  throw r4 @ src0:3:2
+b2:
+  return ()
+
+fn f1 "close_in_order" function src0:6:3 direct (t13 borrow, t0 borrow, t13 borrow) -> (t1) ; "[str]", "bool", "[str]", "int"
+  r0: ref t13 ; "[str]"
+  r1: t0 ; "bool"
+  r2: ref t13 ; "[str]"
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+  r5: own t17 ; "[deferred]"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t0 ; "bool"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: ref(r5) t15 ; "deferred"
+  r12: ref(r5) t16 ; "deferred.close"
+  r13: ref(r5) t4 ; "str"
+  r14: t1 ; "int"
+  r15: own t4 ; "str"
+  r16: ref t4 ; "str"
+  r17: t1 ; "int"
+  r18: ref t4 ; "str"
+  r19: own t4 ; "str"
+  r20: t1 ; "int"
+  r21: t1 ; "int"
+  r22: t1 ; "int"
+  r23: t1 ; "int"
+  r24: own t4 ; "str"
+  r25: own t16 ; "deferred.close"
+  r26: own t4 ; "str"
+  r27: t1 ; "int"
+  r28: own t14 ; "Stuck"
+  r29: own failure
+  r30: own failure
+  h0: cleanup b1 r29
+  h1: cleanup b3 r30 keeps (r29)
+  h2: cleanup b4 r29 outer h0
+  h3: cleanup b7 r30 outer h0 keeps (r29)
+  h4: cleanup b8 r29 outer h2 keeps (r5)
+  h5: cleanup b11 r30 outer h2 keeps (r5, r29)
+  h6: cleanup b12 r29 outer h4 keeps (r5, r19)
+  h7: cleanup b14 r30 outer h4 keeps (r5, r19, r29)
+b0:
+  r6 = const k1 ; 0
+  r7 = const k2 ; 1
+  r3 = const k1 ; 0
+  r4 = const k5 ; false
+  branch r1, b15, b16
+b1:
+  r16 = const k7 ; "base"
+  call f0, (r16, r2) @ src0:7:8 h1 owned (r29) ; "close"
+  jump b2
+b2:
+  rethrow r29 @ src0:7:8
+b3:
+  r29 = join_failures r29, r30
+  jump b2
+b4:
+  branch r4, b5, b6
+b5:
+  r16 = const k8 ; "extra"
+  call f0, (r16, r2) @ src0:10:10 h3 owned (r29) ; "close"
+  jump b6
+b6:
+  rethrow r29 @ src0:10:10 h0
+b7:
+  r29 = join_failures r29, r30
+  jump b6
+b8:
+  jump b9
+b9:
+  r8 = lt r6, r9
+  branch r8, b31, b10
+b10:
+  release r5
+  rethrow r29 @ src0:15:12 h2
+b11:
+  r29 = join_failures r29, r30
+  jump b9
+b12:
+  r21 = copy r20
+  r8 = lt r21, r9
+  branch r8, b30, b13
+b13:
+  release r19
+  rethrow r29 @ src0:15:6 h4 owned (r5)
+b14:
+  r29 = join_failures r29, r30
+  jump b13
+b15:
+  r4 = const k6 ; true
+  jump b16
+b16:
+  r5 = new_list ()
+  r9 = const k1 ; 0
+  r17 = const k0 ; -1
+  jump b17
+b17:
+  r18 = list_next r0, r17, b18, b22
+b18:
+  signal_check deliver @ src0:12:2 h4 owned (r5)
+  r19 = retain r18
+  r20 = copy r9
+  r22 = const k2 ; 1
+  r23 = const k3 ; 2
+  jump b19
+b19:
+  signal_check deliver @ src0:14:4 h6 owned (r5, r19)
+  r24 = retain r19
+  r25 = new_object t16, {r24, r22} ; "deferred.close"
+  list_append r5, r25 @ src0:15:6 h6 owned (r5, r19)
+  r9 = len r5
+  r3 = int_add r3, r7 @ src0:16:6 h6 owned (r5, r19)
+  range_next r22, r23, inclusive=true, b19, b20
+b20:
+  r16 = const k10 ; "!"
+  r26 = concat r19, r16 @ src0:18:12 h6 owned (r5, r19)
+  release r19
+  r19 = move r26
+  r21 = copy r20
+  r8 = lt r21, r9
+  branch r8, b28, b21
+b21:
+  release r19
+  jump b17
+b22:
+  r27 = const k4 ; 4
+  r8 = lt r3, r27
+  branch r8, b24, b23
+b23:
+  r16 = const k9 ; "body"
+  r24 = retain r16
+  r28 = new_object t14, {r24} ; "Stuck"
+  throw r28 @ src0:20:2 h4 owned (r5)
+b24:
+  r8 = lt r6, r9
+  branch r8, b29, b25
+b25:
+  release r5
+  branch r4, b26, b27
+b26:
+  r16 = const k8 ; "extra"
+  call f0, (r16, r2) @ src0:10:10 h0 ; "close"
+  jump b27
+b27:
+  r16 = const k7 ; "base"
+  call f0, (r16, r2) @ src0:7:8 ; "close"
+  return (r3)
+b28:
+  signal_check hold @ src0:15:6 h4 owned (r5, r19)
+  r24 = retain r19
+  store r5, [r21] as t16.0, r24 @ src0:15:6 h4 owned (r5, r19) ; "deferred.close"
+  range_next r21, r9, inclusive=false, b28, b21
+b29:
+  signal_check hold @ src0:15:6 h4 owned (r5)
+  r10 = int_sub r9, r7 @ src0:15:6 h4 owned (r5)
+  r9 = copy r10
+  r11 = list_get r5, r9, proved=false @ src0:15:6 h4 owned (r5)
+  r12 = as_type r11, t16 @ src0:15:6 h4 owned (r5) ; "deferred.close"
+  r13 = field_get r12, .0
+  r14 = field_get r12, .1
+  r15 = text_build [r13, k11, r14] @ src0:15:18 h4 owned (r5) ; "."
+  call f0, (r15, r2) @ src0:15:12 h4 owned (r5, r15) ; "close"
+  release r15
+  jump b24
+b30:
+  signal_check hold @ src0:15:6 h7 owned (r5, r19, r29)
+  r24 = retain r19
+  store r5, [r21] as t16.0, r24 @ src0:15:6 h7 owned (r5, r19, r29) ; "deferred.close"
+  range_next r21, r9, inclusive=false, b30, b13
+b31:
+  signal_check hold @ src0:15:6 h5 owned (r5, r29)
+  r10 = int_sub r9, r7 @ src0:15:6 h5 owned (r5, r29)
+  r9 = copy r10
+  r11 = list_get r5, r9, proved=false @ src0:15:6 h5 owned (r5, r29)
+  r12 = as_type r11, t16 @ src0:15:6 h5 owned (r5, r29) ; "deferred.close"
+  r13 = field_get r12, .0
+  r14 = field_get r12, .1
+  r15 = text_build [r13, k11, r14] @ src0:15:18 h5 owned (r5, r29) ; "."
+  call f0, (r15, r2) @ src0:15:12 h5 owned (r5, r15, r29) ; "close"
+  release r15
+  jump b9

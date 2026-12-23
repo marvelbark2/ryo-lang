@@ -1,0 +1,72 @@
+fn f0 "describe" function src0:8:3 direct (t14 borrow) -> (t4) ; "Shape", "str"
+  r0: ref t14 ; "Shape"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: ref t4 ; "str"
+  r4: own t4 ; "str"
+  r5: ref t16 ; "Shape.circle"
+  r6: t2 ; "decimal"
+  r7: t2 ; "decimal"
+  r8: ref t17 ; "Shape.owned"
+  r9: ref t14 ; "Shape"
+  r10: ref t13? ; "Owner"?
+  r11: ref t13 ; "Owner"
+  r12: ref t4? ; "str"?
+b0:
+  r1 = case_index r0
+  switch r1, [b1, b2], b5
+b1:
+  r3 = const k0 ; "a dot"
+  r4 = retain r3
+  return (r4)
+b2:
+  r5 = as_type r0, t16 @ src0:11:4 ; "Shape.circle"
+  r6 = field_get r5, .0
+  r7 = const k7 ; 100
+  r2 = lt r7, r6
+  branch r2, b3, b4
+b3:
+  r3 = const k1 ; "a large circle"
+  r4 = retain r3
+  return (r4)
+b4:
+  r4 = text_build [k2, r6:2] @ src0:12:26 ; "a circle of "
+  return (r4)
+b5:
+  r8 = as_type r0, t17 @ src0:13:4 ; "Shape.owned"
+  r9 = field_get r8, .0
+  r10 = field_get r8, .1
+  r2 = is_type r9, t16 ; "Shape.circle"
+  branch r2, b6, b11
+b6:
+  r5 = as_type r9, t16 @ src0:13:18 ; "Shape.circle"
+  r6 = field_get r5, .0
+  r2 = is_null r10
+  branch r2, b9, b7
+b7:
+  r11 = from_nullable r10 @ src0:13:67
+  r12 = field_get r11, .1
+  r2 = is_null r12
+  branch r2, b9, b8
+b8:
+  r3 = from_nullable r12 @ src0:13:67
+  jump b10
+b9:
+  r3 = const k4 ; "nobody"
+  jump b10
+b10:
+  r4 = text_build [k2, r6:2, k3, r3] @ src0:13:45 ; "a circle of ", " for "
+  return (r4)
+b11:
+  r2 = is_null r10
+  branch r2, b13, b12
+b12:
+  r11 = from_nullable r10 @ src0:14:33
+  r3 = field_get r11, .0
+  jump b14
+b13:
+  r3 = const k6 ; "somebody"
+  jump b14
+b14:
+  r4 = text_build [k5, r3] @ src0:14:18 ; "something of "
+  return (r4)
