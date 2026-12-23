@@ -70,7 +70,8 @@
 //!   the first has an effect, and the second runs what it asks about.
 //! - **Leaving the connection usable after a deadline**, by reading what is
 //!   owed later: whoever holds it would have to know. It is cheaper to open
-//!   another one than to be wrong about whose answer comes next.
+//!   another one than to be wrong about whose answer comes next. The pool does
+//!   know, and has a way of its own for the one statement it describes.
 //! - **A cache**: a description is asked for once for each statement, when
 //!   the program starts.
 
@@ -129,6 +130,18 @@ pub async fn describe<S: Borrow<Statement>>(
         Ok(answers)
     })
     .await
+}
+
+/// Describes one statement, without a guard: if the future is dropped, the
+/// connection stays open and owes what is left of the answer, which whoever
+/// has it reads with [`Conn::message`]. The pool does, and so keeps the
+/// connection.
+pub(crate) async fn describe_one(
+    conn: &mut Conn,
+    statement: &Statement,
+) -> Result<Result<Description, Refusal>, DbError> {
+    ask(conn, "", statement)?;
+    answer(conn).await
 }
 
 /// Why the server refuses a statement.

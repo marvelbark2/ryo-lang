@@ -272,12 +272,46 @@ fn set_options(stream: &TcpStream) -> io::Result<()> {
 
 #[cfg(unix)]
 fn keep_alive(stream: &TcpStream) -> io::Result<()> {
-    rustix::net::sockopt::set_socket_keepalive(stream, true).map_err(io::Error::from)
+    rustix::net::sockopt::set_socket_keepalive(stream, true)?;
+    #[cfg(target_os = "macos")]
+    if is_to_this_machine(stream)? {
+        rustix::net::sockopt::set_tcp_keepidle(stream, SILENCE_ON_THIS_MAC)?;
+    }
+    Ok(())
 }
 
 #[cfg(not(unix))]
 fn keep_alive(_: &TcpStream) -> io::Result<()> {
     Ok(())
+}
+
+/// How long a server on this Mac may be silent before the system asks
+/// whether its end of the connection is still there. The shortest time that
+/// can be set; the question and its answer do not leave the machine.
+///
+/// With the system's time, which is two hours, a reply could be awaited that
+/// long from a server that is gone, for macOS can keep its end from the
+/// client. A socket that is closed with something unread, by a server that
+/// dies or a proxy that ends, resets the connection. The client does not take
+/// that reset if it has yet to acknowledge the last bytes it was sent, which
+/// it puts off for a tenth of a second once the connection has been used for
+/// a while. And for some 200 ms the system mostly holds back another reset of
+/// that connection (as measured; `net.inet.tcp.rst_rlc_bucket_ms` seems to be
+/// the setting), so what the client then acknowledges can go unanswered.
+/// After that nothing happens by itself: the client has nothing left to send,
+/// and its socket stays open. Asked later, the system answers with a reset
+/// that is taken.
+///
+/// It is the server's system that withholds it, so this is for connections
+/// within one machine. Unix sockets do not have the fault.
+#[cfg(target_os = "macos")]
+const SILENCE_ON_THIS_MAC: Duration = Duration::from_secs(1);
+
+/// By a loopback address or by one of its own.
+#[cfg(target_os = "macos")]
+fn is_to_this_machine(stream: &TcpStream) -> io::Result<bool> {
+    let server = stream.peer_addr()?.ip();
+    Ok(server.is_loopback() || server == stream.local_addr()?.ip())
 }
 
 /// Asks for TLS and runs the handshake.
@@ -336,6 +370,12 @@ mod tests {
         assert!(!stream.nodelay().unwrap() && !alive());
         set_options(&stream).unwrap();
         assert!(stream.nodelay().unwrap() && alive());
+        // Here the server is on the same machine.
+        #[cfg(target_os = "macos")]
+        assert_eq!(
+            rustix::net::sockopt::tcp_keepidle(&stream).unwrap(),
+            SILENCE_ON_THIS_MAC
+        );
     }
 
     /// Every address of a host gets a part of the time that is left, and the

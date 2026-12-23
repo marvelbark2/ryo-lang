@@ -397,6 +397,76 @@ async fn a_loss_in_the_middle_of_the_writing_is_in_doubt() {
     server.finish();
 }
 
+/// A server that ends without a word, with a flight unread, right after a
+/// part of an answer to the one before. That the client hears of it is not
+/// certain on every system: macOS can lose this end if the client has not
+/// acknowledged the last bytes, which it puts off on a connection that has
+/// been used for a while.
+#[tokio::test]
+async fn an_end_that_the_system_does_not_tell() {
+    const BEFORE: usize = 40;
+    let server = serve(|mut peer| {
+        peer.log_in();
+        let answer = [select(&[1]), ready(b'I')].concat();
+        for _ in 0..BEFORE {
+            peer.until_sync();
+            peer.send(&answer);
+        }
+        peer.until_sync();
+        // The flight behind it comes, and all is acknowledged.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        peer.send(&answer[..answer.len() / 2]);
+    });
+    let mut conn = open(&server).await;
+    let select = one("SELECT");
+    let mut front = conn.send(&select, &mut Unprepared);
+    // Two are under way all the time.
+    for _ in 0..BEFORE {
+        let behind = conn.send(&select, &mut Unprepared);
+        assert!(conn.reply(&mut front).await.is_ok());
+        front = behind;
+    }
+    let behind = conn.send(&select, &mut Unprepared);
+    for mut pending in [front, behind] {
+        let limit = std::time::Duration::from_secs(20);
+        let reply = tokio::time::timeout(limit, conn.reply(&mut pending)).await;
+        let reply = reply.expect("the server has been gone for long");
+        let failure = reply.failure().unwrap();
+        assert_eq!(failure.kind(), ErrorKind::ConnectionLost);
+        assert_eq!((failure.step(), failure.is_in_doubt()), (0, true));
+    }
+    assert_not_sent(&mut conn).await;
+    server.finish();
+}
+
+/// The runtime that a connection was opened in has ended, and its socket with
+/// it, as when a worker ends whose connection another one uses. A flight that
+/// is sent then has not left: nothing offered it to the socket.
+#[test]
+fn a_connection_outlives_its_runtime() {
+    let runtime = || {
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        builder.enable_all().build().unwrap()
+    };
+    let server = serve(|mut peer| {
+        peer.log_in();
+        peer.until_sync();
+        peer.send(&[command("UPDATE 1"), ready(b'I')].concat());
+        peer.expect_end();
+    });
+    let (opener, other) = (runtime(), runtime());
+    let mut conn = opener.block_on(open(&server));
+    assert!(opener.block_on(conn.run(&one("UPDATE"))).is_ok());
+    drop(opener);
+    let reply = other.block_on(conn.run(&one("UPDATE")));
+    let failure = reply.failure().unwrap();
+    assert_eq!(failure.kind(), ErrorKind::ConnectionLost);
+    assert_eq!((failure.step(), failure.is_in_doubt()), (0, false));
+    other.block_on(assert_not_sent(&mut conn));
+    drop(conn);
+    server.finish();
+}
+
 /// Several flights at once: each has its own verdict.
 #[tokio::test]
 async fn each_flight_of_a_pipeline_has_its_own_verdict() {

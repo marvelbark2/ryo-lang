@@ -109,7 +109,7 @@ impl fmt::Debug for Password {
 /// | `sslmode` | `require`, `verify-ca`, `verify-full` (all: TLS, verified; the default) or `disable` |
 /// | `sslrootcert` | A PEM file, then the only source of trusted certificates |
 /// | `application_name` | The name the server shows for the connection |
-/// | `connect_timeout` | Whole seconds, 1 to 3600, for the whole opening; 10 if absent |
+/// | `connect_timeout` | Whole seconds, 1 to 3600, for the whole opening; 10 if absent (a pool allows up to a second more, see [`pool`](crate::pool)) |
 ///
 /// Everything else is an error ([`SettingsError`]): a parameter that is not
 /// in the table or is given twice, more than one host, a URL that is not

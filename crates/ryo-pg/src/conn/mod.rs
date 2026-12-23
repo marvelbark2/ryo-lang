@@ -85,6 +85,10 @@
 //!   long; that costs one system call for each flight that is awaited alone.
 //!   A server that never pauses does not hold a flight back for ever: what
 //!   was there when the flight was first awaited is read, and somewhat more.
+//! - **A server that is gone** ends every wait. The system tells of a socket
+//!   that was closed, and keepalive of a machine that disappeared, though
+//!   only after the system's times, often hours. macOS can fail to tell of a
+//!   server on the same machine; there keepalive asks after a second.
 //! - **A reply that does not fit the flight** (an answer out of its order, a
 //!   row of the wrong width, an unknown message) closes the connection: the
 //!   place in the stream is lost, and guessing could give one turn the rows

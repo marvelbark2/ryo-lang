@@ -75,12 +75,26 @@
 //! - **`SELECT pg_cancel_backend(…)`** on another session: it needs a free
 //!   session just when all may be busy, and the right to signal the process.
 //! - **Trying again** after a failure: the first request may still arrive.
-//! - **Telling "never sent" from "not known"** in the error: see above.
+//! - **Telling "never sent" from "not known"** in the error: see above. The
+//!   pool of this crate, which has a use for it, asks for that.
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::api::{DbError, Deadline};
 use crate::conn::{BackendKey, Channel, Conn, ConnectError, Connector, Peer};
+
+/// How a cancel request ended, for whoever wants to go on with the connection
+/// where that is safe.
+#[derive(Debug)]
+pub(crate) enum Outcome {
+    /// It is over, with the server's word for it.
+    Over,
+    /// No byte of it left: it stops nothing, now or later.
+    Unsent(DbError),
+    /// It left, or a part of it, and nobody has seen its end. It can still
+    /// stop whatever the session runs by then.
+    Stray(DbError),
+}
 
 /// Sends cancel requests for one session.
 ///
@@ -121,25 +135,39 @@ impl Canceller {
     /// The error has the kind [`Cancelled`](crate::api::ErrorKind::Cancelled)
     /// if the time was up, and otherwise says what went wrong on the way.
     pub async fn request(&self, deadline: Deadline) -> Result<(), DbError> {
+        match self.outcome(deadline, || ()).await {
+            Outcome::Over => Ok(()),
+            Outcome::Unsent(error) | Outcome::Stray(error) => Err(error),
+        }
+    }
+
+    /// The same as [`Canceller::request`], and tells a request that never left
+    /// from one whose end nobody saw. `leaves` is called right before the
+    /// first byte is written.
+    pub(crate) async fn outcome(&self, deadline: Deadline, leaves: impl FnOnce()) -> Outcome {
         let timeout = self.connector.settings().connect_timeout();
         let limit = Deadline::after(std::time::Instant::now(), timeout).min(deadline);
         let channel = match self.connector.dial(&self.peer, limit).await {
             Ok(channel) => channel,
             Err(error @ ConnectError::TimedOut { .. }) => {
-                return Err(DbError::cancelled(format!("no cancel request: {error}")));
+                let error = DbError::cancelled(format!("no cancel request: {error}"));
+                return Outcome::Unsent(error);
             }
-            Err(error) => return Err(error.into_db_error()),
+            Err(error) => return Outcome::Unsent(error.into_db_error()),
         };
+        leaves();
         let passed_on = self.pass_on(channel);
         let outcome = match limit.instant() {
             Some(end) => tokio::time::timeout_at(end.into(), passed_on).await,
             None => Ok(passed_on.await),
         };
-        outcome.unwrap_or_else(|_| {
-            Err(DbError::cancelled(
+        match outcome {
+            Ok(Ok(())) => Outcome::Over,
+            Ok(Err(error)) => Outcome::Stray(error),
+            Err(_) => Outcome::Stray(DbError::cancelled(
                 "the server did not confirm a cancel request in time",
-            ))
-        })
+            )),
+        }
     }
 
     async fn pass_on(&self, mut channel: Channel) -> Result<(), DbError> {

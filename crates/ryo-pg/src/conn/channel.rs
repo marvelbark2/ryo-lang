@@ -11,6 +11,7 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
 #[cfg(unix)]
 use tokio::net::UnixStream;
+use tokio::runtime::is_rt_shutdown_err;
 use tokio_rustls::client::TlsStream;
 
 /// The address a connection was made to: one address of the host, or the
@@ -188,6 +189,9 @@ impl<S: Look> Counted<S> {
     fn count_write(&mut self, outcome: &Poll<io::Result<usize>>, offered: usize) {
         match outcome {
             Poll::Ready(Ok(written)) => self.traffic.count_write(*written),
+            // The runtime that held the socket has ended. It says so in place
+            // of the write, so the socket was offered nothing.
+            Poll::Ready(Err(error)) if is_rt_shutdown_err(error) => {}
             Poll::Ready(Err(_)) if !self.inner.a_failure_takes_nothing() => {
                 self.unsure += offered as u64;
             }

@@ -350,7 +350,7 @@ impl<F: Borrow<Flight>> Pending<F> {
     }
 
     /// The reply when the connection is lost: the rule of
-    /// [`Failure`](crate::api::Failure).
+    /// [`Failure`].
     ///
     /// `reached` says whether any byte of the flight may have reached the
     /// socket. An error that the server reported first is kept, unless what

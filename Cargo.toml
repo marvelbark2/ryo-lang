@@ -100,7 +100,7 @@ toml = "0.8"
 # Command line
 clap = { version = "4", features = ["derive"] }
 # Async runtime
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1.50", features = ["full"] }
 futures-util = "0.3"
 # HTTP transport (ryo-http)
 http = "1"
