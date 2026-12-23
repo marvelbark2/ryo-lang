@@ -26,3 +26,8 @@ criterion = { workspace = true }
 [[bench]]
 name = "types"
 harness = false
+
+# Reading the signatures of the library: one entry, one with a choice, all.
+[[bench]]
+name = "sig_read"
+harness = false
