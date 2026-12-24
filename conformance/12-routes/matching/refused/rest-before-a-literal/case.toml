@@ -1,0 +1,7 @@
+# at main.ryo:1:5: "/reef/{trail...}/kelp"
+kind = "reject"
+title = "nothing may follow a rest parameter: a literal"
+rules = ["R-12.2-2"]
+
+[expect]
+rejected_by = ["R-12.2-2"]

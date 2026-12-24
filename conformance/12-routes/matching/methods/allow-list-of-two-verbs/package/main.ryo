@@ -1,0 +1,22 @@
+group with { public: true } {
+  post "/get-post" { 0 }
+  get "/get-post" { 0 }
+  put "/get-put" { 0 }
+  get "/get-put" { 0 }
+  patch "/get-patch" { 0 }
+  get "/get-patch" { 0 }
+  delete "/get-delete" { 0 }
+  get "/get-delete" { 0 }
+  put "/post-put" { 0 }
+  post "/post-put" { 0 }
+  patch "/post-patch" { 0 }
+  post "/post-patch" { 0 }
+  delete "/post-delete" { 0 }
+  post "/post-delete" { 0 }
+  patch "/put-patch" { 0 }
+  put "/put-patch" { 0 }
+  delete "/put-delete" { 0 }
+  put "/put-delete" { 0 }
+  delete "/patch-delete" { 0 }
+  patch "/patch-delete" { 0 }
+}

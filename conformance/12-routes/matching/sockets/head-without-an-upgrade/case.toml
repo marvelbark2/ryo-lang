@@ -1,0 +1,8 @@
+kind = "script"
+title = "a request for the head of a path that has only a socket is told to upgrade"
+rules = ["R-16.4-1", "R-12.13-1"]
+issues = ["SFI-376"]
+
+[[step]]
+request = { method = "HEAD", target = "/live" }
+expect = { status = 426, body = { text = "" } }

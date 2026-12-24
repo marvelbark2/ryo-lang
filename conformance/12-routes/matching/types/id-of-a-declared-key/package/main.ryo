@@ -1,0 +1,3 @@
+table Berth { number: int key }
+
+get "/berths/{berth}" (berth: id<Berth>) with { public: true } { berth }

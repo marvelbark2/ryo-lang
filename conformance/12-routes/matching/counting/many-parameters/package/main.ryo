@@ -1,0 +1,3 @@
+get "/{shore}/{bay}/{reef}/{zone}/{depth}/{side}/{ledge}/{cave}/{weed}/{leaf}/{vein}/{cell}" (cell: str, vein: str, leaf: str, weed: str, cave: str, ledge: str, side: str, depth: str, zone: str, reef: str, bay: str, shore: str) with { public: true } {
+  "{shore}-{bay}-{reef}-{zone}-{depth}-{side}-{ledge}-{cave}-{weed}-{leaf}-{vein}-{cell}"
+}

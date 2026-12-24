@@ -1,0 +1,25 @@
+kind = "script"
+title = "a mistake in the address or the verb is shown on the outer of two pages"
+rules = ["R-13.6-4", "R-13.6-T1-3", "R-13.6-T1-5"]
+issues = ["SFI-413"]
+
+[[step]]
+request = { target = "/reef/deep/%FF", headers = [["accept", "text/html"]] }
+expect = { status = 400, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>outer BadRequest 400</p>" } }
+
+[[step]]
+request = { target = "/reef/deep/dulse", headers = [["accept", "text/html"]] }
+expect = { status = 404, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>outer NotFound 404</p>" } }
+
+[[step]]
+request = { method = "POST", target = "/reef/deep/kelp", headers = [["accept", "text/html"]] }
+expect = { status = 405, headers_include = [["content-type", "text/html; charset=utf-8"], ["allow", "GET, HEAD, OPTIONS"]], body = { html = "<p>outer MethodNotAllowed 405</p>" } }
+
+[[step]]
+request = { target = "/reef/dulse", headers = [["accept", "text/html"]] }
+expect = { status = 404, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>outer NotFound 404</p>" } }
+
+# Nobody asks for a page here.
+[[step]]
+request = { target = "/reef/deep/dulse" }
+expect = { status = 404, headers_include = [["content-type", "application/problem+json"]] }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "the literal that a group contributes is compared like one of the route"
+rules = ["R-12.2-1", "R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"grouped kelp"' } }
+
+[[step]]
+request = { target = "/cove/kelp" }
+expect = { status = 200, body = { json = '"shore cove"' } }

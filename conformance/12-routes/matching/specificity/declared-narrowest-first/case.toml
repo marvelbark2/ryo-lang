@@ -1,0 +1,15 @@
+kind = "script"
+title = "a pattern written last gains nothing by it"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/reef/dulse" }
+expect = { status = 200, body = { json = '"weed"' } }
+
+[[step]]
+request = { target = "/reef/kelp/leaf" }
+expect = { status = 200, body = { json = '"trail"' } }

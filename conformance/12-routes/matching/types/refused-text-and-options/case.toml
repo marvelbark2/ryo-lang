@@ -1,0 +1,7 @@
+kind = "script"
+title = "a question for the verbs does not read the parameters"
+rules = ["R-12.2-10", "R-12.13-2"]
+
+[[step]]
+request = { method = "OPTIONS", target = "/reef/many" }
+expect = { status = 204, headers_include = [["allow", "GET, HEAD, OPTIONS"]], body = { text = "" } }

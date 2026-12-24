@@ -1,0 +1,8 @@
+kind = "script"
+title = "an upgrade asked of an unknown path finds nothing"
+rules = ["R-12.1-2", "R-12.2-9"]
+issues = ["SFI-377"]
+
+[[step]]
+connect = { conn = "a", target = "/dulse" }
+expect = { status = 404 }

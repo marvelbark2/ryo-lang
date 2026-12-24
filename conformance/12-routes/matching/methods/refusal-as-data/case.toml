@@ -1,0 +1,7 @@
+kind = "script"
+title = "the problem document of a refused method names the same verbs as the header"
+rules = ["R-12.2-9", "R-9.2-T1-5", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "DELETE", target = "/kelp" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]], body = { json = '{"type":"urn:ryo:error:method_not_allowed","title":"method not allowed","status":405,"instance":"urn:ryo:request:{{*}}","allow":["GET","HEAD","OPTIONS"]}' } }

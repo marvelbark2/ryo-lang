@@ -1,0 +1,11 @@
+kind = "script"
+title = "a rest parameter receives the remaining segments with slashes between them"
+rules = ["R-12.2-2", "R-12.2-6"]
+
+[[step]]
+request = { target = "/reef/deep/old/kelp" }
+expect = { status = 200, body = { json = '"deep/old/kelp"' } }
+
+[[step]]
+request = { target = "/reef/deep" }
+expect = { status = 200, body = { json = '"deep"' } }

@@ -1,0 +1,17 @@
+# A case cannot say from which address its requests come, but no machine has one
+# of the range that is trusted here: it is set aside for examples.
+kind = "script"
+title = "the name passed on by somebody who is not among the trusted proxies chooses nothing"
+rules = ["R-12.8-T1-14", "R-25.2-T1-8"]
+issues = ["SFI-8"]
+
+[setup]
+env = { APP_SECRET = "a passphrase of the conformance suite, never a real key" }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"], ["x-forwarded-for", "203.0.113.9"], ["x-forwarded-host", "reef.test"], ["x-forwarded-proto", "http"]] }
+expect = { status = 200, body = { json = '"any host"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"], ["x-forwarded-for", "203.0.113.9"], ["x-forwarded-host", "cove.test"], ["x-forwarded-proto", "http"]] }
+expect = { status = 200, body = { json = '"the reef"' } }

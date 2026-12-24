@@ -1,0 +1,8 @@
+# at main.ryo:1:5: "/reef/{weed}/{weed...}"
+kind = "reject"
+title = "a segment and the rest of the path cannot fill the same parameter"
+rules = ["R-12.2-3"]
+issues = ["SFI-383"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

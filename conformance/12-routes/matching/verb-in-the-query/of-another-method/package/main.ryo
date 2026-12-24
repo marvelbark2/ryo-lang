@@ -1,0 +1,5 @@
+get "/kelp" with { public: true } { "read" }
+
+put "/kelp" with { public: true } { "put" }
+
+delete "/kelp" with { public: true } { "deleted" }

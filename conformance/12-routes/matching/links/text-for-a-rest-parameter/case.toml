@@ -1,0 +1,3 @@
+kind = "accept"
+title = "plain text of several segments in an address may stand where the route has a rest parameter"
+rules = ["R-13.5-3"]

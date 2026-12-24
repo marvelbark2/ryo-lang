@@ -1,0 +1,11 @@
+kind = "script"
+title = "a single slash inside a group is the group itself"
+rules = ["R-12.2-1"]
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 200, body = { json = '"the group"' } }
+
+[[step]]
+request = { target = "/" }
+expect = { status = 404 }

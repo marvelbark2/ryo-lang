@@ -1,0 +1,3 @@
+post "/kelp" with { public: true } { "posted" }
+
+delete "/kelp" with { public: true } { "deleted" }

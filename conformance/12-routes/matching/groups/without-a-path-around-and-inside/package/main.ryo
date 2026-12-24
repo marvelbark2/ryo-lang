@@ -1,0 +1,8 @@
+group with { public: true } {
+  group "/reef" {
+    group {
+      get "/" { "the reef" }
+      get "/kelp" { "kelp" }
+    }
+  }
+}

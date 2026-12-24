@@ -1,0 +1,7 @@
+kind = "script"
+title = "the query of a redirect keeps its escapes and its order"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp/?next=%2Freef%2f&old=a+b&&old" }
+expect = { status = 308, headers_include = [["location", "/kelp?next=%2Freef%2f&old=a+b&&old"]] }

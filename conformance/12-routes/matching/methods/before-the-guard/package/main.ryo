@@ -1,0 +1,5 @@
+group {
+  require req.header("x-diver") != null else Unauthorized()
+
+  get "/kelp" { "kelp" }
+}

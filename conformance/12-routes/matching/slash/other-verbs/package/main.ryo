@@ -1,0 +1,5 @@
+put "/kelp" with { public: true } { "put" }
+
+patch "/kelp" with { public: true } { "patched" }
+
+delete "/kelp" with { public: true } { "deleted" }

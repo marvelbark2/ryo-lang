@@ -1,0 +1,7 @@
+kind = "script"
+title = "a route for all hosts takes a slash away on a host that has routes of its own"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp/", headers = [["host", "reef.test"]] }
+expect = { status = 308, headers_include = [["location", "/kelp"]] }

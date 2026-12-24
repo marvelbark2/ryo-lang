@@ -1,0 +1,4 @@
+get "/reef/{weed}" (weed: str) with { public: true } {
+  require weed != "kelp" else Conflict()
+  weed
+}

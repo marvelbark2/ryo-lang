@@ -1,0 +1,7 @@
+group "/reef" {
+  get "/deep/kelp" with { public: true } { "one" }
+}
+
+group "/reef/deep" {
+  get "/kelp" with { public: true } { "two" }
+}

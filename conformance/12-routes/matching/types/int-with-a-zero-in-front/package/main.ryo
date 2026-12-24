@@ -1,0 +1,1 @@
+get "/reef/{count}" (count: int) with { public: true } { count }

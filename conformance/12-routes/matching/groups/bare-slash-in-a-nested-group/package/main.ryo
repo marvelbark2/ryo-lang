@@ -1,0 +1,7 @@
+group "/reef" {
+  get "/" with { public: true } { "outer" }
+
+  group "/deep" {
+    get "/" with { public: true } { "inner" }
+  }
+}

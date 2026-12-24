@@ -1,0 +1,7 @@
+kind = "script"
+title = "a slash behind an unknown path changes nothing"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/dulse/" }
+expect = { status = 404 }

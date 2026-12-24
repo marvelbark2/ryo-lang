@@ -1,0 +1,11 @@
+kind = "script"
+title = "the verb that a form names in the query decides on the redirect"
+rules = ["R-12.2-5", "R-15.6-P1"]
+
+[[step]]
+request = { method = "POST", target = "/kelp/?_method=delete" }
+expect = { status = 308, headers_include = [["location", "/kelp?_method=delete"]] }
+
+[[step]]
+request = { method = "POST", target = "/kelp/" }
+expect = { status = 404 }

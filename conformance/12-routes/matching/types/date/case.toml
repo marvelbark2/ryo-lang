@@ -1,0 +1,11 @@
+kind = "script"
+title = "a day is read from year, month and day"
+rules = ["R-12.4-T1-1", "R-12.4-1", "R-24.2-T1-7"]
+
+[[step]]
+request = { target = "/tide/2026-02-28" }
+expect = { status = 200, body = { json = '"2026-02-28"' } }
+
+[[step]]
+request = { target = "/tide/2024-02-29" }
+expect = { status = 200, body = { json = '"2024-02-29"' } }

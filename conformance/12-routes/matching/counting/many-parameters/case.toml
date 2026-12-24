@@ -1,0 +1,11 @@
+kind = "script"
+title = "a dozen parameters of one path each get the segment in their place"
+rules = ["R-12.2-2", "R-12.2-6"]
+
+[[step]]
+request = { target = "/a/b/c/d/e/f/g/h/i/j/k/l" }
+expect = { status = 200, body = { json = '"a-b-c-d-e-f-g-h-i-j-k-l"' } }
+
+[[step]]
+request = { target = "/a/b/c/d/e/f/g/h/i/j/k" }
+expect = { status = 404 }

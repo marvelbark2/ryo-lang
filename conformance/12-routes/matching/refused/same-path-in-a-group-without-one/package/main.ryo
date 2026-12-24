@@ -1,0 +1,5 @@
+get "/" with { public: true } { "one" }
+
+group with { public: true } {
+  get "/" { "two" }
+}

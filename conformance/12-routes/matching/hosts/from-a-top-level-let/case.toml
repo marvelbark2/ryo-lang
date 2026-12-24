@@ -1,0 +1,11 @@
+kind = "script"
+title = "a host may be a value that the program names"
+rules = ["R-12.8-T1-14", "R-12.8-P1"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"the reef"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "harbour"]] }
+expect = { status = 200, body = { json = '"any host"' } }

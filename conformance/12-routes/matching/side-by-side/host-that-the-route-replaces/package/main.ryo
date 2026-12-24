@@ -1,0 +1,5 @@
+group with { public: true, host: "reef.test" } {
+  get "/kelp" with { host: "cove.test" } { "the cove" }
+}
+
+get "/kelp" with { public: true, host: "reef.test" } { "the reef" }

@@ -1,0 +1,23 @@
+kind = "script"
+title = "a path that no route takes is unknown for every method"
+rules = ["R-12.2-9"]
+
+[[step]]
+request = { target = "/dulse" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { method = "POST", target = "/dulse" }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "PUT", target = "/dulse" }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "PATCH", target = "/dulse" }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "DELETE", target = "/dulse" }
+expect = { status = 404 }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a request for the head of an unknown path finds nothing"
+rules = ["R-12.13-1", "R-12.2-9"]
+
+[[step]]
+request = { method = "HEAD", target = "/dulse" }
+expect = { status = 404, body = { text = "" } }

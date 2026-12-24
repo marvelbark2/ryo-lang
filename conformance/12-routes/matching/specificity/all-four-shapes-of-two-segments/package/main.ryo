@@ -1,0 +1,7 @@
+get "/{shore}/{weed}" (shore: str, weed: str) with { public: true } { "neither" }
+
+get "/{shore}/kelp" (shore: str) with { public: true } { "second" }
+
+get "/reef/{weed}" (weed: str) with { public: true } { "first" }
+
+get "/reef/kelp" with { public: true } { "both" }

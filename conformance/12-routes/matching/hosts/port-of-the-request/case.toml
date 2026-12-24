@@ -1,0 +1,11 @@
+kind = "script"
+title = "the port that a request names plays no part"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test:8443"]] }
+expect = { status = 200, body = { json = '"the reef"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test:80"]] }
+expect = { status = 200, body = { json = '"the reef"' } }

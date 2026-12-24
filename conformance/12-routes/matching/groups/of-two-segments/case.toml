@@ -1,0 +1,11 @@
+kind = "script"
+title = "a group may contribute several segments"
+rules = ["R-12.2-1", "R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/deep/kelp" }
+expect = { status = 200, body = { json = '"deep kelp"' } }
+
+[[step]]
+request = { target = "/reef/flat/kelp" }
+expect = { status = 200, body = { json = '"flat kelp"' } }

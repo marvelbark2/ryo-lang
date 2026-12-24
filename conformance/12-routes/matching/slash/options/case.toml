@@ -1,0 +1,7 @@
+kind = "script"
+title = "a question for the verbs is not redirected and finds no path with a slash behind it"
+rules = ["R-12.2-5", "R-12.13-2"]
+
+[[step]]
+request = { method = "OPTIONS", target = "/kelp/" }
+expect = { status = 404 }

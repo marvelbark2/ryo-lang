@@ -1,0 +1,19 @@
+kind = "script"
+title = "a parameter that names a field of a row gives way to a literal and to no wider pattern"
+rules = ["R-12.2-2", "R-12.2-7", "R-12.4-T1-2", "R-12.4-2"]
+needs = ["database"]
+
+[[step]]
+call = "seed"
+
+[[step]]
+request = { target = "/crabs/red" }
+expect = { status = 200, body = { json = '"the red one"' } }
+
+[[step]]
+request = { target = "/crabs/new" }
+expect = { status = 200, body = { json = '"a literal"' } }
+
+[[step]]
+request = { target = "/crabs/blue" }
+expect = { status = 404 }

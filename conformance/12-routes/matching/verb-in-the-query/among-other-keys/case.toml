@@ -1,0 +1,19 @@
+kind = "script"
+title = "the key that names a verb is found among others and not inside another"
+rules = ["R-15.6-P1"]
+
+[[step]]
+request = { method = "POST", target = "/kelp?depth=3&_method=delete" }
+expect = { status = 200, body = { json = '"deleted"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=delete&depth=3" }
+expect = { status = 200, body = { json = '"deleted"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp?old_method=delete" }
+expect = { status = 200, body = { json = '"posted"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp?depth=_method=delete" }
+expect = { status = 200, body = { json = '"posted"' } }

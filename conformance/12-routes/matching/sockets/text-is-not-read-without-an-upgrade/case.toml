@@ -1,0 +1,7 @@
+kind = "script"
+title = "a request without an upgrade is told so whatever the text for the parameter"
+rules = ["R-16.4-1", "R-12.2-10"]
+
+[[step]]
+request = { target = "/reef/many" }
+expect = { status = 426 }

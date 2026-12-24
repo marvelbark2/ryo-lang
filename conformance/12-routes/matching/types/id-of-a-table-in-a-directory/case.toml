@@ -1,0 +1,12 @@
+kind = "script"
+title = "the directory of a table is no part of the prefix of its ids"
+rules = ["R-17.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/crabs/crab_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 200, body = { json = '"crab_01h455vb4pex5vsknk084sn02q"' } }
+
+[[step]]
+request = { target = "/crabs/bay_crab_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }

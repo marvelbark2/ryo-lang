@@ -1,0 +1,8 @@
+kind = "script"
+title = "an id is read without a look at the rows when the table has no policy"
+rules = ["R-12.4-T1-1", "R-12.4-1", "R-24.2-T1-10", "R-17.4-2", "R-12.4-9"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/crabs/crab_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 200, body = { json = '"crab_01h455vb4pex5vsknk084sn02q"' } }

@@ -1,0 +1,12 @@
+kind = "script"
+title = "a path with bad text and an escaped slash is a bad request, in either order"
+rules = ["R-12.2-4"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/reef/%FF/a%2Fb" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/a%2Fb/%FF" }
+expect = { status = 400 }

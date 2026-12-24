@@ -1,0 +1,7 @@
+# at main.ryo:3:22: "/reef"
+kind = "reject"
+title = "an address that leaves a rest parameter without a segment is refused"
+rules = ["R-13.5-3", "R-12.2-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

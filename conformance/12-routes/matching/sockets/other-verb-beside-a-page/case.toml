@@ -1,0 +1,8 @@
+kind = "script"
+title = "the verbs of the pages at the path come before the call for an upgrade"
+rules = ["R-16.4-1", "R-12.2-9"]
+issues = ["SFI-376"]
+
+[[step]]
+request = { method = "POST", target = "/live" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }

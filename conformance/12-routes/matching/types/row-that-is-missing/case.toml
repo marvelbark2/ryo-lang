@@ -1,0 +1,12 @@
+kind = "script"
+title = "a path whose row does not exist is not passed on to another route"
+rules = ["R-12.4-T1-2", "R-12.4-2", "R-12.2-7"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/crabs/crab_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab_01h455vb4pex5vsknk084sn02q/claws" }
+expect = { status = 200, body = { json = '"crab_01h455vb4pex5vsknk084sn02q/claws"' } }

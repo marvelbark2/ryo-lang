@@ -1,0 +1,8 @@
+kind = "script"
+title = "an upgrade asked of a path that only takes submissions is refused like a read"
+rules = ["R-12.1-2", "R-12.2-9"]
+issues = ["SFI-377"]
+
+[[step]]
+connect = { conn = "a", target = "/live", version = "1.1" }
+expect = { status = 405, headers_include = [["allow", "POST, OPTIONS"]] }

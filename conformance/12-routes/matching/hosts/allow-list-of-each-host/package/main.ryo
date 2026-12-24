@@ -1,0 +1,5 @@
+get "/kelp" with { public: true, host: "reef.test" } { "the reef" }
+
+post "/kelp" with { public: true, host: "cove.test" } { "the cove" }
+
+delete "/kelp" with { public: true } { "any host" }

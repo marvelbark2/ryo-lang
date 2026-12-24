@@ -1,0 +1,7 @@
+kind = "script"
+title = "a slash written as an escape does not divide a path"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef%2Fkelp" }
+expect = { status = 404 }

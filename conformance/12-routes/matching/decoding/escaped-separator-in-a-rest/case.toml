@@ -1,0 +1,11 @@
+kind = "script"
+title = "a rest parameter receives no separator that was written as an escape"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/deep/old%2Fkelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/deep/old%5Ckelp" }
+expect = { status = 404 }

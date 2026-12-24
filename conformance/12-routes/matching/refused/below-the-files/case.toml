@@ -1,0 +1,7 @@
+# at main.ryo:1:5: "/assets/kelp"
+kind = "reject"
+title = "the place of the files served as they are is closed to routes"
+rules = ["R-14.9-1"]
+
+[expect]
+rejected_by = ["R-14.9-1"]

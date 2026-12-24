@@ -1,0 +1,5 @@
+group "/reef/deep" {
+  get "/{weed}" (weed: str) with { public: true } { "deep {weed}" }
+}
+
+get "/reef/{zone}/{weed}" (zone: str, weed: str) with { public: true } { "{zone} {weed}" }

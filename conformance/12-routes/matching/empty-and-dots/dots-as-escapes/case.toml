@@ -1,0 +1,15 @@
+kind = "script"
+title = "dots written as escapes are dots"
+rules = ["R-12.2-5", "R-12.2-4", "R-27-T1-15"]
+
+[[step]]
+request = { target = "/reef/%2e%2e/kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/.%2E/kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/%2E/kelp" }
+expect = { status = 404 }

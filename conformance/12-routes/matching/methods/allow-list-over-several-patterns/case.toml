@@ -1,0 +1,19 @@
+kind = "script"
+title = "the list joins the verbs of every pattern that takes the path"
+rules = ["R-12.2-9", "R-12.13-2"]
+
+[[step]]
+request = { method = "PUT", target = "/reef/kelp" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, POST, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "PUT", target = "/reef/dulse" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "PUT", target = "/cove/kelp" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }
+
+[[step]]
+request = { method = "OPTIONS", target = "/reef/kelp" }
+expect = { status = 204, headers_include = [["allow", "GET, HEAD, POST, DELETE, OPTIONS"]], body = { text = "" } }

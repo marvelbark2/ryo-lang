@@ -1,0 +1,15 @@
+kind = "script"
+title = "a pattern without a rest parameter takes neither a shorter nor a longer path"
+rules = ["R-12.2-6"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/kelp/leaf" }
+expect = { status = 404 }

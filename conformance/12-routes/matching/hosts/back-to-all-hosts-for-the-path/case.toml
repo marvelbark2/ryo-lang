@@ -1,0 +1,11 @@
+kind = "script"
+title = "a named host still serves the paths that only routes for all have"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/dulse", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"the reef"' } }

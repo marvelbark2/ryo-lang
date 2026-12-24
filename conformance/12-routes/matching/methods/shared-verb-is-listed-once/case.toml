@@ -1,0 +1,7 @@
+kind = "script"
+title = "a verb that several patterns of the path have is listed once"
+rules = ["R-12.2-9"]
+
+[[step]]
+request = { method = "PUT", target = "/reef/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }

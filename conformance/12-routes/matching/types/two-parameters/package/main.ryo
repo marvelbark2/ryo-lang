@@ -1,0 +1,3 @@
+enum Weed { dulse, laver }
+
+get "/reef/{count}/{weed}" (weed: Weed, count: int) with { public: true } { "{count} {weed}" }

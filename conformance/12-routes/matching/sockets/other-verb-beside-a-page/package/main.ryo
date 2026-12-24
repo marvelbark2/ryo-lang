@@ -1,0 +1,3 @@
+ws "/live" (conn: Socket<str, str>) with { public: true } { conn.send("socket") }
+
+get "/live" with { public: true } { "page" }

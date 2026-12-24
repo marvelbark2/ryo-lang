@@ -1,0 +1,7 @@
+group with { public: true } {
+  get "/get" { 0 }
+  post "/post" { 0 }
+  put "/put" { 0 }
+  patch "/patch" { 0 }
+  delete "/delete" { 0 }
+}

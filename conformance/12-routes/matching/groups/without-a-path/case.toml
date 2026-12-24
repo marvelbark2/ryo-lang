@@ -1,0 +1,11 @@
+kind = "script"
+title = "a group without a path leaves the paths inside it as they are"
+rules = ["R-12.2-1"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 200, body = { json = '"the root"' } }
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 200, body = { json = '"kelp"' } }

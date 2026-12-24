@@ -1,0 +1,13 @@
+# The second one is like a submission to a path that can only be read.
+kind = "script"
+title = "a slash behind the path of a page is taken away for a handshake that is a read and not for one that is none"
+rules = ["R-12.2-5", "R-12.2-9"]
+issues = ["SFI-377", "SFI-387"]
+
+[[step]]
+connect = { conn = "a", target = "/live/", version = "1.1" }
+expect = { status = 308, headers_include = [["location", "/live"]] }
+
+[[step]]
+connect = { conn = "b", target = "/live/", version = "2" }
+expect = { status = 404 }

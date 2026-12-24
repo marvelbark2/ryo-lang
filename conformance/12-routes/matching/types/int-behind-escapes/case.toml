@@ -1,0 +1,11 @@
+kind = "script"
+title = "a number may be written with escapes"
+rules = ["R-12.4-T1-1", "R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/%34%32" }
+expect = { status = 200, body = { json = "42" } }
+
+[[step]]
+request = { target = "/reef/%2D7" }
+expect = { status = 200, body = { json = "-7" } }

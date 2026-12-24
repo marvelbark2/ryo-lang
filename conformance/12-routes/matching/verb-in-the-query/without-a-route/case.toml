@@ -1,0 +1,7 @@
+kind = "script"
+title = "the verb that a submission names is refused where the path does not have it"
+rules = ["R-15.6-P1", "R-12.2-9"]
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=put" }
+expect = { status = 405, headers_include = [["allow", "POST, OPTIONS"]] }

@@ -1,0 +1,19 @@
+kind = "script"
+title = "escapes that make no valid text are a bad request"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/%FF" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/%80" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/%E6%B5" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/kelp%C3" }
+expect = { status = 400 }

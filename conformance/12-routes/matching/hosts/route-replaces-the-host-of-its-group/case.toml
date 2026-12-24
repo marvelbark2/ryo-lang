@@ -1,0 +1,11 @@
+kind = "script"
+title = "a host written on the route takes the place of the one on its group"
+rules = ["R-12.8-T1-14", "R-12.3-3"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 200, body = { json = '"the cove"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 404 }

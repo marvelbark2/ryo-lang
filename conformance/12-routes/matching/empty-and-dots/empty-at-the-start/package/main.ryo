@@ -1,0 +1,3 @@
+get "/kelp" with { public: true } { "kelp" }
+
+get "/{shore}/kelp" (shore: str) with { public: true } { "shore {shore}" }

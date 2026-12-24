@@ -1,0 +1,11 @@
+kind = "script"
+title = "even a rest parameter of the named host beats a literal of a route for all"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"the reef: reef/kelp"' } }
+
+[[step]]
+request = { target = "/reef/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }

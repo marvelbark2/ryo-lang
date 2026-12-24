@@ -1,0 +1,7 @@
+fn ReefPage(error: Error) -> html { <p>{error.name}</p> }
+
+group "/reef" with { public: true, error_page: ReefPage } {
+  get "/kelp" { "kelp" }
+}
+
+get "/pier" with { public: true } { "pier" }

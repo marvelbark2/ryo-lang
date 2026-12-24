@@ -1,0 +1,7 @@
+kind = "script"
+title = "a slash at the end of the query is not one at the end of the path"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp?next=/reef/" }
+expect = { status = 200, body = { json = '"kelp"' } }

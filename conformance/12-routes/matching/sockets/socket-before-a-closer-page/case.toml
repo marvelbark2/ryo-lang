@@ -1,0 +1,15 @@
+kind = "script"
+title = "an upgrade passes a closer page by and reaches the wider pattern of a socket"
+rules = ["R-12.2-7"]
+issues = ["SFI-376"]
+
+[[step]]
+connect = { conn = "a", target = "/reef/kelp" }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '"socket kelp"' }], closed = 1000 }
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"page"' } }

@@ -1,0 +1,12 @@
+kind = "script"
+title = "a rest parameter in front does not take the bare slash"
+rules = ["R-12.2-6"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 200, body = { json = '"reef"' } }

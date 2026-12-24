@@ -1,0 +1,20 @@
+kind = "script"
+title = "an id with the prefix of another table, or with none, is not found"
+rules = ["R-12.2-10", "R-17.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/crabs/eel_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab-01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }

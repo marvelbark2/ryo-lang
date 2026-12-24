@@ -1,0 +1,3 @@
+get "/kelp" with { public: true, host: env("REEF_HOST") } { "the reef" }
+
+get "/kelp" with { public: true } { "any host" }

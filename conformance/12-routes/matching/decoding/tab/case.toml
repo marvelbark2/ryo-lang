@@ -1,0 +1,7 @@
+kind = "script"
+title = "a tab is allowed in a segment"
+rules = ["R-12.2-4", "R-2.1-3"]
+
+[[step]]
+request = { target = "/reef/sea%09kelp" }
+expect = { status = 200, body = { json = '"sea\tkelp"' } }

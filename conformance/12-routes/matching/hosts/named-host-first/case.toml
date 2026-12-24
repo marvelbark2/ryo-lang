@@ -1,0 +1,11 @@
+kind = "script"
+title = "a route for one host goes before a route for all"
+rules = ["R-12.2-7", "R-12.8-T1-14"]
+
+[[step]]
+request = { target = "/", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"the reef"' } }
+
+[[step]]
+request = { target = "/", headers = [["host", "cove.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }

@@ -1,0 +1,7 @@
+# at main.ryo:1:5: "/reef/{weed}"
+kind = "reject"
+title = "a parameter that stands only in the path has no type"
+rules = ["R-12.2-3"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

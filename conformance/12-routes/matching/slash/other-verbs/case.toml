@@ -1,0 +1,15 @@
+kind = "script"
+title = "the three remaining verbs are redirected as well"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { method = "PUT", target = "/kelp/" }
+expect = { status = 308, headers_include = [["location", "/kelp"]] }
+
+[[step]]
+request = { method = "PATCH", target = "/kelp/" }
+expect = { status = 308, headers_include = [["location", "/kelp"]] }
+
+[[step]]
+request = { method = "DELETE", target = "/kelp/" }
+expect = { status = 308, headers_include = [["location", "/kelp"]] }

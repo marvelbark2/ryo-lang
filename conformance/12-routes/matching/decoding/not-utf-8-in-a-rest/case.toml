@@ -1,0 +1,11 @@
+kind = "script"
+title = "one bad segment under a rest parameter spoils the request"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/deep/%FF" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/%FF/deep" }
+expect = { status = 400 }

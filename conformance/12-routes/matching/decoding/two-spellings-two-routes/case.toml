@@ -1,0 +1,11 @@
+kind = "script"
+title = "two literals that differ in one capital are two routes"
+rules = ["R-12.2-6", "R-12.2-8"]
+
+[[step]]
+request = { target = "/Kelp" }
+expect = { status = 200, body = { json = '"capital"' } }
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 200, body = { json = '"small"' } }

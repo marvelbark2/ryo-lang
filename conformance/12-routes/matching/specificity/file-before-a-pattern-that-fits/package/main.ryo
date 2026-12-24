@@ -1,0 +1,3 @@
+get "/{shelf}/{name}" (shelf: str, name: str) with { public: true } { "{name} on {shelf}" }
+
+get "/{trail...}" (trail: str) with { public: true } { "all of {trail}" }

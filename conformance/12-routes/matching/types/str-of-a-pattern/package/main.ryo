@@ -1,0 +1,1 @@
+get "/reef/{code}" (code: str(re"[a-z]+-[0-9]+")) with { public: true } { code }

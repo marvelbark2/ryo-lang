@@ -1,0 +1,19 @@
+kind = "script"
+title = "a rest parameter answers for what a longer literal pattern leaves over"
+rules = ["R-12.2-7", "R-12.2-6"]
+
+[[step]]
+request = { target = "/reef/deep/dulse" }
+expect = { status = 200, body = { json = '"trail: deep/dulse"' } }
+
+[[step]]
+request = { target = "/reef/deep" }
+expect = { status = 200, body = { json = '"trail: deep"' } }
+
+[[step]]
+request = { target = "/reef/deep/kelp/leaf" }
+expect = { status = 200, body = { json = '"trail: deep/kelp/leaf"' } }
+
+[[step]]
+request = { target = "/reef/deep/kelp" }
+expect = { status = 200, body = { json = '"kelp itself"' } }

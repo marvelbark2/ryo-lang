@@ -1,0 +1,19 @@
+kind = "script"
+title = "a submission may name one of three other verbs in its query, in letters of either size"
+rules = ["R-15.6-P1"]
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=put" }
+expect = { status = 200, body = { json = '"put"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=PATCH" }
+expect = { status = 200, body = { json = '"patched"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=Delete" }
+expect = { status = 200, body = { json = '"deleted"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp" }
+expect = { status = 200, body = { json = '"posted"' } }

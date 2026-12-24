@@ -1,0 +1,20 @@
+kind = "script"
+title = "the id of a declared key is read like the key"
+rules = ["R-12.4-T1-1", "R-12.4-1", "R-17.4-3", "R-12.2-10"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/berths/7" }
+expect = { status = 200, body = { json = '"7"' } }
+
+[[step]]
+request = { target = "/berths/seven" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/berths/07" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/berths/berth_7" }
+expect = { status = 404 }

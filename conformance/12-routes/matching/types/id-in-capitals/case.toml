@@ -1,0 +1,17 @@
+kind = "script"
+title = "an id in capitals or with a look-alike letter is not found"
+rules = ["R-12.2-10", "R-17.4-2"]
+issues = ["SF-19"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/crabs/crab_01H455VB4PEX5VSKNK084SN02Q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab_o1h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab_0lh455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }

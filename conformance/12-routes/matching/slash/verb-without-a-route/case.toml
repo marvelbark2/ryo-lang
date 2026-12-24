@@ -1,0 +1,15 @@
+kind = "script"
+title = "no redirect where the path without the slash has only routes of other verbs"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { method = "POST", target = "/kelp/" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/dulse/" }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "HEAD", target = "/dulse/" }
+expect = { status = 404 }

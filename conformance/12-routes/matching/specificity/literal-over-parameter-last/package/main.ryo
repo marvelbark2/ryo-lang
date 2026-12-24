@@ -1,0 +1,3 @@
+get "/reef/{weed}" (weed: str) with { public: true } { "any weed: {weed}" }
+
+get "/reef/kelp" with { public: true } { "kelp itself" }

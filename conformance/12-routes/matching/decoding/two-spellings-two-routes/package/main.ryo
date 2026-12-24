@@ -1,0 +1,3 @@
+get "/Kelp" with { public: true } { "capital" }
+
+get "/kelp" with { public: true } { "small" }

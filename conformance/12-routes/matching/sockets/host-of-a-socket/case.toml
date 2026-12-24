@@ -1,0 +1,17 @@
+kind = "script"
+title = "a socket may belong to one host"
+rules = ["R-16.4-11", "R-12.8-T1-14", "R-12.2-7"]
+
+[[step]]
+connect = { conn = "a", target = "/live", headers = [["host", "reef.test"]] }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '"the reef"' }], closed = 1000 }
+
+[[step]]
+connect = { conn = "b", target = "/live", headers = [["host", "cove.test"]] }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "b", messages = [{ text = '"socket"' }], closed = 1000 }

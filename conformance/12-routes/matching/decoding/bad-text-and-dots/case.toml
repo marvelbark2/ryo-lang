@@ -1,0 +1,12 @@
+kind = "script"
+title = "a path with bad text and dots is a bad request, in either order"
+rules = ["R-12.2-4", "R-12.2-5"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/reef/%FF/.." }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/../%FF" }
+expect = { status = 400 }

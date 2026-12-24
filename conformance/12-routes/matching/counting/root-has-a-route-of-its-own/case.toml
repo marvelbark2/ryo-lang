@@ -1,0 +1,11 @@
+kind = "script"
+title = "the bare slash goes to the route written so"
+rules = ["R-12.2-6"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 200, body = { json = '"the root"' } }
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 200, body = { json = '"reef"' } }

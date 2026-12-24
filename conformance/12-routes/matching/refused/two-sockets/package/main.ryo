@@ -1,0 +1,3 @@
+ws "/live" (conn: Socket<str, str>) with { public: true } { conn.send("one") }
+
+ws "/live" (conn: Socket<int, int>) with { public: true } { conn.send(2) }

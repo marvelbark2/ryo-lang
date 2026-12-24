@@ -1,0 +1,7 @@
+kind = "script"
+title = "two dots lead to no other path and are given to no parameter"
+rules = ["R-12.2-5", "R-27-T1-15"]
+
+[[step]]
+request = { target = "/reef/deep/../kelp" }
+expect = { status = 404 }

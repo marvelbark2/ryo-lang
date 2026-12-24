@@ -1,0 +1,7 @@
+kind = "script"
+title = "a request for the head is answered like a read, less the body"
+rules = ["R-12.13-1"]
+
+[[step]]
+request = { method = "HEAD", target = "/kelp" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { text = "" } }

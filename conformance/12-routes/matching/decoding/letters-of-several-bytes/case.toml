@@ -1,0 +1,11 @@
+kind = "script"
+title = "escapes of several bytes give one letter"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/%E6%B5%B7%E8%8B%94" }
+expect = { status = 200, body = { json = '"海苔"' } }
+
+[[step]]
+request = { target = "/reef/%F0%9F%90%9A" }
+expect = { status = 200, body = { json = '"🐚"' } }

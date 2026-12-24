@@ -1,0 +1,7 @@
+kind = "script"
+title = "a slash written as an escape at the end is not taken away"
+rules = ["R-12.2-4", "R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp%2F" }
+expect = { status = 404 }

@@ -1,0 +1,3 @@
+post "/kelp" with { public: true } { "posted" }
+
+fn there() -> Path { "/kelp" }

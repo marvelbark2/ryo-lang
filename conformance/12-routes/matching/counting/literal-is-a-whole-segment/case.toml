@@ -1,0 +1,15 @@
+kind = "script"
+title = "a literal matches neither the start of a segment nor a longer one"
+rules = ["R-12.2-6"]
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/kel" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/kelps" }
+expect = { status = 404 }

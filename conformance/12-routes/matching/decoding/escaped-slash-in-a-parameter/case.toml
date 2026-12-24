@@ -1,0 +1,11 @@
+kind = "script"
+title = "a slash written as an escape reaches no parameter"
+rules = ["R-12.2-4", "R-27-T1-15"]
+
+[[step]]
+request = { target = "/reef/deep%2Fkelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/deep%2fkelp" }
+expect = { status = 404 }

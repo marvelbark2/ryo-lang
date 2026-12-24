@@ -1,0 +1,7 @@
+kind = "script"
+title = "an empty segment is neither skipped nor given to a parameter"
+rules = ["R-12.2-5", "R-12.2-6"]
+
+[[step]]
+request = { target = "/reef//kelp" }
+expect = { status = 404 }

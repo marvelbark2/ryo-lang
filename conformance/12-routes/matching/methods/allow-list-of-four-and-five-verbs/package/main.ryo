@@ -1,0 +1,27 @@
+group with { public: true } {
+  patch "/get-post-put-patch" { 0 }
+  put "/get-post-put-patch" { 0 }
+  post "/get-post-put-patch" { 0 }
+  get "/get-post-put-patch" { 0 }
+  delete "/get-post-put-delete" { 0 }
+  put "/get-post-put-delete" { 0 }
+  post "/get-post-put-delete" { 0 }
+  get "/get-post-put-delete" { 0 }
+  delete "/get-post-patch-delete" { 0 }
+  patch "/get-post-patch-delete" { 0 }
+  post "/get-post-patch-delete" { 0 }
+  get "/get-post-patch-delete" { 0 }
+  delete "/get-put-patch-delete" { 0 }
+  patch "/get-put-patch-delete" { 0 }
+  put "/get-put-patch-delete" { 0 }
+  get "/get-put-patch-delete" { 0 }
+  delete "/post-put-patch-delete" { 0 }
+  patch "/post-put-patch-delete" { 0 }
+  put "/post-put-patch-delete" { 0 }
+  post "/post-put-patch-delete" { 0 }
+  delete "/get-post-put-patch-delete" { 0 }
+  patch "/get-post-put-patch-delete" { 0 }
+  put "/get-post-put-patch-delete" { 0 }
+  post "/get-post-put-patch-delete" { 0 }
+  get "/get-post-put-patch-delete" { 0 }
+}

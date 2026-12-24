@@ -1,0 +1,3 @@
+ws "/reef/kelp" (conn: Socket<str, str>) with { public: true } { conn.send("socket") }
+
+get "/reef/{weed}" (weed: str) with { public: true } { "page {weed}" }

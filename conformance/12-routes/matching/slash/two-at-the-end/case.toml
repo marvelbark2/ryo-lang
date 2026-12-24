@@ -1,0 +1,7 @@
+kind = "script"
+title = "only one slash is ever taken away"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp//" }
+expect = { status = 404 }

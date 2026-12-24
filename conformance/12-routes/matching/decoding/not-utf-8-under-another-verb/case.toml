@@ -1,0 +1,12 @@
+kind = "script"
+title = "bad text is a bad request before the verb is looked at"
+rules = ["R-12.2-4", "R-12.2-9"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { method = "POST", target = "/reef/%FF" }
+expect = { status = 400 }
+
+[[step]]
+request = { method = "POST", target = "/reef/kelp" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }

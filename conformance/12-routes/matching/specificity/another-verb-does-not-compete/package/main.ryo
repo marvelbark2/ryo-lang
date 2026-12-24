@@ -1,0 +1,3 @@
+get "/reef/{weed}" (weed: str) with { public: true } { "read {weed}" }
+
+post "/reef/kelp" with { public: true } { "written" }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "a request goes to a wider pattern of its verb before it is refused"
+rules = ["R-12.2-9", "R-12.2-7"]
+
+[[step]]
+request = { method = "POST", target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"posted kelp"' } }
+
+[[step]]
+request = { method = "GET", target = "/reef/dulse" }
+expect = { status = 405, headers_include = [["allow", "POST, OPTIONS"]] }

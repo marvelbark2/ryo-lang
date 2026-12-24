@@ -1,0 +1,3 @@
+group "/reef" {
+  get "/" with { public: true } { "the group" }
+}

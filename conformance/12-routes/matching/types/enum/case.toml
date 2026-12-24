@@ -1,0 +1,31 @@
+kind = "script"
+title = "a case is read from its name, letter by letter"
+rules = ["R-12.2-10", "R-12.4-1", "R-24.2-T1-11"]
+
+[[step]]
+request = { target = "/reef/dulse" }
+expect = { status = 200, body = { json = '"dulse"' } }
+
+[[step]]
+request = { target = "/reef/sea_moss" }
+expect = { status = 200, body = { json = '"sea_moss"' } }
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/Dulse" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/sea-moss" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/.dulse" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/0" }
+expect = { status = 404 }

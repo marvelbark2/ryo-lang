@@ -1,0 +1,7 @@
+# at main.ryo:3:22: "/kelp/"
+kind = "reject"
+title = "an address with a slash too many leads to no route"
+rules = ["R-13.5-3"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

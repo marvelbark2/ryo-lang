@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an address is looked up with the paths of the groups in front"
+rules = ["R-13.5-3", "R-12.2-1"]

@@ -1,0 +1,15 @@
+kind = "script"
+title = "a method without a verb of its own is refused on a known path and unknown elsewhere"
+rules = ["R-12.2-9"]
+
+[[step]]
+request = { method = "PURGE", target = "/kelp" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }
+
+[[step]]
+request = { method = "TRACE", target = "/kelp" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }
+
+[[step]]
+request = { method = "PURGE", target = "/dulse" }
+expect = { status = 404 }

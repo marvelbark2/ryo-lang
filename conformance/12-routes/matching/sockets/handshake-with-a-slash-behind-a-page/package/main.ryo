@@ -1,0 +1,1 @@
+get "/live" with { public: true } { "page" }

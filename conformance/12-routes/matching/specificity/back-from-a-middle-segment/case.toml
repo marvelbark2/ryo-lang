@@ -1,0 +1,11 @@
+kind = "script"
+title = "a literal middle segment does not bind the search when the rest of its pattern fails"
+rules = ["R-12.2-7", "R-12.2-6"]
+
+[[step]]
+request = { target = "/reef/deep/dulse" }
+expect = { status = 200, body = { json = '"zone deep"' } }
+
+[[step]]
+request = { target = "/reef/deep/kelp" }
+expect = { status = 200, body = { json = '"the deep zone"' } }

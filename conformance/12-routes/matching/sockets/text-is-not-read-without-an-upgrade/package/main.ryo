@@ -1,0 +1,1 @@
+ws "/reef/{count}" (count: int, conn: Socket<str, str>) with { public: true } { conn.send("{count}") }

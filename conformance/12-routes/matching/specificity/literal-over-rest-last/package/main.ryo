@@ -1,0 +1,3 @@
+get "/reef/deep/{trail...}" (trail: str) with { public: true } { "trail: {trail}" }
+
+get "/reef/deep/kelp" with { public: true } { "kelp itself" }

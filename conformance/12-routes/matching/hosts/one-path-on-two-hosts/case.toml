@@ -1,0 +1,11 @@
+kind = "script"
+title = "two hosts share a path and keep their routes apart"
+rules = ["R-12.2-7", "R-12.2-8"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"the reef"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 200, body = { json = '"the cove"' } }

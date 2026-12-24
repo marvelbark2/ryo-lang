@@ -1,0 +1,15 @@
+kind = "script"
+title = "the paths of nested groups stand before that of the route, the outer one first"
+rules = ["R-12.2-1", "R-12.3-1"]
+
+[[step]]
+request = { target = "/reef/deep/kelp" }
+expect = { status = 200, body = { json = '"found"' } }
+
+[[step]]
+request = { target = "/deep/reef/kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 404 }

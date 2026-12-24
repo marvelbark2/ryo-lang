@@ -1,0 +1,11 @@
+kind = "script"
+title = "a literal is compared with the text that the escapes stand for"
+rules = ["R-12.2-4", "R-12.2-6"]
+
+[[step]]
+request = { target = "/k%65lp" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/%6B%65%6C%70" }
+expect = { status = 200, body = { json = '"kelp"' } }

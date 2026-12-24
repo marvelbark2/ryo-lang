@@ -1,0 +1,8 @@
+kind = "script"
+title = "two slashes at the end are no segment of a rest parameter"
+rules = ["R-12.2-5"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/reef/kelp//" }
+expect = { status = 404 }

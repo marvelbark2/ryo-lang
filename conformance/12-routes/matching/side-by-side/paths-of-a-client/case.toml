@@ -1,0 +1,11 @@
+kind = "script"
+title = "the paths of a client are no routes of the application"
+rules = ["R-12.2-8", "R-12.2-9"]
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/moss" }
+expect = { status = 404 }

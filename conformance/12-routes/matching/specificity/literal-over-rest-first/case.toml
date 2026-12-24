@@ -1,0 +1,11 @@
+kind = "script"
+title = "a literal wins over a rest parameter in the first segment"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 200, body = { json = '"the reef"' } }
+
+[[step]]
+request = { target = "/cove" }
+expect = { status = 200, body = { json = '"trail: cove"' } }

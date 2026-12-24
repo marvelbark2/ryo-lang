@@ -1,0 +1,23 @@
+kind = "script"
+title = "punctuation that needs no escape reaches the parameter as it is"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/kelp;old=1" }
+expect = { status = 200, body = { json = '"kelp;old=1"' } }
+
+[[step]]
+request = { target = "/reef/a:b@c" }
+expect = { status = 200, body = { json = '"a:b@c"' } }
+
+[[step]]
+request = { target = "/reef/$1,50!" }
+expect = { status = 200, body = { json = '"$1,50!"' } }
+
+[[step]]
+request = { target = "/reef/it's(here)*" }
+expect = { status = 200, body = { json = "\"it's(here)*\"" } }
+
+[[step]]
+request = { target = "/reef/a&b=c" }
+expect = { status = 200, body = { json = '"a&b=c"' } }

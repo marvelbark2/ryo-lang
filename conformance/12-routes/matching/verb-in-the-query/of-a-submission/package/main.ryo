@@ -1,0 +1,6 @@
+group "/kelp" with { public: true } {
+  post "/" { "posted" }
+  put "/" { "put" }
+  patch "/" { "patched" }
+  delete "/" { "deleted" }
+}

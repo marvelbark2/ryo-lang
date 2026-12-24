@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an address in the program may lead to a route of any verb"
+rules = ["R-13.5-3"]

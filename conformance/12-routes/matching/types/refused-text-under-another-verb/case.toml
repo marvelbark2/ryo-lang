@@ -1,0 +1,7 @@
+kind = "script"
+title = "a path whose text no parameter could read still has its verbs"
+rules = ["R-12.2-10", "R-12.2-9"]
+
+[[step]]
+request = { method = "POST", target = "/reef/many" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }

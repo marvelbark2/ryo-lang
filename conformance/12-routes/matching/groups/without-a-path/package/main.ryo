@@ -1,0 +1,4 @@
+group with { public: true } {
+  get "/" { "the root" }
+  get "/kelp" { "kelp" }
+}

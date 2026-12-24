@@ -1,0 +1,11 @@
+kind = "script"
+title = "an escaped question mark or number sign ends no path"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/a%3Fb" }
+expect = { status = 200, body = { json = '"a?b"' } }
+
+[[step]]
+request = { target = "/reef/a%23b?c=d" }
+expect = { status = 200, body = { json = '"a#b"' } }

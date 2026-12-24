@@ -1,0 +1,11 @@
+kind = "script"
+title = "the path of a group is reached without a slash and redirected with one"
+rules = ["R-12.2-5", "R-12.2-1"]
+
+[[step]]
+request = { target = "/reef/" }
+expect = { status = 308, headers_include = [["location", "/reef"]] }
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 200, body = { json = '"the group"' } }

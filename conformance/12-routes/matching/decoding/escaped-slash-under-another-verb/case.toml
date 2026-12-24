@@ -1,0 +1,7 @@
+kind = "script"
+title = "a path with an escaped slash is unknown for every verb"
+rules = ["R-12.2-4", "R-12.2-9"]
+
+[[step]]
+request = { method = "POST", target = "/reef/deep%2Fkelp" }
+expect = { status = 404 }

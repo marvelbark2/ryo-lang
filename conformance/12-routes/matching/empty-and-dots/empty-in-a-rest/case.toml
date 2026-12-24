@@ -1,0 +1,12 @@
+kind = "script"
+title = "a rest parameter receives no empty segment"
+rules = ["R-12.2-5"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/reef//kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/deep//kelp" }
+expect = { status = 404 }

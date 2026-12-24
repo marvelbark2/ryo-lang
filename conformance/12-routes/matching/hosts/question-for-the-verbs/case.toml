@@ -1,0 +1,15 @@
+kind = "script"
+title = "a question for the verbs is answered for the host that it names"
+rules = ["R-12.13-2", "R-12.2-9"]
+
+[[step]]
+request = { method = "OPTIONS", target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 204, headers_include = [["allow", "GET, HEAD, OPTIONS"]], body = { text = "" } }
+
+[[step]]
+request = { method = "OPTIONS", target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 204, headers_include = [["allow", "PUT, OPTIONS"]], body = { text = "" } }
+
+[[step]]
+request = { method = "OPTIONS", target = "/kelp", headers = [["host", "pier.test"]] }
+expect = { status = 404 }

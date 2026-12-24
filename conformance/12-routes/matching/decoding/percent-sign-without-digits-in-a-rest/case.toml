@@ -1,0 +1,8 @@
+kind = "script"
+title = "a percent sign without two digits is refused in a rest parameter too"
+rules = ["R-12.2-4"]
+issues = ["SFI-366"]
+
+[[step]]
+request = { target = "/reef/deep/100%" }
+expect = { status = 400 }

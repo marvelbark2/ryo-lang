@@ -1,0 +1,13 @@
+# The status is that of an unknown path, but here a route was found and could not
+# read its number.
+kind = "script"
+title = "a segment that is no number is shown on the inner of two pages"
+rules = ["R-13.6-T1-3", "R-12.3-3", "R-12.2-10"]
+
+[[step]]
+request = { target = "/reef/deep/kelp/many", headers = [["accept", "text/html"]] }
+expect = { status = 404, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>inner NotFound 404</p>" } }
+
+[[step]]
+request = { target = "/reef/deep/kelp/many/" }
+expect = { status = 308, headers_include = [["location", "/reef/deep/kelp/many"]] }

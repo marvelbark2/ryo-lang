@@ -1,0 +1,12 @@
+kind = "script"
+title = "bad text is a bad request even where no route is"
+rules = ["R-12.2-4"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/cove/%FF" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/cove/dulse" }
+expect = { status = 404 }

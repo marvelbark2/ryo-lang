@@ -1,0 +1,19 @@
+kind = "script"
+title = "the search goes back as far as it has to"
+rules = ["R-12.2-7", "R-12.2-6"]
+
+[[step]]
+request = { target = "/reef/deep/kelp/leaf" }
+expect = { status = 200, body = { json = '"one"' } }
+
+[[step]]
+request = { target = "/reef/deep/dulse/leaf" }
+expect = { status = 200, body = { json = '"two: deep"' } }
+
+[[step]]
+request = { target = "/reef/deep/laver/leaf" }
+expect = { status = 200, body = { json = '"three: reef"' } }
+
+[[step]]
+request = { target = "/reef/deep/laver/stem" }
+expect = { status = 200, body = { json = '"four: reef/deep/laver/stem"' } }

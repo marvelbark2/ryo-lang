@@ -1,0 +1,17 @@
+kind = "script"
+title = "among sockets the closest pattern wins"
+rules = ["R-12.2-7"]
+
+[[step]]
+connect = { conn = "a", target = "/reef/kelp" }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '"kelp itself"' }], closed = 1000 }
+
+[[step]]
+connect = { conn = "b", target = "/reef/sea%20kelp" }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "b", messages = [{ text = '"any: sea kelp"' }], closed = 1000 }

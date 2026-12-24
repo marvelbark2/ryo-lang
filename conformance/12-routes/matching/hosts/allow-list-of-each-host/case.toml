@@ -1,0 +1,15 @@
+kind = "script"
+title = "the verbs listed are those of the host asked for and of the routes for all"
+rules = ["R-12.2-9"]
+
+[[step]]
+request = { method = "PUT", target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "PUT", target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 405, headers_include = [["allow", "POST, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "PUT", target = "/kelp", headers = [["host", "pier.test"]] }
+expect = { status = 405, headers_include = [["allow", "DELETE, OPTIONS"]] }

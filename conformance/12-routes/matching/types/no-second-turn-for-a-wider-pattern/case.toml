@@ -1,0 +1,11 @@
+kind = "script"
+title = "text that a parameter refuses is not passed on to a wider pattern"
+rules = ["R-12.2-10", "R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/cove/kelp" }
+expect = { status = 200, body = { json = '"cove kelp"' } }

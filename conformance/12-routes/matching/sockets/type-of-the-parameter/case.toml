@@ -1,0 +1,14 @@
+kind = "script"
+title = "text that the parameter of a socket refuses is not found"
+rules = ["R-12.2-10", "R-16.4-1"]
+
+[[step]]
+connect = { conn = "a", target = "/reef/many" }
+expect = { status = 404 }
+
+[[step]]
+connect = { conn = "b", target = "/reef/12" }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "b", messages = [{ text = '"count 12"' }], closed = 1000 }

@@ -1,0 +1,19 @@
+kind = "script"
+title = "each parameter of a path is read by its own type"
+rules = ["R-12.4-T1-1", "R-12.4-1", "R-12.2-10"]
+
+[[step]]
+request = { target = "/reef/2/dulse" }
+expect = { status = 200, body = { json = '"2 dulse"' } }
+
+[[step]]
+request = { target = "/reef/dulse/2" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/2/kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/two/dulse" }
+expect = { status = 404 }

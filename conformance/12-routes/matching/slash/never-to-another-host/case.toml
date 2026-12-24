@@ -1,0 +1,12 @@
+kind = "script"
+title = "a path that begins like the name of a host is not redirected there"
+rules = ["R-12.2-5"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "//cove.test/" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "//cove.test/kelp/" }
+expect = { status = 404 }

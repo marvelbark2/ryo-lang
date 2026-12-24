@@ -1,0 +1,7 @@
+kind = "script"
+title = "a slash behind a known path is answered with the way to the path without it"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp/" }
+expect = { status = 308, headers_include = [["location", "/kelp"]] }

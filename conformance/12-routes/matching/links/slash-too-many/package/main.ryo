@@ -1,0 +1,3 @@
+get "/kelp" with { public: true } { "kelp" }
+
+fn there() -> Path { "/kelp/" }

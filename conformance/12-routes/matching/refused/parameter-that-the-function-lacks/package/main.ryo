@@ -1,0 +1,3 @@
+fn look_up(depth: int = 3) -> str { "at {depth}" }
+
+get "/reef/{weed}" with { public: true } => look_up

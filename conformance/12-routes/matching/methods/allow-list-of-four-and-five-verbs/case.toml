@@ -1,0 +1,27 @@
+kind = "script"
+title = "the verbs of a path are listed in a fixed order: every four, and all five"
+rules = ["R-12.2-9"]
+
+[[step]]
+request = { method = "DELETE", target = "/get-post-put-patch" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, POST, PUT, PATCH, OPTIONS"]] }
+
+[[step]]
+request = { method = "PATCH", target = "/get-post-put-delete" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, POST, PUT, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "PUT", target = "/get-post-patch-delete" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, POST, PATCH, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "POST", target = "/get-put-patch-delete" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, PUT, PATCH, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/post-put-patch-delete" }
+expect = { status = 405, headers_include = [["allow", "POST, PUT, PATCH, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "OPTIONS", target = "/get-post-put-patch-delete" }
+expect = { status = 204, headers_include = [["allow", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"]], body = { text = "" } }

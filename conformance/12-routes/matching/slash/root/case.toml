@@ -1,0 +1,11 @@
+kind = "script"
+title = "the bare slash is a path of its own and is not redirected"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 200, body = { json = '"the root"' } }
+
+[[step]]
+request = { target = "/?depth=3" }
+expect = { status = 200, body = { json = '"the root"' } }

@@ -1,0 +1,12 @@
+kind = "script"
+title = "a percent sign in a pattern is itself and begins no escape"
+rules = ["R-12.2-4", "R-12.2-6"]
+issues = ["SFI-379"]
+
+[[step]]
+request = { target = "/100%2525" }
+expect = { status = 200, body = { json = '"as written"' } }
+
+[[step]]
+request = { target = "/100%25" }
+expect = { status = 404 }

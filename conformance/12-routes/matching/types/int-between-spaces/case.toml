@@ -1,0 +1,11 @@
+kind = "script"
+title = "spaces around a number are not removed in a path"
+rules = ["R-12.2-10", "R-24.2-T1-2"]
+
+[[step]]
+request = { target = "/reef/%205" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/5%20" }
+expect = { status = 404 }

@@ -1,0 +1,1 @@
+get "/assets/kelp" with { public: true } { "kelp" }

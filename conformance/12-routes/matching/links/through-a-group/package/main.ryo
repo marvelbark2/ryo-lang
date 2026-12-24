@@ -1,0 +1,5 @@
+group "/reef" {
+  get "/{weed}" (weed: str) with { public: true } { weed }
+}
+
+fn there() -> Path { "/reef/kelp" }

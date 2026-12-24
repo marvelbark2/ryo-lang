@@ -1,0 +1,7 @@
+kind = "script"
+title = "a verb named in the body of a submission changes nothing"
+rules = ["R-15.6-P1"]
+
+[[step]]
+request = { method = "POST", target = "/kelp", body = { form = [["_method", "delete"]] } }
+expect = { status = 200, body = { json = '"posted"' } }

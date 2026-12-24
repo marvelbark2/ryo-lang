@@ -1,0 +1,11 @@
+kind = "script"
+title = "what follows the question mark changes no match"
+rules = ["R-12.2-4", "R-12.2-6"]
+
+[[step]]
+request = { target = "/kelp?next=/reef/deep" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/kelp?" }
+expect = { status = 200, body = { json = '"kelp"' } }

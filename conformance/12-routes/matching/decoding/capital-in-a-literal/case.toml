@@ -1,0 +1,19 @@
+kind = "script"
+title = "a literal is found only with the letters as they are written"
+rules = ["R-12.2-6"]
+
+[[step]]
+request = { target = "/Kelp" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/KELP" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/%4Belp" }
+expect = { status = 200, body = { json = '"kelp"' } }

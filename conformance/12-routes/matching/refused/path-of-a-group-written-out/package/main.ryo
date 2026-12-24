@@ -1,0 +1,5 @@
+group "/reef" {
+  get "/" with { public: true } { "one" }
+}
+
+get "/reef" with { public: true } { "two" }

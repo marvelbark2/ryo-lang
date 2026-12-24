@@ -1,0 +1,3 @@
+get "/{trail...}" (trail: str) with { public: true } { "trail: {trail}" }
+
+get "/{shore}/{more...}" (shore: str, more: str) with { public: true } { "{shore}, then {more}" }

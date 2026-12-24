@@ -1,0 +1,25 @@
+kind = "script"
+title = "an id has exactly its number of digits, all from its alphabet and none too large"
+rules = ["R-12.2-10", "R-17.4-2"]
+issues = ["SF-19"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/crabs/crab_01h455vb4pex5vsknk084sn02" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab_01h455vb4pex5vsknk084sn02q0" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab_01h455vb4pex5vsknk084sn02u" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab_81h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab_" }
+expect = { status = 404 }

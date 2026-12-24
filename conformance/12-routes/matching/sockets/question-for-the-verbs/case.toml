@@ -1,0 +1,8 @@
+kind = "script"
+title = "a socket adds no method to the list"
+rules = ["R-12.13-2", "R-12.2-9"]
+issues = ["SFI-376"]
+
+[[step]]
+request = { method = "OPTIONS", target = "/live" }
+expect = { status = 204, headers_include = [["allow", "OPTIONS"]], body = { text = "" } }

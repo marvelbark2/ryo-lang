@@ -1,0 +1,7 @@
+# at main.ryo:5:5: "/reef"
+kind = "reject"
+title = "the bare slash of a group is the same path as the one of the group written out"
+rules = ["R-12.2-8", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

@@ -1,0 +1,15 @@
+kind = "script"
+title = "a rest parameter receives no dots that stand for a place"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/reef/../kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/./kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/.." }
+expect = { status = 404 }

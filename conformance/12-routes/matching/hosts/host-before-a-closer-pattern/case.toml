@@ -1,0 +1,11 @@
+kind = "script"
+title = "the host is looked at before the segments: a parameter there beats a literal elsewhere"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"the reef: kelp"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "the query is carried over when the slash is taken away"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp/?depth=3&old=yes" }
+expect = { status = 308, headers_include = [["location", "/kelp?depth=3&old=yes"]] }

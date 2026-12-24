@@ -1,0 +1,16 @@
+kind = "script"
+title = "a slash too many is not taken away from a path that cannot be read"
+rules = ["R-12.2-5", "R-12.2-4"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/reef/deep%2Fkelp/" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/deep%5Ckelp/" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/%FF/" }
+expect = { status = 400 }

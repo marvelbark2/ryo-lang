@@ -1,0 +1,11 @@
+kind = "script"
+title = "with one literal each, the pattern whose literal stands further left wins"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"weed kelp"' } }
+
+[[step]]
+request = { target = "/cove/kelp" }
+expect = { status = 200, body = { json = '"shore cove"' } }

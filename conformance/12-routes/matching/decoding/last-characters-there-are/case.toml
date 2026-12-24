@@ -1,0 +1,15 @@
+kind = "script"
+title = "the last characters there are pass, and escapes for one beyond them do not"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/%F4%8F%BF%BF" }
+expect = { status = 200, body = { json = "\"\U0010ffff\"" } }
+
+[[step]]
+request = { target = "/reef/%EF%BF%BF" }
+expect = { status = 200, body = { json = "\"\uffff\"" } }
+
+[[step]]
+request = { target = "/reef/%F4%90%80%80" }
+expect = { status = 400 }

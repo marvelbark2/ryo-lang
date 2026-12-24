@@ -1,0 +1,3 @@
+get "/reef/{weed}" (weed: str) with { public: true } { "weed {weed}" }
+
+get "/{shore}/{count}" (shore: str, count: int) with { public: true } { "count {count}" }

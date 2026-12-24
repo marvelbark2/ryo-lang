@@ -1,0 +1,11 @@
+kind = "script"
+title = "a rest parameter does not match where nothing remains"
+rules = ["R-12.2-6"]
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/deep" }
+expect = { status = 200, body = { json = '"deep"' } }

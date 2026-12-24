@@ -1,0 +1,13 @@
+# The older version asks with GET, the newer one with CONNECT.
+kind = "script"
+title = "the version of HTTP decides how a page meets a handshake"
+rules = ["R-12.1-2", "R-12.2-9"]
+issues = ["SFI-377"]
+
+[[step]]
+connect = { conn = "a", target = "/live", version = "1.1" }
+expect = { status = 200, body = { json = '"page"' } }
+
+[[step]]
+connect = { conn = "b", target = "/live", version = "2" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }

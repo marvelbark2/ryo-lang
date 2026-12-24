@@ -1,0 +1,11 @@
+kind = "script"
+title = "among the routes of one host the closest pattern wins"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"kelp itself"' } }
+
+[[step]]
+request = { target = "/dulse", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"weed dulse"' } }

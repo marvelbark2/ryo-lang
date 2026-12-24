@@ -1,0 +1,7 @@
+get "/kelp" with { public: true } { "one" }
+
+get "/kelpie" with { public: true } { "two" }
+
+get "/kelp-bed" with { public: true } { "three" }
+
+get "/kelp/bed" with { public: true } { "four" }

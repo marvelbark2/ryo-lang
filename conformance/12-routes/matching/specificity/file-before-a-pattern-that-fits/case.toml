@@ -1,0 +1,25 @@
+# Neither path is written below the place of the files, so both are allowed.
+kind = "script"
+title = "the address of a file never reaches a route with parameters"
+rules = ["R-14.9-1", "R-12.2-6"]
+issues = ["SFI-389"]
+
+[[step]]
+request = { target = "/assets/kelp.txt" }
+expect = { status = 200, body = { text = "the file kelp" } }
+
+[[step]]
+request = { target = "/assets/dulse.txt" }
+expect = { status = 200, body = { json = '"dulse.txt on assets"' } }
+
+[[step]]
+request = { target = "/assets/deep/dulse.txt" }
+expect = { status = 200, body = { json = '"all of assets/deep/dulse.txt"' } }
+
+[[step]]
+request = { target = "/pier/kelp.txt" }
+expect = { status = 200, body = { json = '"kelp.txt on pier"' } }
+
+[[step]]
+request = { target = "/assets/deep/kelp.txt" }
+expect = { status = 200, body = { text = "the deep file" } }

@@ -1,0 +1,16 @@
+kind = "script"
+title = "the path of a socket for one host is unknown on the others"
+rules = ["R-16.4-11", "R-12.8-T1-14", "R-16.4-1"]
+issues = ["SFI-377"]
+
+[[step]]
+connect = { conn = "a", target = "/live", headers = [["host", "cove.test"]] }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/live", headers = [["host", "cove.test"]] }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/live", headers = [["host", "reef.test"]] }
+expect = { status = 426 }

@@ -1,0 +1,1 @@
+get "/reef/{zone}/{weed}" (zone: str, weed: str) with { public: true } { "{zone} {weed}" }

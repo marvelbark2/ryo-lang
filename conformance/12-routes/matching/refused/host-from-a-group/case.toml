@@ -1,0 +1,7 @@
+# at main.ryo:5:5: "/kelp"
+kind = "reject"
+title = "a host written on a group makes the same route as one written on the route"
+rules = ["R-12.2-8", "R-12.3-3"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

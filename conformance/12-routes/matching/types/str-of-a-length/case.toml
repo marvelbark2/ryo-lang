@@ -1,0 +1,23 @@
+kind = "script"
+title = "text is measured in characters against the length of its parameter"
+rules = ["R-12.2-10", "R-24.1-T1-1", "R-5.5-T1-3"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/reef/%C3%BC%C3%BC%C3%BC%C3%BC" }
+expect = { status = 200, body = { json = '"üüüü"' } }
+
+[[step]]
+request = { target = "/reef/k" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/dulse" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/%C3%BC" }
+expect = { status = 404 }

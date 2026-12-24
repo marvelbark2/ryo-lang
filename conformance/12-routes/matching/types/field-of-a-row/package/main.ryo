@@ -1,0 +1,12 @@
+table Crab { tag: str unique }
+
+pub fn seed() -> void {
+  Crab.insert({ tag: "red" })
+  Crab.insert({ tag: "new" })
+}
+
+get "/crabs/{crab.tag}" (crab: Crab) with { public: true } { "the {crab.tag} one" }
+
+get "/crabs/new" with { public: true } { "a literal" }
+
+get "/crabs/{trail...}" (trail: str) with { public: true } { trail }

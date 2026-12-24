@@ -1,0 +1,3 @@
+get "/reef/kelp" with { public: true } { "one" }
+
+get "/reef/kelp" with { public: true } { "two" }

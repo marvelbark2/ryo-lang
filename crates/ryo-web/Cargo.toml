@@ -1,6 +1,6 @@
 [package]
 name = "ryo-web"
-description = "The request pipeline of §12.5, contexts, responses, streams, sockets, topics, sessions and limits."
+description = "From a request to a handler of the program, and from its result to the response."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,3 +16,13 @@ ryo-codec = { workspace = true }
 ryo-http = { workspace = true }
 ryo-data = { workspace = true }
 ryo-plan = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+proptest = { workspace = true }
+# The processor time of a thread, for the tests of what a hostile input costs.
+rustix = { workspace = true, features = ["time"] }
+
+[[bench]]
+name = "router"
+harness = false

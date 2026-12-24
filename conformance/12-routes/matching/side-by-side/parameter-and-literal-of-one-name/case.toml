@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a parameter, a rest parameter and a literal of the same letters are three patterns"
+rules = ["R-12.2-8"]

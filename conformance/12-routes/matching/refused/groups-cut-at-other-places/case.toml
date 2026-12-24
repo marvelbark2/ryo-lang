@@ -1,0 +1,7 @@
+# at main.ryo:6:7: "/kelp"
+kind = "reject"
+title = "where a path is cut into groups does not matter"
+rules = ["R-12.2-8", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

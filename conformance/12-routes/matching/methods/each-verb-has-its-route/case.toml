@@ -1,0 +1,23 @@
+kind = "script"
+title = "five routes of one path answer to one method each"
+rules = ["R-12.1-2", "R-12.1-4"]
+
+[[step]]
+request = { method = "GET", target = "/kelp" }
+expect = { status = 200, body = { json = '"read"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp" }
+expect = { status = 200, body = { json = '"posted"' } }
+
+[[step]]
+request = { method = "PUT", target = "/kelp" }
+expect = { status = 200, body = { json = '"put"' } }
+
+[[step]]
+request = { method = "PATCH", target = "/kelp" }
+expect = { status = 200, body = { json = '"patched"' } }
+
+[[step]]
+request = { method = "DELETE", target = "/kelp" }
+expect = { status = 200, body = { json = '"deleted"' } }

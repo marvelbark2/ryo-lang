@@ -1,0 +1,11 @@
+kind = "script"
+title = "a parameter wins over a rest parameter in the last segment"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/deep/kelp" }
+expect = { status = 200, body = { json = '"one weed: kelp"' } }
+
+[[step]]
+request = { target = "/reef/deep/kelp/leaf" }
+expect = { status = 200, body = { json = '"trail: kelp/leaf"' } }

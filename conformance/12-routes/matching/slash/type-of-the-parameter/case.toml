@@ -1,0 +1,11 @@
+kind = "script"
+title = "the redirect does not ask whether the text suits the parameter"
+rules = ["R-12.2-5", "R-12.2-10"]
+
+[[step]]
+request = { target = "/reef/many/" }
+expect = { status = 308, headers_include = [["location", "/reef/many"]] }
+
+[[step]]
+request = { target = "/reef/many" }
+expect = { status = 404 }

@@ -1,0 +1,31 @@
+kind = "script"
+title = "literals that begin with the same letters stay different paths"
+rules = ["R-12.2-6"]
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 200, body = { json = '"one"' } }
+
+[[step]]
+request = { target = "/kelpie" }
+expect = { status = 200, body = { json = '"two"' } }
+
+[[step]]
+request = { target = "/kelp-bed" }
+expect = { status = 200, body = { json = '"three"' } }
+
+[[step]]
+request = { target = "/kelp/bed" }
+expect = { status = 200, body = { json = '"four"' } }
+
+[[step]]
+request = { target = "/kelpi" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/kelp-" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/kelp/be" }
+expect = { status = 404 }

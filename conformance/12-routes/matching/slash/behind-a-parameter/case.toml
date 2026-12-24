@@ -1,0 +1,7 @@
+kind = "script"
+title = "the slash is taken away behind a parameter too"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/reef/kelp/" }
+expect = { status = 308, headers_include = [["location", "/reef/kelp"]] }

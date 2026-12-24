@@ -1,0 +1,15 @@
+kind = "script"
+title = "a question for the verbs reads its path like any other request"
+rules = ["R-12.13-2", "R-12.2-4", "R-12.2-5"]
+
+[[step]]
+request = { method = "OPTIONS", target = "/reef/%FF" }
+expect = { status = 400 }
+
+[[step]]
+request = { method = "OPTIONS", target = "/reef/deep%2Fkelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "OPTIONS", target = "/reef/.." }
+expect = { status = 404 }

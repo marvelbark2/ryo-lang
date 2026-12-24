@@ -1,0 +1,11 @@
+kind = "script"
+title = "text that a parameter of the named host refuses is not passed on to a route for all"
+rules = ["R-12.2-10", "R-12.2-7"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }

@@ -1,0 +1,15 @@
+kind = "script"
+title = "text that looks like another type stays text"
+rules = ["R-12.4-T1-1", "R-12.4-1", "R-24.2-T1-5"]
+
+[[step]]
+request = { target = "/reef/007" }
+expect = { status = 200, body = { json = '"007"' } }
+
+[[step]]
+request = { target = "/reef/true" }
+expect = { status = 200, body = { json = '"true"' } }
+
+[[step]]
+request = { target = "/reef/null" }
+expect = { status = 200, body = { json = '"null"' } }

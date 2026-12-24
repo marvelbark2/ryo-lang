@@ -1,0 +1,7 @@
+kind = "script"
+title = "a rest parameter receives each of its segments decoded"
+rules = ["R-12.2-4", "R-12.2-2"]
+
+[[step]]
+request = { target = "/reef/sea%20kelp/old%3F/%C3%BC" }
+expect = { status = 200, body = { json = '"sea kelp/old?/ü"' } }

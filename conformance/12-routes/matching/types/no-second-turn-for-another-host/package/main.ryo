@@ -1,0 +1,3 @@
+get "/{count}" (count: int) with { public: true, host: "reef.test" } { "count {count}" }
+
+get "/kelp" with { public: true } { "any host" }

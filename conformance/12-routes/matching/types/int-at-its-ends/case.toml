@@ -1,0 +1,23 @@
+kind = "script"
+title = "the ends of the range of whole numbers are read and nothing beyond them"
+rules = ["R-12.2-10", "R-24.2-T1-2"]
+
+[[step]]
+request = { target = "/reef/9223372036854775807" }
+expect = { status = 200, body = { json = '"9223372036854775807"' } }
+
+[[step]]
+request = { target = "/reef/-9223372036854775808" }
+expect = { status = 200, body = { json = '"-9223372036854775808"' } }
+
+[[step]]
+request = { target = "/reef/9223372036854775808" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/-9223372036854775809" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/100000000000000000000000" }
+expect = { status = 404 }

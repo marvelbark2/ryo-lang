@@ -1,0 +1,12 @@
+kind = "script"
+title = "a line feed, alone or behind a carriage return, is allowed in a segment"
+rules = ["R-12.2-4", "R-2.1-3"]
+issues = ["SFI-368"]
+
+[[step]]
+request = { target = "/reef/sea%0Akelp" }
+expect = { status = 200, body = { json = '"sea\nkelp"' } }
+
+[[step]]
+request = { target = "/reef/sea%0D%0Akelp" }
+expect = { status = 200, body = { json = '"sea\r\nkelp"' } }

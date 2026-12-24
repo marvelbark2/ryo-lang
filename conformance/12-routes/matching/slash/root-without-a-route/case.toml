@@ -1,0 +1,7 @@
+kind = "script"
+title = "the bare slash without a route is unknown"
+rules = ["R-12.2-5", "R-12.2-9"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 404 }

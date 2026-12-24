@@ -1,0 +1,3 @@
+post "/kelp" with { public: true, host: "reef.test" } { "the reef" }
+
+get "/kelp" with { public: true } { "any host" }

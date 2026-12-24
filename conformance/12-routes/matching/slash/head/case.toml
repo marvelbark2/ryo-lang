@@ -1,0 +1,7 @@
+kind = "script"
+title = "a request for the head alone is redirected by the route for reading"
+rules = ["R-12.2-5", "R-12.13-1"]
+
+[[step]]
+request = { method = "HEAD", target = "/kelp/" }
+expect = { status = 308, headers_include = [["location", "/kelp"]], body = { text = "" } }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "a route that names a function takes part like any other"
+rules = ["R-12.1-3", "R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/dulse" }
+expect = { status = 200, body = { json = '"looked up dulse"' } }
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"kelp itself"' } }

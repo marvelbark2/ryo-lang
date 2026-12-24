@@ -1,0 +1,11 @@
+kind = "script"
+title = "a closer pattern of another verb takes no request away"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"read kelp"' } }
+
+[[step]]
+request = { method = "POST", target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"written"' } }

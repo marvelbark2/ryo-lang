@@ -1,0 +1,15 @@
+kind = "script"
+title = "a single slash inside a nested group is all its group paths"
+rules = ["R-12.2-1", "R-12.3-1"]
+
+[[step]]
+request = { target = "/reef/deep" }
+expect = { status = 200, body = { json = '"inner"' } }
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 200, body = { json = '"outer"' } }
+
+[[step]]
+request = { target = "/deep" }
+expect = { status = 404 }

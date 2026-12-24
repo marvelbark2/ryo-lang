@@ -1,0 +1,11 @@
+kind = "script"
+title = "a route of the named host with another verb does not stand in the way"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"the reef"' } }

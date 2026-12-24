@@ -1,0 +1,18 @@
+kind = "script"
+title = "a handshake reads its path like any other request"
+rules = ["R-12.2-4", "R-16.4-1"]
+
+[[step]]
+connect = { conn = "a", target = "/reef/%FF" }
+expect = { status = 400 }
+
+[[step]]
+connect = { conn = "b", target = "/reef/deep%2Fkelp" }
+expect = { status = 404 }
+
+[[step]]
+connect = { conn = "c", target = "/reef/kelp" }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "c", messages = [{ text = '"kelp"' }], closed = 1000 }

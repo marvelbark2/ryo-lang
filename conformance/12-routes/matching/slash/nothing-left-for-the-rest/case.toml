@@ -1,0 +1,7 @@
+kind = "script"
+title = "no redirect where a rest parameter would be left with nothing"
+rules = ["R-12.2-5", "R-12.2-6"]
+
+[[step]]
+request = { target = "/reef/" }
+expect = { status = 404 }

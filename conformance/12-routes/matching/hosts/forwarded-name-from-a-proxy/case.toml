@@ -1,0 +1,17 @@
+# A case cannot say from which address its requests come. So every address is a
+# proxy here but those from 200.0.0.0 to 207.255.255.255, where the visitor is.
+kind = "script"
+title = "the name that a trusted proxy passes on chooses the route"
+rules = ["R-12.8-T1-14", "R-25.2-T1-8"]
+issues = ["SFI-8"]
+
+[setup]
+env = { APP_SECRET = "a passphrase of the conformance suite, never a real key" }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"], ["x-forwarded-for", "203.0.113.9"], ["x-forwarded-host", "reef.test"], ["x-forwarded-proto", "http"]] }
+expect = { status = 200, body = { json = '"the reef"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }

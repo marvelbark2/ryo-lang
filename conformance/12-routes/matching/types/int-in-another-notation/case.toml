@@ -1,0 +1,31 @@
+kind = "script"
+title = "only plain digits are a whole number"
+rules = ["R-12.2-10", "R-24.2-T1-2"]
+
+[[step]]
+request = { target = "/reef/1e3" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/0x10" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/4.0" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/1_000" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/1,000" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/-" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/many" }
+expect = { status = 404 }

@@ -1,0 +1,23 @@
+kind = "script"
+title = "a day in any other notation is not found"
+rules = ["R-12.2-10", "R-24.2-T1-7"]
+
+[[step]]
+request = { target = "/tide/2026-2-3" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/tide/20260203" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/tide/03-02-2026" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/tide/2026-02-03T00:00:00Z" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/tide/today" }
+expect = { status = 404 }

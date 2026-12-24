@@ -1,0 +1,1 @@
+get "/tide/{day}" (day: date) with { public: true } { day }

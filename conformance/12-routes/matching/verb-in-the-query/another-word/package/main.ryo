@@ -1,0 +1,3 @@
+get "/kelp" with { public: true } { "read" }
+
+post "/kelp" with { public: true } { "posted" }

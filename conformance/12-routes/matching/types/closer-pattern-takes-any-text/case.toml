@@ -1,0 +1,11 @@
+kind = "script"
+title = "the closer pattern answers although a wider one would read a number"
+rules = ["R-12.2-10", "R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/12" }
+expect = { status = 200, body = { json = '"weed 12"' } }
+
+[[step]]
+request = { target = "/cove/12" }
+expect = { status = 200, body = { json = '"count 12"' } }

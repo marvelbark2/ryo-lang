@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route that replaces the host of its group leaves that host to another route"
+rules = ["R-12.2-8", "R-12.3-3"]

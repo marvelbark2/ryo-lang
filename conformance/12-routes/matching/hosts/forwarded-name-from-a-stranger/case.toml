@@ -1,0 +1,12 @@
+kind = "script"
+title = "a forwarding header does not choose the host when no proxy is trusted"
+rules = ["R-12.8-T1-14", "R-25.2-T1-8"]
+issues = ["SFI-8"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"], ["x-forwarded-host", "reef.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"], ["forwarded", "host=reef.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }

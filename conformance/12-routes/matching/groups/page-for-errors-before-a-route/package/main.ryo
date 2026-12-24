@@ -1,0 +1,11 @@
+fn OuterPage(error: Error) -> html { <p>outer {error.name} {error.status}</p> }
+
+fn InnerPage(error: Error) -> html { <p>inner {error.name} {error.status}</p> }
+
+group "/reef" with { public: true, error_page: OuterPage } {
+  group "/deep" with { error_page: InnerPage } {
+    get "/kelp" { "kelp" }
+
+    get "/kelp/{count}" (count: int) { count }
+  }
+}

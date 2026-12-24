@@ -1,0 +1,12 @@
+kind = "script"
+title = "a dot at the end makes another name"
+rules = ["R-12.2-7"]
+issues = ["SFI-379"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test."]] }
+expect = { status = 200, body = { json = '"any host"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 200, body = { json = '"the reef"' } }

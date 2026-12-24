@@ -1,0 +1,7 @@
+# at main.ryo:5:5: "/reef/kelp"
+kind = "reject"
+title = "a path put together from a group is the same as one written out"
+rules = ["R-12.2-8", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

@@ -1,0 +1,5 @@
+get "/" with { public: true } { "the root" }
+
+get "/reef" with { public: true } { "the reef" }
+
+get "/reef/{weed}" (weed: str) with { public: true } { "weed {weed}" }

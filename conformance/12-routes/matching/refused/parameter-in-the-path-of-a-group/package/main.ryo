@@ -1,0 +1,3 @@
+group "/{shore}" {
+  get "/kelp" (shore: str) with { public: true } { shore }
+}

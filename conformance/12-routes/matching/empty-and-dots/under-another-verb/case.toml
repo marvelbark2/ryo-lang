@@ -1,0 +1,19 @@
+kind = "script"
+title = "a path with an empty segment or with dots is unknown for every verb"
+rules = ["R-12.2-5", "R-12.2-9"]
+
+[[step]]
+request = { method = "POST", target = "/reef//kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "POST", target = "/reef/./kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "POST", target = "/reef/../kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "POST", target = "/reef/deep/kelp" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }

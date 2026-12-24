@@ -1,0 +1,7 @@
+kind = "script"
+title = "a literal written with escapes still wins over a parameter"
+rules = ["R-12.2-4", "R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/%6Belp" }
+expect = { status = 200, body = { json = '"kelp itself"' } }

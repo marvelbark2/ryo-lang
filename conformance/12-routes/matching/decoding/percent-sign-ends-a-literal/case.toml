@@ -1,0 +1,8 @@
+kind = "script"
+title = "a pattern may end with a percent sign"
+rules = ["R-12.2-4", "R-12.2-6"]
+issues = ["SFI-379"]
+
+[[step]]
+request = { target = "/100%25" }
+expect = { status = 200, body = { json = '"all"' } }

@@ -1,0 +1,5 @@
+get "/{shore}/kelp" (shore: str) with { public: true } { "shore {shore}" }
+
+group "/reef" {
+  get "/{weed}" (weed: str) with { public: true } { "grouped {weed}" }
+}

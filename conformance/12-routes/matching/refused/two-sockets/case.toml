@@ -1,0 +1,7 @@
+# at main.ryo:3:4: "/live"
+kind = "reject"
+title = "two sockets cannot share a path"
+rules = ["R-12.2-8"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

@@ -1,0 +1,3 @@
+group "/reef/{trail...}" {
+  get "/" (trail: str) with { public: true } { trail }
+}

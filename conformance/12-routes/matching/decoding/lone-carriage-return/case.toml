@@ -1,0 +1,12 @@
+kind = "script"
+title = "a carriage return without its line feed is a bad request"
+rules = ["R-12.2-4", "R-2.1-3"]
+issues = ["SFI-368"]
+
+[[step]]
+request = { target = "/reef/sea%0Dkelp" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/kelp%0D" }
+expect = { status = 400 }

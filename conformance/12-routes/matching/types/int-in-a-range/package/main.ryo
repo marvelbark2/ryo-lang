@@ -1,0 +1,1 @@
+get "/reef/{depth}" (depth: int(1..10)) with { public: true } { depth }

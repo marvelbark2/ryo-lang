@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the query of an address is not compared with any route"
+rules = ["R-13.5-3"]

@@ -1,0 +1,7 @@
+# at main.ryo:3:22: "/Kelp"
+kind = "reject"
+title = "an address is compared with the letters as they are written"
+rules = ["R-13.5-3", "R-12.2-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

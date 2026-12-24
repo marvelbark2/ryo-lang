@@ -1,0 +1,3 @@
+get "/reef/{trail...}" (trail: str) with { public: true } { "trail: {trail}" }
+
+get "/reef/{zone}/kelp" (zone: str) with { public: true } { "one zone: {zone}" }

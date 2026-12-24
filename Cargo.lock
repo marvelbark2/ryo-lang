@@ -2398,6 +2398,9 @@ dependencies = [
 name = "ryo-web"
 version = "0.2.0-dev"
 dependencies = [
+ "criterion",
+ "proptest",
+ "rustix",
  "ryo-codec",
  "ryo-data",
  "ryo-http",

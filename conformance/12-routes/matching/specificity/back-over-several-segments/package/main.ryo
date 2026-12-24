@@ -1,0 +1,7 @@
+get "/reef/deep/kelp/leaf" with { public: true } { "one" }
+
+get "/reef/{zone}/dulse/leaf" (zone: str) with { public: true } { "two: {zone}" }
+
+get "/{shore}/deep/laver/leaf" (shore: str) with { public: true } { "three: {shore}" }
+
+get "/{trail...}" (trail: str) with { public: true } { "four: {trail}" }

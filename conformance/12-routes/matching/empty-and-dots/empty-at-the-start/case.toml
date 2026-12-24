@@ -1,0 +1,7 @@
+kind = "script"
+title = "two slashes in front are not one"
+rules = ["R-12.2-5", "R-12.2-6"]
+
+[[step]]
+request = { target = "//kelp" }
+expect = { status = 404 }

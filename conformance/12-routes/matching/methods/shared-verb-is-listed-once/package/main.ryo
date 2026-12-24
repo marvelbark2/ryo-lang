@@ -1,0 +1,5 @@
+get "/{trail...}" (trail: str) with { public: true } { "trail" }
+
+get "/reef/{weed}" (weed: str) with { public: true } { "weed" }
+
+get "/reef/kelp" with { public: true, host: "reef.test" } { "kelp" }

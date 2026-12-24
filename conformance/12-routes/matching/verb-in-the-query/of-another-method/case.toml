@@ -1,0 +1,11 @@
+kind = "script"
+title = "only a submission changes its verb"
+rules = ["R-15.6-P1"]
+
+[[step]]
+request = { target = "/kelp?_method=delete" }
+expect = { status = 200, body = { json = '"read"' } }
+
+[[step]]
+request = { method = "PUT", target = "/kelp?_method=delete" }
+expect = { status = 200, body = { json = '"put"' } }

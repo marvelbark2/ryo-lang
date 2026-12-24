@@ -1,0 +1,7 @@
+# at main.ryo:4:7: "/"
+kind = "reject"
+title = "a group without a path does not make another path of the one inside it"
+rules = ["R-12.2-8", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

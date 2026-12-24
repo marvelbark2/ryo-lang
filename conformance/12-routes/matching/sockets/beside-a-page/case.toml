@@ -1,0 +1,15 @@
+kind = "script"
+title = "one path may serve sockets and pages, and the upgrade decides"
+rules = ["R-12.1-2", "R-12.2-8", "R-16.4-1"]
+issues = ["SFI-376"]
+
+[[step]]
+connect = { conn = "a", target = "/live" }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '"socket"' }], closed = 1000 }
+
+[[step]]
+request = { target = "/live" }
+expect = { status = 200, body = { json = '"page"' } }

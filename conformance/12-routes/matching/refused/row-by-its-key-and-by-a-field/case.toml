@@ -1,0 +1,9 @@
+# at main.ryo:5:5: "/crabs/{crab.tag}"
+kind = "reject"
+title = "a row found by its key and a row found by a field cannot share a place"
+rules = ["R-12.2-8", "R-12.2-2"]
+issues = ["SFI-384"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

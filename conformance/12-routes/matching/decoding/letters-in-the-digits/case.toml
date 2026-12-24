@@ -1,0 +1,15 @@
+kind = "script"
+title = "the digits of an escape may be small or capital letters"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/gr%C3%BCn" }
+expect = { status = 200, body = { json = '"green"' } }
+
+[[step]]
+request = { target = "/gr%c3%bcn" }
+expect = { status = 200, body = { json = '"green"' } }
+
+[[step]]
+request = { target = "/gr%c3%BCn" }
+expect = { status = 200, body = { json = '"green"' } }

@@ -1,0 +1,7 @@
+# at inner/more.ryo:1:5: "/reef/kelp"
+kind = "reject"
+title = "two routes of one path meet although they stand in two modules"
+rules = ["R-12.2-8", "R-12.1-4"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

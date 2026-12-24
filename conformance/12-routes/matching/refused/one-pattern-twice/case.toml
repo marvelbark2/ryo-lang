@@ -1,0 +1,7 @@
+# at main.ryo:3:5: "/reef/kelp"
+kind = "reject"
+title = "one verb and one path cannot have two routes"
+rules = ["R-12.2-8"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

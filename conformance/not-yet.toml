@@ -322,6 +322,11 @@
 "04-names/visibility/surface-of-a-package" = "T-TL-05"
 
 # Routes: what only the whole table of them shows, what a safe one may do, and where there is a request.
+"12-routes/matching/links" = "T-WB-03"
+"12-routes/matching/refused" = "T-WB-01"
+"12-routes/matching/side-by-side/host-that-the-route-replaces" = "T-WB-01"
+"12-routes/matching/side-by-side/parameter-and-literal-of-one-name" = "T-WB-01"
+"12-routes/matching/side-by-side/patterns-that-differ" = "T-WB-01"
 "24-codecs/text/decimal-in-the-path" = "T-WB-01"
 "24-codecs/text/time-in-the-path" = "T-WB-01"
 "11-execution/atoms/reject-set-in-a-producer-of-a-safe-route" = "T-WB-02"

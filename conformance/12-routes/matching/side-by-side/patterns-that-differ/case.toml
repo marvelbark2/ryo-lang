@@ -1,0 +1,3 @@
+kind = "accept"
+title = "routes that differ in verb, host, kind, spelling or number of segments stand side by side"
+rules = ["R-12.2-8"]

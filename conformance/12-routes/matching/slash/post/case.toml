@@ -1,0 +1,7 @@
+kind = "script"
+title = "a submission is redirected as well"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { method = "POST", target = "/kelp/" }
+expect = { status = 308, headers_include = [["location", "/kelp"]] }

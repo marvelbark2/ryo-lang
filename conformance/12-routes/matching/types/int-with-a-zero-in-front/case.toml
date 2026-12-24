@@ -1,0 +1,15 @@
+kind = "script"
+title = "a number does not begin with a zero that adds nothing"
+rules = ["R-12.2-10", "R-24.2-T1-2"]
+
+[[step]]
+request = { target = "/reef/007" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/-07" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/00" }
+expect = { status = 404 }

@@ -1,0 +1,7 @@
+# at main.ryo:1:7: "/{shore}"
+kind = "reject"
+title = "the path of a group holds no parameter"
+rules = ["R-12.2-1"]
+
+[expect]
+rejected_by = ["R-12.2-1"]

@@ -1,0 +1,19 @@
+kind = "script"
+title = "text that does not match the whole expression of its parameter is not found"
+rules = ["R-12.2-10", "R-24.1-T1-1", "R-5.5-T1-4"]
+
+[[step]]
+request = { target = "/reef/kelp-7" }
+expect = { status = 200, body = { json = '"kelp-7"' } }
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/Kelp-7" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/kelp-7-old" }
+expect = { status = 404 }

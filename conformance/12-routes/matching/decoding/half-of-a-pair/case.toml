@@ -1,0 +1,11 @@
+kind = "script"
+title = "half of a surrogate pair is no text"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/%ED%A0%80" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/%ED%A0%BD%ED%B0%9A" }
+expect = { status = 400 }

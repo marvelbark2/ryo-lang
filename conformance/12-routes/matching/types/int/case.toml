@@ -1,0 +1,15 @@
+kind = "script"
+title = "a whole number is read from its digits"
+rules = ["R-12.4-T1-1", "R-12.4-1", "R-24.2-T1-2"]
+
+[[step]]
+request = { target = "/reef/42" }
+expect = { status = 200, body = { json = "42" } }
+
+[[step]]
+request = { target = "/reef/-7" }
+expect = { status = 200, body = { json = "-7" } }
+
+[[step]]
+request = { target = "/reef/0" }
+expect = { status = 200, body = { json = "0" } }

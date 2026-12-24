@@ -1,0 +1,15 @@
+get "/reef/{weed}" (weed: str) with { public: true } { weed }
+
+put "/reef/{weed}" (weed: str) with { public: true } { weed }
+
+get "/reef/{weed}" (weed: str) with { public: true, host: "reef.test" } { weed }
+
+get "/reef/{trail...}" (trail: str) with { public: true } { trail }
+
+get "/reef/kelp" with { public: true } { "small" }
+
+get "/reef/Kelp" with { public: true } { "capital" }
+
+get "/reef/{weed}/{depth}" (weed: str, depth: str) with { public: true } { weed + depth }
+
+ws "/reef/{weed}" (weed: str, conn: Socket<str, str>) with { public: true } { conn.send(weed) }

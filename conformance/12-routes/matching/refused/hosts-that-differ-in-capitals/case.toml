@@ -1,0 +1,8 @@
+# at main.ryo:3:5: "/kelp"
+kind = "reject"
+title = "a host spelled with other capitals is the same host"
+rules = ["R-12.2-8", "R-12.2-7"]
+issues = ["SFI-384"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

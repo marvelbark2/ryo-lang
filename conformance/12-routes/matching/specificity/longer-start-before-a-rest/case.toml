@@ -1,0 +1,11 @@
+kind = "script"
+title = "of two rest parameters the one behind more literals takes the path"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/deep/kelp/leaf" }
+expect = { status = 200, body = { json = '"deep: kelp/leaf"' } }
+
+[[step]]
+request = { target = "/reef/deep" }
+expect = { status = 200, body = { json = '"reef: deep"' } }

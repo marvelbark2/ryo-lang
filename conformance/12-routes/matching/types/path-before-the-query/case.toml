@@ -1,0 +1,11 @@
+kind = "script"
+title = "a parameter that the path names is not read from the query"
+rules = ["R-12.2-3", "R-12.4-T1-1", "R-12.4-T1-8"]
+
+[[step]]
+request = { target = "/reef/kelp?weed=dulse" }
+expect = { status = 200, body = { json = '"kelp at 3"' } }
+
+[[step]]
+request = { target = "/reef/kelp?weed=dulse&depth=7" }
+expect = { status = 200, body = { json = '"kelp at 7"' } }

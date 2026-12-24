@@ -1,0 +1,8 @@
+kind = "script"
+title = "a read passes a closer socket by and reaches the wider pattern of a page"
+rules = ["R-16.4-1", "R-12.2-7"]
+issues = ["SFI-376"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"page kelp"' } }

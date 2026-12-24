@@ -1,0 +1,1 @@
+get "/kelp" with { public: true, host: "Reef.TEST" } { "the reef" }

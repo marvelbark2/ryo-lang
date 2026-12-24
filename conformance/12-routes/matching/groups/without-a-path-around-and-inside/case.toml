@@ -1,0 +1,19 @@
+kind = "script"
+title = "a group without a path adds nothing to one that has a path, around it or inside it"
+rules = ["R-12.2-1", "R-12.3-1"]
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 200, body = { json = '"the reef"' } }
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"kelp"' } }
+
+[[step]]
+request = { target = "/" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 404 }

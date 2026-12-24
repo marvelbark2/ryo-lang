@@ -1,0 +1,7 @@
+# at main.ryo:3:6: "/kelp"
+kind = "reject"
+title = "what two routes take as their input does not tell them apart"
+rules = ["R-12.2-8"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

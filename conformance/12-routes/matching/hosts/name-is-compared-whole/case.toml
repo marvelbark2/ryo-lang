@@ -1,0 +1,15 @@
+kind = "script"
+title = "neither a longer nor a shorter name is the host"
+rules = ["R-12.8-T1-14"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "deep.reef.test"]] }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "reef.test.example"]] }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "test"]] }
+expect = { status = 404 }

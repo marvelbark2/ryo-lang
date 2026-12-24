@@ -1,0 +1,7 @@
+kind = "script"
+title = "zero takes no minus sign"
+rules = ["R-12.2-10", "R-24.2-T1-2"]
+
+[[step]]
+request = { target = "/reef/-0" }
+expect = { status = 404 }

@@ -1,0 +1,8 @@
+kind = "script"
+title = "a submission to a path that has only a socket is told to upgrade"
+rules = ["R-16.4-1"]
+issues = ["SFI-376"]
+
+[[step]]
+request = { method = "POST", target = "/live" }
+expect = { status = 426 }

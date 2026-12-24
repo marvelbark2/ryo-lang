@@ -1,0 +1,19 @@
+kind = "script"
+title = "other names that begin or end with dots are ordinary text"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/reef/..." }
+expect = { status = 200, body = { json = '"..."' } }
+
+[[step]]
+request = { target = "/reef/.kelp" }
+expect = { status = 200, body = { json = '".kelp"' } }
+
+[[step]]
+request = { target = "/reef/..kelp" }
+expect = { status = 200, body = { json = '"..kelp"' } }
+
+[[step]]
+request = { target = "/reef/kelp.." }
+expect = { status = 200, body = { json = '"kelp.."' } }

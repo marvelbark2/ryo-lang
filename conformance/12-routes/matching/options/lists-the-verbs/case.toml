@@ -1,0 +1,7 @@
+kind = "script"
+title = "a question for the verbs is answered with the list and no body"
+rules = ["R-12.13-2", "R-13.4-T1-9"]
+
+[[step]]
+request = { method = "OPTIONS", target = "/kelp" }
+expect = { status = 204, headers_include = [["allow", "GET, HEAD, PUT, OPTIONS"]], body = { text = "" } }

@@ -1,0 +1,5 @@
+group "/reef" {
+  get "/{weed}" (weed: str) with { public: true } { "grouped {weed}" }
+}
+
+get "/reef/kelp" with { public: true } { "written out" }

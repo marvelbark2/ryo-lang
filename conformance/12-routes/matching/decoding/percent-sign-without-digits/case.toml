@@ -1,0 +1,20 @@
+kind = "script"
+title = "a percent sign without two digits is a bad request"
+rules = ["R-12.2-4"]
+issues = ["SFI-366"]
+
+[[step]]
+request = { target = "/reef/100%" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/kelp%4" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/kelp%zz" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/%4gkelp" }
+expect = { status = 400 }

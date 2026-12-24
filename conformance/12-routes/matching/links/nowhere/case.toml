@@ -1,0 +1,7 @@
+# at main.ryo:3:22: "/dulse"
+kind = "reject"
+title = "an address that no route takes is refused"
+rules = ["R-13.5-3"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

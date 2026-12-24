@@ -1,0 +1,7 @@
+# at main.ryo:3:32: "/{shore}/kelp"
+kind = "reject"
+title = "a hole in an address cannot stand where the route has a literal"
+rules = ["R-13.5-3"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

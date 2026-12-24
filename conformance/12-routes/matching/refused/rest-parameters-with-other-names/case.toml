@@ -1,0 +1,7 @@
+# at main.ryo:3:5: "/reef/{more...}"
+kind = "reject"
+title = "another name for the rest parameter does not make another pattern"
+rules = ["R-12.2-8"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

@@ -1,0 +1,23 @@
+kind = "script"
+title = "a day that no calendar has is not found"
+rules = ["R-12.2-10", "R-24.2-T1-7"]
+
+[[step]]
+request = { target = "/tide/2026-02-29" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/tide/2026-04-31" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/tide/2026-13-01" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/tide/2026-00-10" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/tide/2026-01-00" }
+expect = { status = 404 }

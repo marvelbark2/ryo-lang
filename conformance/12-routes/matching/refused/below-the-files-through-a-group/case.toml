@@ -1,0 +1,7 @@
+# at main.ryo:2:7: "/kelp"
+kind = "reject"
+title = "a group does not open the place of the files to a route"
+rules = ["R-14.9-1", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-14.9-1"]

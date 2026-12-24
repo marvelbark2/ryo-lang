@@ -1,0 +1,19 @@
+kind = "script"
+title = "a number outside the range of its parameter is not found"
+rules = ["R-12.2-10", "R-24.1-T1-1", "R-5.5-T1-1"]
+
+[[step]]
+request = { target = "/reef/1" }
+expect = { status = 200, body = { json = "1" } }
+
+[[step]]
+request = { target = "/reef/10" }
+expect = { status = 200, body = { json = "10" } }
+
+[[step]]
+request = { target = "/reef/0" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/11" }
+expect = { status = 404 }

@@ -1,0 +1,15 @@
+kind = "script"
+title = "text that a parameter refuses is not passed on to a rest parameter"
+rules = ["R-12.2-10", "R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/many" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/12" }
+expect = { status = 200, body = { json = '"count 12"' } }
+
+[[step]]
+request = { target = "/reef/many/kelp" }
+expect = { status = 200, body = { json = '"trail many/kelp"' } }

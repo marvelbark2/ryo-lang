@@ -1,0 +1,6 @@
+client pier with { base: "https://pier.test" } {
+  fn weed_there() -> str = get "/kelp"
+  fn moss_there() -> str = get "/moss"
+}
+
+get "/kelp" with { public: true } { "kelp" }

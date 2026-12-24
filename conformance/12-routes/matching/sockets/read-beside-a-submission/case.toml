@@ -1,0 +1,8 @@
+kind = "script"
+title = "a read is refused where the path has a socket and takes submissions"
+rules = ["R-16.4-1", "R-12.2-9"]
+issues = ["SFI-376"]
+
+[[step]]
+request = { method = "GET", target = "/live" }
+expect = { status = 405, headers_include = [["allow", "POST, OPTIONS"]] }

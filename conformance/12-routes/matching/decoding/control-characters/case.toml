@@ -1,0 +1,23 @@
+kind = "script"
+title = "a control character in a segment is a bad request"
+rules = ["R-12.2-4", "R-2.1-3"]
+
+[[step]]
+request = { target = "/reef/kelp%00" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/kelp%08" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/kelp%0B" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/kelp%1F" }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/reef/kelp%7F" }
+expect = { status = 400 }

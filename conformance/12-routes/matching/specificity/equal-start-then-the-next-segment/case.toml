@@ -1,0 +1,11 @@
+kind = "script"
+title = "segments of one kind leave the choice to the segment after them"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/deep/kelp" }
+expect = { status = 200, body = { json = '"weed kelp"' } }
+
+[[step]]
+request = { target = "/reef/flat/kelp" }
+expect = { status = 200, body = { json = '"zone flat"' } }

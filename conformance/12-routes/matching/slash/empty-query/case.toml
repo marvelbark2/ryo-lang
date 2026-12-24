@@ -1,0 +1,12 @@
+kind = "script"
+title = "a question mark with nothing behind it stays in the address of the redirect"
+rules = ["R-12.2-5"]
+issues = ["SFI-387"]
+
+[[step]]
+request = { target = "/kelp/?" }
+expect = { status = 308, headers_include = [["location", "/kelp?"]] }
+
+[[step]]
+request = { target = "/kelp?" }
+expect = { status = 200, body = { json = '"kelp"' } }

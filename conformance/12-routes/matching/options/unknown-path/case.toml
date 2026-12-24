@@ -1,0 +1,7 @@
+kind = "script"
+title = "a question for the verbs of an unknown path finds nothing"
+rules = ["R-12.13-2", "R-12.2-9"]
+
+[[step]]
+request = { method = "OPTIONS", target = "/dulse" }
+expect = { status = 404 }

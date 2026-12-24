@@ -1,0 +1,7 @@
+kind = "script"
+title = "two slashes alone are the root with one too many"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "//" }
+expect = { status = 308, headers_include = [["location", "/"]] }

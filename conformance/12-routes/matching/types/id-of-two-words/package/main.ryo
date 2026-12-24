@@ -1,0 +1,3 @@
+table SeaCrab { tag: str unique }
+
+get "/crabs/{crab}" (crab: id<SeaCrab>) with { public: true } { crab }

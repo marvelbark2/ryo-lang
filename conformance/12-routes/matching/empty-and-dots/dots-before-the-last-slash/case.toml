@@ -1,0 +1,34 @@
+# If the dots were resolved, the root or the reef would answer. If they were
+# text for the parameter, the slash behind them would be taken away.
+kind = "script"
+title = "a slash behind dots does not lead to the path without it"
+rules = ["R-12.2-5", "R-27-T1-15"]
+issues = ["SFI-387"]
+
+[[step]]
+request = { target = "/reef/../" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/./" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/%2e%2E/" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/.." }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/." }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/%2e%2E" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/kelp/" }
+expect = { status = 308, headers_include = [["location", "/reef/kelp"]] }

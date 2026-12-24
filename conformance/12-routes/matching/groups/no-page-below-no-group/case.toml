@@ -1,0 +1,17 @@
+# What the page of an implementation says is its own affair, so only the status
+# and the verbs are looked at.
+kind = "script"
+title = "a path below no group is refused with the same statuses as any other"
+rules = ["R-13.6-4", "R-13.6-T1-4"]
+
+[[step]]
+request = { target = "/%FF", headers = [["accept", "text/html"]] }
+expect = { status = 400 }
+
+[[step]]
+request = { target = "/dulse", headers = [["accept", "text/html"]] }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "POST", target = "/pier", headers = [["accept", "text/html"]] }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }

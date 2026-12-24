@@ -1,0 +1,3 @@
+get "/reef/{weed}/{depth}" (weed: str, depth: str) with { public: true } { weed }
+
+get "/reef/{zone}/{size}" (zone: str, size: str) with { public: true } { zone }

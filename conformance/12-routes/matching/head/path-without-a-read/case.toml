@@ -1,0 +1,7 @@
+kind = "script"
+title = "a request for the head is refused where nothing can be read"
+rules = ["R-12.13-1", "R-12.2-9"]
+
+[[step]]
+request = { method = "HEAD", target = "/kelp" }
+expect = { status = 405, headers_include = [["allow", "POST, OPTIONS"]], body = { text = "" } }

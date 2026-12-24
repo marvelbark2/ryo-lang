@@ -1,0 +1,43 @@
+kind = "script"
+title = "the verbs of a path are listed in a fixed order: every pair"
+rules = ["R-12.2-9"]
+
+[[step]]
+request = { method = "DELETE", target = "/get-post" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, POST, OPTIONS"]] }
+
+[[step]]
+request = { method = "DELETE", target = "/get-put" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, PUT, OPTIONS"]] }
+
+[[step]]
+request = { method = "DELETE", target = "/get-patch" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, PATCH, OPTIONS"]] }
+
+[[step]]
+request = { method = "POST", target = "/get-delete" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/post-put" }
+expect = { status = 405, headers_include = [["allow", "POST, PUT, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/post-patch" }
+expect = { status = 405, headers_include = [["allow", "POST, PATCH, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/post-delete" }
+expect = { status = 405, headers_include = [["allow", "POST, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/put-patch" }
+expect = { status = 405, headers_include = [["allow", "PUT, PATCH, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/put-delete" }
+expect = { status = 405, headers_include = [["allow", "PUT, DELETE, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/patch-delete" }
+expect = { status = 405, headers_include = [["allow", "PATCH, DELETE, OPTIONS"]] }

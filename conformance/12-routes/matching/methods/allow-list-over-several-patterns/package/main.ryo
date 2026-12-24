@@ -1,0 +1,5 @@
+get "/{trail...}" (trail: str) with { public: true } { "read" }
+
+delete "/reef/{weed}" (weed: str) with { public: true } { "deleted" }
+
+post "/reef/kelp" with { public: true } { "posted" }

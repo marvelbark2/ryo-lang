@@ -1,0 +1,11 @@
+kind = "script"
+title = "a request for the head goes to the route that a read would find"
+rules = ["R-12.13-1", "R-12.2-7"]
+
+[[step]]
+request = { method = "HEAD", target = "/reef/kelp" }
+expect = { status = 200, headers_include = [["x-found", "itself"]], body = { text = "" } }
+
+[[step]]
+request = { method = "HEAD", target = "/reef/dulse" }
+expect = { status = 200, headers_include = [["x-found", "any"]], body = { text = "" } }

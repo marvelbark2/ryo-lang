@@ -1,0 +1,7 @@
+kind = "script"
+title = "a rest parameter does not swallow the last slash"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/reef/deep/kelp/" }
+expect = { status = 308, headers_include = [["location", "/reef/deep/kelp"]] }

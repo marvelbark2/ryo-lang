@@ -1,0 +1,11 @@
+kind = "script"
+title = "a slash too many is taken away only on the host that has the path"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp/", headers = [["host", "reef.test"]] }
+expect = { status = 308, headers_include = [["location", "/kelp"]] }
+
+[[step]]
+request = { target = "/kelp/", headers = [["host", "cove.test"]] }
+expect = { status = 404 }

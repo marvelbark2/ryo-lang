@@ -1,0 +1,11 @@
+kind = "script"
+title = "two parameters with different names are of one kind, so the next segment decides"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/kelp" }
+expect = { status = 200, body = { json = '"shore reef: kelp"' } }
+
+[[step]]
+request = { target = "/reef/kelp/leaf" }
+expect = { status = 200, body = { json = '"coast reef: kelp/leaf"' } }

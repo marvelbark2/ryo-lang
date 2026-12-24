@@ -1,0 +1,1 @@
+get "/{shore}" (shore: str) with { public: true } { shore }

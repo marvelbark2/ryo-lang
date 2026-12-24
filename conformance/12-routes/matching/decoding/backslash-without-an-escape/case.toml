@@ -1,0 +1,24 @@
+kind = "script"
+title = "a backslash sent as it is reaches no parameter either"
+rules = ["R-12.2-4"]
+issues = ["SFI-388"]
+
+[[step]]
+request = { target = '/reef/deep\kelp' }
+expect = { status = 404 }
+
+[[step]]
+request = { target = '/reef/deep\kelp/' }
+expect = { status = 404 }
+
+[[step]]
+request = { target = '/cove/deep\kelp/dulse' }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/deepkelp" }
+expect = { status = 200, body = { json = '"deepkelp"' } }
+
+[[step]]
+request = { target = "/cove/deep/kelp/dulse" }
+expect = { status = 200, body = { json = '"deep/kelp/dulse"' } }

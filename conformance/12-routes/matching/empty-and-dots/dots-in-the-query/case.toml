@@ -1,0 +1,7 @@
+kind = "script"
+title = "dots and empty segments in the query harm nothing"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/kelp?next=/reef/../cove//." }
+expect = { status = 200, body = { json = '"kelp"' } }

@@ -1,0 +1,1 @@
+get "/reef/{trail...}" (trail: str) with { public: true } { trail }

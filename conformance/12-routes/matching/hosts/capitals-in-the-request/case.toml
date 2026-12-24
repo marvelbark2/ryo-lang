@@ -1,0 +1,7 @@
+kind = "script"
+title = "a host is found however the request spells its letters"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "REEF.Test"]] }
+expect = { status = 200, body = { json = '"the reef"' } }

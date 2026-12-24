@@ -1,0 +1,11 @@
+kind = "script"
+title = "a path that only another host has is unknown, whatever the verb"
+rules = ["R-12.2-9"]
+
+[[step]]
+request = { method = "POST", target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 404 }
+
+[[step]]
+request = { method = "POST", target = "/kelp", headers = [["host", "reef.test"]] }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }

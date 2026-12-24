@@ -1,0 +1,1 @@
+get "/reef/{weed}" (weed: str, depth: int = 3) with { public: true } { "{weed} at {depth}" }

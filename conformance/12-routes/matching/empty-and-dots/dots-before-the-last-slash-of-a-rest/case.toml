@@ -1,0 +1,36 @@
+kind = "script"
+title = "a rest parameter that would take dots does not take a slash away behind them"
+rules = ["R-12.2-5", "R-27-T1-15"]
+issues = ["SFI-387"]
+
+[[step]]
+request = { target = "/reef/../" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/./" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/%2e%2E/" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/deep/../" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/.." }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/." }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/%2e%2E" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/deep/kelp/" }
+expect = { status = 308, headers_include = [["location", "/reef/deep/kelp"]] }

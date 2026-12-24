@@ -1,0 +1,11 @@
+kind = "script"
+title = "escapes of punctuation match a literal that holds it plainly"
+rules = ["R-12.2-4", "R-12.2-6"]
+
+[[step]]
+request = { target = "/%40reef%3Ba%3D1" }
+expect = { status = 200, body = { json = '"marked"' } }
+
+[[step]]
+request = { target = "/@reef;a=1" }
+expect = { status = 200, body = { json = '"marked"' } }

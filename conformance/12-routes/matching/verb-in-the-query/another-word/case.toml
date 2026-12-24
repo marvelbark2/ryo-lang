@@ -1,0 +1,19 @@
+kind = "script"
+title = "a submission that names any other word stays what it is"
+rules = ["R-15.6-P1"]
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=get" }
+expect = { status = 200, body = { json = '"posted"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=post" }
+expect = { status = 200, body = { json = '"posted"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=purge" }
+expect = { status = 200, body = { json = '"posted"' } }
+
+[[step]]
+request = { method = "POST", target = "/kelp?_method=" }
+expect = { status = 200, body = { json = '"posted"' } }

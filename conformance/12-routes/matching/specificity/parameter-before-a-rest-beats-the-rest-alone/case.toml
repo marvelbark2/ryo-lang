@@ -1,0 +1,11 @@
+kind = "script"
+title = "a parameter that a rest parameter follows beats a rest parameter in its place"
+rules = ["R-12.2-7"]
+
+[[step]]
+request = { target = "/reef/deep/kelp" }
+expect = { status = 200, body = { json = '"reef, then deep/kelp"' } }
+
+[[step]]
+request = { target = "/reef" }
+expect = { status = 200, body = { json = '"trail: reef"' } }

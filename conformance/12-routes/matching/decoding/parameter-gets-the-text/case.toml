@@ -1,0 +1,7 @@
+kind = "script"
+title = "a parameter receives the text and not its escapes"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/sea%20kelp" }
+expect = { status = 200, body = { json = '"sea kelp"' } }

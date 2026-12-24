@@ -1,0 +1,11 @@
+kind = "script"
+title = "dots in the last segment are no text for a parameter"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/reef/." }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/.." }
+expect = { status = 404 }

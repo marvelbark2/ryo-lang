@@ -1,0 +1,14 @@
+kind = "script"
+title = "a host may come from a setting that is read when the program starts"
+rules = ["R-12.8-T1-14", "R-12.8-P1", "R-25.3-2"]
+
+[setup]
+env = { REEF_HOST = "pier.test" }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "pier.test"]] }
+expect = { status = 200, body = { json = '"the reef"' } }
+
+[[step]]
+request = { target = "/kelp", headers = [["host", "cove.test"]] }
+expect = { status = 200, body = { json = '"any host"' } }

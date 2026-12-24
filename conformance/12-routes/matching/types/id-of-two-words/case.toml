@@ -1,0 +1,20 @@
+kind = "script"
+title = "the prefix of an id joins the words of the table with an underscore"
+rules = ["R-12.4-T1-1", "R-12.4-1", "R-17.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/crabs/sea_crab_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 200, body = { json = '"sea_crab_01h455vb4pex5vsknk084sn02q"' } }
+
+[[step]]
+request = { target = "/crabs/seacrab_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/crab_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/crabs/SeaCrab_01h455vb4pex5vsknk084sn02q" }
+expect = { status = 404 }

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an address may lead to a route that only one host has"
+rules = ["R-13.5-3"]

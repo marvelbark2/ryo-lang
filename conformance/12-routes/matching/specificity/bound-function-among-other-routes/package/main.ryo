@@ -1,0 +1,5 @@
+fn look_up(weed: str) -> str { "looked up {weed}" }
+
+get "/reef/{weed}" with { public: true } => look_up
+
+get "/reef/kelp" with { public: true } { "kelp itself" }

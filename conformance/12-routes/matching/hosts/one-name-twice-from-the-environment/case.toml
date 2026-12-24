@@ -1,0 +1,8 @@
+kind = "script"
+title = "a program does not start when a setting gives two routes the same host"
+rules = ["R-12.2-8", "R-12.2-7", "R-12.8-P1"]
+issues = ["SFI-384"]
+
+[setup]
+start_fails = true
+env = { REEF_HOST = "REEF.test" }

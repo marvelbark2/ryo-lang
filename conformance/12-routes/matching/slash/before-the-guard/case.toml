@@ -1,0 +1,11 @@
+kind = "script"
+title = "the redirect comes before the guard of the route"
+rules = ["R-12.2-5", "R-12.5-2"]
+
+[[step]]
+request = { target = "/kelp/" }
+expect = { status = 308, headers_include = [["location", "/kelp"]] }
+
+[[step]]
+request = { target = "/kelp" }
+expect = { status = 401 }

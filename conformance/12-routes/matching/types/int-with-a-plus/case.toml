@@ -1,0 +1,11 @@
+kind = "script"
+title = "a plus sign belongs to no number"
+rules = ["R-12.2-10", "R-24.2-T1-2"]
+
+[[step]]
+request = { target = "/reef/+5" }
+expect = { status = 404 }
+
+[[step]]
+request = { target = "/reef/%2B5" }
+expect = { status = 404 }

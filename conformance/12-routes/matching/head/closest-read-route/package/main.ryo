@@ -1,0 +1,5 @@
+get "/reef/{weed}" (weed: str) with { public: true } { text(weed).with_header("x-found", "any") }
+
+get "/reef/kelp" with { public: true } { text("kelp").with_header("x-found", "itself") }
+
+post "/reef/dulse" with { public: true } { text("dulse").with_header("x-found", "posted") }

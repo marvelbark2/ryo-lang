@@ -1,0 +1,23 @@
+kind = "script"
+title = "the verbs of a path are listed when another is asked: paths with one route"
+rules = ["R-12.2-9"]
+
+[[step]]
+request = { method = "DELETE", target = "/get" }
+expect = { status = 405, headers_include = [["allow", "GET, HEAD, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/post" }
+expect = { status = 405, headers_include = [["allow", "POST, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/put" }
+expect = { status = 405, headers_include = [["allow", "PUT, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/patch" }
+expect = { status = 405, headers_include = [["allow", "PATCH, OPTIONS"]] }
+
+[[step]]
+request = { method = "GET", target = "/delete" }
+expect = { status = 405, headers_include = [["allow", "DELETE, OPTIONS"]] }

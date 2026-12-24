@@ -1,0 +1,11 @@
+kind = "script"
+title = "what an escape gives is not read as an escape again"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/reef/%2541" }
+expect = { status = 200, body = { json = '"%41"' } }
+
+[[step]]
+request = { target = "/reef/%252F" }
+expect = { status = 200, body = { json = '"%2F"' } }

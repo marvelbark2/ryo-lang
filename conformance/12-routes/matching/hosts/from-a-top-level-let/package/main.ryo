@@ -1,0 +1,5 @@
+let harbour = "reef.test"
+
+get "/kelp" with { public: true, host: harbour } { "the reef" }
+
+get "/kelp" with { public: true } { "any host" }

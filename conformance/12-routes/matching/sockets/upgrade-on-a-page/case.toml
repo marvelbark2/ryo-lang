@@ -1,0 +1,8 @@
+kind = "script"
+title = "an upgrade asked of a page is answered by the page"
+rules = ["R-12.1-2"]
+issues = ["SFI-377"]
+
+[[step]]
+connect = { conn = "a", target = "/live", version = "1.1" }
+expect = { status = 200, body = { json = '"page"' } }

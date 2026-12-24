@@ -1,0 +1,3 @@
+enum Weed { dulse, sea_moss }
+
+get "/reef/{weed}" (weed: Weed) with { public: true } { weed }
