@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a condition over two fields holds for every value that is built"
+rules = ["R-5.4-6", "R-5.5-T1-7", "R-5.5-6"]
+
+[expect.tests]
+"in order" = "pass"
+"of no length" = { fault = "refinement" }
+"backwards" = { fault = "refinement" }

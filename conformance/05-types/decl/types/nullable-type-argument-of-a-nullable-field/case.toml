@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a nullable type argument does not make a nullable field nullable twice"
+rules = ["R-5.2-2", "R-5.4-9"]
+
+[expect]
+tests = "pass"

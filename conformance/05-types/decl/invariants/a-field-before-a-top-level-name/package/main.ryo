@@ -1,0 +1,11 @@
+let depth = 100
+
+let deepest = 50
+
+type Well { depth: int, require depth < deepest else "too deep" }
+
+fn well(depth: int) -> int { Well(depth: depth).depth }
+
+test "the field decides" { expect_eq(well(3), 3) }
+
+test "and a name that is no field is the top-level one" { expect_eq(well(50), 50) }

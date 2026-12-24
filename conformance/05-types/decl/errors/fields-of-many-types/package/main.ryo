@@ -1,0 +1,14 @@
+enum Side { port, starboard }
+
+type Spot { row: int, side: Side }
+
+error Leak(at: Spot, since: time?, litres: decimal(scale: 1) = 0.5, notes: [str] = []) -> 503
+
+test "by position, by name and left out" {
+  let e = Leak({ row: 2, side: .port }, null, notes: ["bow"])
+  expect_eq(e.at, Spot(row: 2, side: .port))
+  expect_eq(e.litres, 0.5)
+  expect_eq(e.notes, ["bow"])
+  expect(e.since == null)
+  expect_eq(e, Leak(notes: ["bow"], since: null, at: { row: 2, side: .port }))
+}

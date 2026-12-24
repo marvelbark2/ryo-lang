@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a record type may have several conditions, and all count"
+rules = ["R-5.4-6", "R-5.5-T1-7", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a condition may call functions and take lambdas that have no effects"
+rules = ["R-5.4-6"]
+
+[expect.tests]
+"two posts" = "pass"
+"three posts" = { fault = "refinement" }
+"a post below the ground" = { fault = "refinement" }

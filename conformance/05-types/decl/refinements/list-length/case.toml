@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a range after a list type bounds the number of its elements"
+rules = ["R-5.5-T1-6", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

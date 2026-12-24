@@ -1,0 +1,7 @@
+# The mistake is at 3:43: the value.
+kind = "reject"
+title = "a value in the map of a default is measured"
+rules = ["R-5.5-T2-1", "R-5.4-4"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

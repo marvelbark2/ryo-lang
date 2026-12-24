@@ -1,0 +1,7 @@
+# The mistake is at 1:12: the type.
+kind = "reject"
+title = "a library type that is no record cannot be projected"
+rules = ["R-5.8-P1"]
+
+[expect]
+rejected_by = ["R-5.8-P1"]

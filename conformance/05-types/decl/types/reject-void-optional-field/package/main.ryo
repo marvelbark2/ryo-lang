@@ -1,0 +1,1 @@
+type Locker { number: int, rest?: void }

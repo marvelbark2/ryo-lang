@@ -1,0 +1,7 @@
+# The mistake is at 3:38: the name of the field.
+kind = "reject"
+title = "a record literal as a default may not have a field that its type lacks"
+rules = ["R-5.4-7", "R-5.4-2", "R-5.4-4"]
+
+[expect]
+rejected_by = ["R-5.4-7"]

@@ -1,0 +1,9 @@
+type Reading { level: int(1..9)? }
+
+type Rung = Reading
+
+fn fits(given: str) -> bool { (parse_json(given).decode(Rung) catch _ => null) != null }
+
+test "inside" { expect(['{"level":null}', '{"level":9}', '{}'].every(fits)) }
+
+test "outside" { expect(!['{"level":0}'].any(fits)) }

@@ -1,0 +1,1 @@
+type Lamp { lit: bool?, require lit else "it is dark" }

@@ -1,0 +1,10 @@
+type Low { ring: int(1..9), rest: Low? }
+
+type Chain { ring: int, rest: Chain? }
+
+fn plain(lows: [Low]) -> [Chain] { lows }
+
+test "a list of the one is good for the other" {
+  let chains = plain([{ ring: 1, rest: { ring: 9, rest: null } }])
+  expect_eq(chains[0].rest?.ring, 9)
+}

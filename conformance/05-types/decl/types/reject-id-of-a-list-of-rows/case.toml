@@ -1,0 +1,8 @@
+# The mistake is at 3:24: the type argument.
+kind = "reject"
+title = "there is no id of a list of rows"
+rules = ["R-5.1-T1-10"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.1-T1-10"]

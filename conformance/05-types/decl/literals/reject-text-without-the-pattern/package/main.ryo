@@ -1,0 +1,1 @@
+type Rig { mark: str(re"[a-z]+") = 'mast 1' }

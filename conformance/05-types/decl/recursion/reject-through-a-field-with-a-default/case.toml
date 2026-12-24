@@ -1,0 +1,10 @@
+# The mistake is at 1:6: the name of the declaration.
+# The field may be left out where a chain is built, and yet every chain has
+# one.
+kind = "reject"
+title = "a default does not end the ring of a record type that holds itself"
+rules = ["R-6.2-4", "R-5.4-4", "R-5.4-1"]
+issues = ["SFI-58", "SFI-340"]
+
+[expect]
+rejected_by = ["R-6.2-4"]

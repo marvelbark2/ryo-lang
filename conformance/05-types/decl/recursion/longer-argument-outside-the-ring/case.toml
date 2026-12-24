@@ -1,0 +1,5 @@
+# Nothing leads from the other type back, so the list is made once.
+kind = "accept"
+title = "a record type in a ring may use another type with a list of its type parameter"
+rules = ["R-5.9-5", "R-5.4-9"]
+issues = ["SFI-58", "SFI-341"]

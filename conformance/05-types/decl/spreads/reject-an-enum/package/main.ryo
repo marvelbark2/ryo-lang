@@ -1,0 +1,3 @@
+enum Knot { reef, bowline }
+
+type Crate { ...Knot, deep: int }

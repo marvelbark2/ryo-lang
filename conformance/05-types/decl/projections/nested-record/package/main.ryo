@@ -1,0 +1,10 @@
+type Hand { given: str, age: int = 16, pay: decimal }
+
+type Boat { hull: str, owner: Hand }
+
+type Tag = Boat.{ hull, owner.{ age, given } }
+
+test "with the defaults of the inner fields" {
+  expect_eq(Tag(hull: "oak", owner: { given: "ann" }).to_json().text(),
+    '{"hull":"oak","owner":{"age":16,"given":"ann"}}')
+}

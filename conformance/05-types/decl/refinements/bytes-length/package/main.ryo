@@ -1,0 +1,7 @@
+type Rung = bytes(2..3)
+
+fn fits(given: str) -> bool { (parse_json(given).decode(Rung) catch _ => null) != null }
+
+test "inside" { expect(['"AAE="', '"AAEC"'].every(fits)) }
+
+test "outside" { expect(!['""', '"AA=="', '"AAECAw=="'].any(fits)) }

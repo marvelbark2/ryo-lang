@@ -1,0 +1,1 @@
+type Seen { asked: Request, answer: (Request) -> Response, news: Topic<str, int>, count: Atom<int> }

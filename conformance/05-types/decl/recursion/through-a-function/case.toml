@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a record type may hold a function that yields it or null"
+rules = ["R-5.9-1", "R-5.4-1"]
+issues = ["SFI-58", "SFI-118", "SFI-245"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+type Lamp { lit: bool?, require lit ?? true else "it is dark" }
+
+fn lamp(lit: bool?) -> bool { Lamp(lit: lit).lit ?? false }
+
+test "lit or not known" { expect_eq([lamp(true), lamp(null)], [true, false]) }
+
+test "dark" { expect(!lamp(false)) }

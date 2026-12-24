@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an error may declare a message with a condition beside a field that may be null"
+rules = ["R-5.7-2", "R-5.7-1", "R-5.2-1"]
+issues = ["SFI-329"]

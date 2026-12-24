@@ -1,0 +1,4 @@
+# The projection has one field and knows nothing of the other.
+kind = "accept"
+title = "a field that a projection left out may be declared anew beside its spread"
+rules = ["R-5.4-5", "R-5.8-2"]

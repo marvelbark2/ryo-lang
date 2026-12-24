@@ -1,0 +1,7 @@
+type Rung = [int(1..9)](..2)
+
+fn fits(given: str) -> bool { (parse_json(given).decode(Rung) catch _ => null) != null }
+
+test "inside" { expect(['[]', '[1,9]'].every(fits)) }
+
+test "outside" { expect(!['[0]', '[1,10]', '[1,2,3]'].any(fits)) }

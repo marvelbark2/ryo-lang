@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a question mark may follow a type wherever one stands"
+rules = ["R-5.2-1"]
+issues = ["SFI-245"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+# The mistake is at 1:30: the type of the values.
+kind = "reject"
+title = "a map cannot have void values"
+rules = ["R-5.1-P3", "R-5.1-T1-15"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

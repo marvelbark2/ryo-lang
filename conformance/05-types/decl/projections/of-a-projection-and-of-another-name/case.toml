@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a projection may start from a projection"
+rules = ["R-5.8-P1", "R-5.8-2"]
+
+[expect]
+tests = "pass"

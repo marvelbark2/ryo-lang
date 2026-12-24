@@ -1,0 +1,8 @@
+# A value inside a list is never measured anew, so the lists must have one
+# type.
+kind = "accept"
+title = "two names for the same condition name one type"
+rules = ["R-5.5-2"]
+
+[expect]
+tests = "pass"

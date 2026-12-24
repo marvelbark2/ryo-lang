@@ -1,0 +1,11 @@
+type One = int(0..)
+
+type Two = One(..9)
+
+type Rung = Two(3..)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["3", "9"].every(fits)) }
+
+test "outside" { expect(!["-1", "2", "10"].any(fits)) }

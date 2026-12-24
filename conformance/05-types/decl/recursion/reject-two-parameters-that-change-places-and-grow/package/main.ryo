@@ -1,0 +1,1 @@
+type Duet<A, B> { high: A, low: B, answer: Duet<B, [A]>? }

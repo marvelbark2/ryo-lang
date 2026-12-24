@@ -1,0 +1,12 @@
+type Price = decimal(0..9, scale: 2)
+
+type Fare = decimal(scale: 2, 0..9)
+
+fn fares(xs: [Price]) -> [Fare] { xs }
+
+fn marks(xs: [str(re"[a-z]+", 1..3)]) -> [str(1..3, re"[a-z]+")] { xs }
+
+test "lists of the one are lists of the other" {
+  expect_eq(fares([1.25]), [1.25])
+  expect_eq(marks(["ab"]), ["ab"])
+}

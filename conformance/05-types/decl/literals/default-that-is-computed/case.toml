@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a default that is computed is measured when it is used"
+rules = ["R-5.5-T2-3", "R-5.4-4"]
+
+[expect.tests]
+"not used" = "pass"
+"used" = { fault = "refinement" }

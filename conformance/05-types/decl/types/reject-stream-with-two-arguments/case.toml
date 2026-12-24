@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the name of the type.
+kind = "reject"
+title = "a stream has one type of items"
+rules = ["R-5.1-T1-16"]
+
+[expect]
+rejected_by = ["R-5.1-T1-16"]

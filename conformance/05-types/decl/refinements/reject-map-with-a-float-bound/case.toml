@@ -1,0 +1,7 @@
+# The mistake is at 1:27: the bound.
+kind = "reject"
+title = "a float literal does not bound the length of a map"
+rules = ["R-5.5-1"]
+
+[expect]
+rejected_by = ["R-5.5-1"]

@@ -1,0 +1,1 @@
+type Log { seen: map<[json], int> }

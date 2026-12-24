@@ -1,0 +1,7 @@
+# The mistake is at 1:19: the unknown name.
+kind = "reject"
+title = "a written type must be declared somewhere"
+rules = ["R-4.4-2", "R-5.1-P2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

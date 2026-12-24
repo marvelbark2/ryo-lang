@@ -1,0 +1,13 @@
+type Boat { hull: str(1..8), oars: int(2..), mast: decimal }
+
+type Rig = Boat.{ hull, oars }
+
+fn rig(given: str) -> Rig { parse_json(given).decode(Rig) }
+
+fn told(e: Invalid) -> [str] { e.errors.map(x => "{x.field} {x.code}") }
+
+test "when decoded" {
+  expect_eq(rig('{"hull":"oak","oars":2}'), Rig("oak", 2))
+  expect_eq(told(expect_throws(Invalid) { rig('{"hull":"","oars":2}') }), ["hull length"])
+  expect_eq(told(expect_throws(Invalid) { rig('{"hull":"oak","oars":1}') }), ["oars range"])
+}

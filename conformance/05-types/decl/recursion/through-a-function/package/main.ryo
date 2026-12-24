@@ -1,0 +1,13 @@
+type Step { metres: int, further: () -> Step? }
+
+fn stop() -> Step? { null }
+
+fn third() -> Step? { { metres: 3, further: stop } }
+
+fn walked(s: Step) -> int {
+  let further = s.further
+  let step = further()
+  if step != null { s.metres + walked(step) } else { s.metres }
+}
+
+test "asked for one after the other" { expect_eq(walked({ metres: 4, further: third }), 7) }

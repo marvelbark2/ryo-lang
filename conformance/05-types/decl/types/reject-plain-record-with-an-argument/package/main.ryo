@@ -1,0 +1,3 @@
+type Rope { metres: int }
+
+type Hold { first: Rope<int> }

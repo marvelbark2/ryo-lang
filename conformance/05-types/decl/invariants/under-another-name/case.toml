@@ -1,0 +1,7 @@
+kind = "accept"
+title = "another name for a record type keeps its condition"
+rules = ["R-5.4-6", "R-5.5-2"]
+
+[expect.tests]
+"in order" = "pass"
+"not in order" = { fault = "refinement" }

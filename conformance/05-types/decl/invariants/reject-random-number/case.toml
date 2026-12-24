@@ -1,0 +1,7 @@
+# The mistake is at 1:32: the call.
+kind = "reject"
+title = "a condition cannot draw a random number"
+rules = ["R-5.4-6", "R-10.2-T1-10"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

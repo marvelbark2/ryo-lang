@@ -1,0 +1,7 @@
+type Cave { depth: int, ways: map<str, Cave> = [:] }
+
+fn deepest(c: Cave) -> int { c.ways.values().map(w => deepest(w)).fold(c.depth, (a, b) => if a > b { a } else { b }) }
+
+test "the deepest of all" {
+  expect_eq(deepest({ depth: 3, ways: ["left": { depth: 9 }, "right": { depth: 4, ways: ["down": { depth: 12 }] }] }), 12)
+}

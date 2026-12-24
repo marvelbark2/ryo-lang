@@ -1,0 +1,3 @@
+enum Side { port, starboard }
+
+type Rung = Side(0..1)

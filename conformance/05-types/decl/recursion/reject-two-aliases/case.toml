@@ -1,0 +1,8 @@
+# The mistake is at 1:6: the name of the first declaration of the cycle.
+kind = "reject"
+title = "two names cannot stand for each other"
+rules = ["R-5.1-P2"]
+issues = ["SFI-339"]
+
+[expect]
+rejected_by = ["R-5.1-P2"]

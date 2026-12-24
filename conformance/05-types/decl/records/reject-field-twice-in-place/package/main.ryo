@@ -1,0 +1,1 @@
+fn area(at: { wide: int, wide: int }) -> int { 1 }

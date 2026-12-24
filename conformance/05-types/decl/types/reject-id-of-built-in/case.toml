@@ -1,0 +1,7 @@
+# The mistake is at 1:23: the type argument.
+kind = "reject"
+title = "there is no id of a built-in type"
+rules = ["R-5.1-T1-10"]
+
+[expect]
+rejected_by = ["R-5.1-T1-10"]

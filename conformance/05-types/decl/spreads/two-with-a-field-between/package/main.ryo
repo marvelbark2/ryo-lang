@@ -1,0 +1,9 @@
+type Frame { wide: int, tall: int }
+
+type Load { kilos: int = 7 }
+
+type Crate { ...Frame, mark: str, ...Load }
+
+test "in the order written" {
+  expect_eq(Crate(1, 2, "a").to_json().text(), '{"kilos":7,"mark":"a","tall":2,"wide":1}')
+}

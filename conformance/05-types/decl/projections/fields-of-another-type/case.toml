@@ -1,0 +1,7 @@
+kind = "accept"
+title = "dots in a projection list the fields of another record type"
+rules = ["R-5.8-T1-4", "R-5.8-T1-1"]
+issues = ["SFI-335"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a standard type may be written with the name of the library before it"
+rules = ["R-5.14-P1", "R-4.5-1"]
+
+[expect]
+tests = "pass"

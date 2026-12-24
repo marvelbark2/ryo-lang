@@ -1,0 +1,7 @@
+type Rung = float(-1f..0.25f)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["-1", "0", "0.25"].every(fits)) }
+
+test "outside" { expect(!["-1.5", "0.2500001"].any(fits)) }

@@ -1,0 +1,1 @@
+type Rung = [int(scale: 2)](1..9)

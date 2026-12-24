@@ -1,0 +1,7 @@
+# Were they one type, the two functions could not share a name.
+kind = "accept"
+title = "two ranges of ints are two types"
+rules = ["R-5.5-2"]
+
+[expect]
+tests = "pass"

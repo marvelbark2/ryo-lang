@@ -1,0 +1,8 @@
+# The mistake is at 5:28: the type behind the dots.
+kind = "reject"
+title = "the dots of a projection cannot bring a field that the first type lacks"
+rules = ["R-5.8-T1-4"]
+issues = ["SFI-335"]
+
+[expect]
+rejected_by = ["R-5.8-T1-4"]

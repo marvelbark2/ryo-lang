@@ -1,0 +1,15 @@
+type Kite { span: int, line: int?, tail?: str, colour: str = "red" }
+
+fn again(given: str) -> str { parse_json(given).decode(Kite).to_json().text() }
+
+fn told(e: Invalid) -> [str] { e.errors.map(x => "{x.field} {x.code}") }
+
+test "the plain field alone" {
+  expect_eq(again('{"span":3}'), '{"colour":"red","line":null,"span":3}')
+}
+
+test "null only where the type has it" {
+  expect_eq(told(expect_throws(Invalid) { again('{"span":3,"tail":null}') }), ["tail type"])
+  expect_eq(told(expect_throws(Invalid) { again('{"span":null}') }), ["span type"])
+  expect_eq(told(expect_throws(Invalid) { again('{"line":1}') }), ["span required"])
+}

@@ -1,0 +1,1 @@
+fn width(line: str<int>) -> int { 1 }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a condition on an optional field holds where the field is there"
+rules = ["R-5.5-T1-3", "R-5.4-3", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

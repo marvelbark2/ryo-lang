@@ -1,0 +1,1 @@
+type Rung = [int](..9s)

@@ -1,0 +1,14 @@
+type Marks = [str]
+
+type Log<T> {
+  marks: Marks = []
+  depths: map<int, decimal> = [:]
+  rows: [T] = []
+  few: [int](..4) = []
+  spare: [date]? = []
+  inner: { notes: [str], tides: map<date, int> } = { notes: [], tides: [:] }
+}
+
+enum Report { calm, storm(gusts: [float] = [], hits: map<str, int> = [:]) }
+
+error Lost(ways: map<str, [str]> = [:]) -> 404

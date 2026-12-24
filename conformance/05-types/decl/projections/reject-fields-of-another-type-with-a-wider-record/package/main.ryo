@@ -1,0 +1,5 @@
+type Boat { hull: str, owner: { given: str } }
+
+type Papers { owner: { given: str, age: int } }
+
+type Tag = Boat.{ hull, ...Papers }

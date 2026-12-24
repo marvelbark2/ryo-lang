@@ -1,0 +1,12 @@
+type Loose { crop?: str }
+
+type Blank { crop: str? }
+
+fn kind(x: Loose) -> str { "optional" }
+fn kind(x: Blank) -> str { "nullable" }
+
+test "a function may tell them apart" {
+  let a = Loose(crop: "leek")
+  let b = Blank(crop: "leek")
+  expect_eq([kind(a), kind(b)], ["optional", "nullable"])
+}

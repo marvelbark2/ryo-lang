@@ -1,0 +1,8 @@
+# The mistake is at 5:12: the type.
+kind = "reject"
+title = "another name for a nullable record has no fields to project"
+rules = ["R-5.8-P1", "R-5.2-1"]
+issues = ["SFI-331"]
+
+[expect]
+rejected_by = ["R-5.8-P1"]

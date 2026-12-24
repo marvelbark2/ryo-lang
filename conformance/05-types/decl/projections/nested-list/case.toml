@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a nested projection narrows the elements of a list"
+rules = ["R-5.8-T1-3"]
+issues = ["SFI-333"]
+
+[expect]
+tests = "pass"

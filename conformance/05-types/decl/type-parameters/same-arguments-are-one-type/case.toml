@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a record type with arguments equals the one written out"
+rules = ["R-5.4-9", "R-5.4-1"]
+
+[expect]
+tests = "pass"

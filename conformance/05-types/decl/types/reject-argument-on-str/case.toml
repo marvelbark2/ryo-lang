@@ -1,0 +1,8 @@
+# The mistake is at 1:16: the name of the type.
+kind = "reject"
+title = "str takes no type argument"
+rules = ["R-5.9-2", "R-5.1-T1-5"]
+issues = ["SFI-317"]
+
+[expect]
+rejected_by = ["R-5.9-2"]

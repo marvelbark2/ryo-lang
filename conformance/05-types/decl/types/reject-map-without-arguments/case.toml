@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the name of the type.
+kind = "reject"
+title = "map alone is no type"
+rules = ["R-5.1-T1-15"]
+
+[expect]
+rejected_by = ["R-5.1-T1-15"]

@@ -1,0 +1,6 @@
+type Fence {}
+
+test "it has one value" {
+  expect_eq(Fence(), Fence())
+  expect_eq(Fence().to_json().text(), '{}')
+}

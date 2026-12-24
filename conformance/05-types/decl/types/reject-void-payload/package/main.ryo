@@ -1,0 +1,1 @@
+enum Lamp { off, lit(rest: void) }

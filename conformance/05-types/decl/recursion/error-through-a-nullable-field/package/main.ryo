@@ -1,0 +1,8 @@
+error Snapped(rope: int, after: Snapped? = null) -> 503
+
+fn first_rope(e: Snapped) -> int {
+  let after = e.after
+  if after != null { first_rope(after) } else { e.rope }
+}
+
+test "back to the first" { expect_eq(first_rope(Snapped(3, Snapped(2, Snapped(1)))), 1) }

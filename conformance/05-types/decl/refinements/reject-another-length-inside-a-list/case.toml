@@ -1,0 +1,8 @@
+# The mistake is at 1:48: the list.
+# Every inner list would fit; but a value inside a type is not measured anew.
+kind = "reject"
+title = "inside a type one length does not become another"
+rules = ["R-5.11-P1", "R-5.5-2", "R-5.5-T1-6"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

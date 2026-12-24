@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the keys and the values of a map may each have a condition"
+rules = ["R-5.5-T1-3", "R-5.5-T1-1", "R-5.3-2", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

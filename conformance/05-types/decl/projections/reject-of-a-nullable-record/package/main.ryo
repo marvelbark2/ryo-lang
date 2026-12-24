@@ -1,0 +1,5 @@
+type Boat { hull: str, oars: int }
+
+type Spare = Boat?
+
+type Tag = Spare.{ hull }

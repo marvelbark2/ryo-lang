@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the bound.
+kind = "reject"
+title = "a duration is bounded with its unit"
+rules = ["R-5.5-1"]
+
+[expect]
+rejected_by = ["R-5.5-1"]

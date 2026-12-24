@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a projection follows the relations of a table, to one row and to many"
+rules = ["R-5.8-T1-3", "R-5.8-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

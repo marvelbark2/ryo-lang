@@ -1,0 +1,8 @@
+# The mistake is at 1:6: the name of the first declaration of the cycle.
+kind = "reject"
+title = "two record types cannot spread each other"
+rules = ["R-5.1-P2", "R-5.4-5"]
+issues = ["SFI-338", "SFI-339"]
+
+[expect]
+rejected_by = ["R-5.1-P2"]

@@ -1,0 +1,3 @@
+enum Side { port, starboard }
+
+type Tag = Side.{ port }

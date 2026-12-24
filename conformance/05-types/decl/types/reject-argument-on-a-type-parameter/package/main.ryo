@@ -1,0 +1,1 @@
+type Crate<T> { item: T<int> }

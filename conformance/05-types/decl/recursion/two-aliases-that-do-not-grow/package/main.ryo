@@ -1,0 +1,5 @@
+type Loaf<T> = { slice: T, basket: Basket<T>? }
+
+type Basket<T> = { loaves: [Loaf<T?>] }
+
+type Bakery { rye: Loaf<int> }

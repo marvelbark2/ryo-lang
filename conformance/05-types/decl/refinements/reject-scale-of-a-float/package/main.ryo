@@ -1,0 +1,1 @@
+type Rung = float(0f..1f, scale: 2)

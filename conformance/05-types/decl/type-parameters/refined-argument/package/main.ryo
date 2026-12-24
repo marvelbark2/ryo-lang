@@ -1,0 +1,7 @@
+type Bin<T> { one: T }
+
+fn bin(n: int) -> Bin<int(1..9)> { { one: n } }
+
+test "inside" { expect_eq(bin(9).one, 9) }
+
+test "outside" { expect_eq(bin(10).one, 10) }

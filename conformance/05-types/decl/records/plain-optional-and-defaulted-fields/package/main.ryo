@@ -1,0 +1,14 @@
+type Kite { span: int, tail?: str, colour: str = "red" }
+
+fn shown(k: Kite) -> str { k.to_json().text() }
+
+test "two of the three may be left out" {
+  expect_eq(shown({ span: 3 }), '{"colour":"red","span":3}')
+  expect_eq(shown({ span: 3, tail: "long" }), '{"colour":"red","span":3,"tail":"long"}')
+  expect_eq(shown({ colour: "blue", span: 3 }), '{"colour":"blue","span":3}')
+}
+
+test "what was left out is null" {
+  expect(Kite(span: 3).tail == null)
+  expect_eq(Kite(span: 3, tail: "long").tail, "long")
+}

@@ -1,0 +1,9 @@
+type Tenth = decimal(scale: 1)
+
+type Rung = Tenth(scale: 3)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["2", "0.5"].every(fits)) }
+
+test "outside" { expect(!["0.25", "0.125"].any(fits)) }

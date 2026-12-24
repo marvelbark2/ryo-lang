@@ -1,0 +1,7 @@
+kind = "accept"
+title = "in a condition a field from a spread is meant before a top-level name"
+rules = ["R-5.4-6", "R-5.4-5"]
+
+[expect.tests]
+"right by the field alone" = "pass"
+"wrong by the field alone" = { fault = "refinement" }

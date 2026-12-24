@@ -1,0 +1,1 @@
+enum Slot<T, T> { free, held(by: T) }

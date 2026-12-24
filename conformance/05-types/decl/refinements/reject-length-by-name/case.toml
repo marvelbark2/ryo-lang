@@ -1,0 +1,8 @@
+# The mistake is at 1:17: the word.
+kind = "reject"
+title = "a length is not given by a word"
+rules = ["R-5.5-P1"]
+issues = ["SFI-325"]
+
+[expect]
+rejected_by = ["R-5.5-P1"]

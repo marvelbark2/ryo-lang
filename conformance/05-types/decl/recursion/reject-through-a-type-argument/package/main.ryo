@@ -1,0 +1,3 @@
+type Bin<T> { one: T }
+
+type Chain { ring: int, rest: Bin<Chain> }

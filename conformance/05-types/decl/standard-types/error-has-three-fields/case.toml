@@ -1,0 +1,6 @@
+kind = "accept"
+title = "every error is an Error, with three fields to read"
+rules = ["R-5.14-T1-1", "R-5.7-4"]
+
+[expect]
+tests = "pass"

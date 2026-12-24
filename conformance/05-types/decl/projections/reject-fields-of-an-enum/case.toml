@@ -1,0 +1,7 @@
+# The mistake is at 7:28: the type.
+kind = "reject"
+title = "the dots of a projection take nothing from an enum"
+rules = ["R-5.8-T1-4"]
+
+[expect]
+rejected_by = ["R-5.8-T1-4"]

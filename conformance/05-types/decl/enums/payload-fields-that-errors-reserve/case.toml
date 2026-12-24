@@ -1,0 +1,6 @@
+kind = "accept"
+title = "payload fields may have every reserved name of an error but type"
+rules = ["R-5.6-4", "R-5.6-1"]
+
+[expect]
+tests = "pass"

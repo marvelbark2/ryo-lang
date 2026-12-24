@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a nested projection may stand on a field made optional"
+rules = ["R-5.8-T1-3", "R-5.8-T1-2"]
+issues = ["SFI-333"]
+
+[expect]
+tests = "pass"

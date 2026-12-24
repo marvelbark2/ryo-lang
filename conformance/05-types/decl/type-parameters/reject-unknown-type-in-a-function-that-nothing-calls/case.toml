@@ -1,0 +1,7 @@
+# The mistake is at 1:28: the name.
+kind = "reject"
+title = "a generic function without a call may still name declared types only"
+rules = ["R-4.4-2", "R-5.9-4"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

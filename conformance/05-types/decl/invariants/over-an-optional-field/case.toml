@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a condition sees null in place of an absent field"
+rules = ["R-5.4-6", "R-5.4-3"]
+
+[expect.tests]
+"either is enough" = "pass"
+"neither" = { fault = "refinement" }

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "two record types may hold each other through a list and a nullable field"
+rules = ["R-5.4-1"]
+issues = ["SFI-58"]
+
+[expect]
+tests = "pass"

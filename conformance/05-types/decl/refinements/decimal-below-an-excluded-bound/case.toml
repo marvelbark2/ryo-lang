@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a decimal may come as near to an excluded bound as it can"
+rules = ["R-5.5-T1-1", "R-5.5-7"]
+
+[expect]
+tests = "pass"

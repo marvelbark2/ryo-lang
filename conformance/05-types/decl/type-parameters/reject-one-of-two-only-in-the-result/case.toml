@@ -1,0 +1,7 @@
+# The mistake is at 1:14: the type parameter.
+kind = "reject"
+title = "one parameter that mentions a type parameter does not excuse the other"
+rules = ["R-5.9-3"]
+
+[expect]
+rejected_by = ["R-5.9-3"]

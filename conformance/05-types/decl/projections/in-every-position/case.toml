@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a projection stands wherever a type may"
+rules = ["R-5.8-2", "R-5.1-P2"]
+
+[expect]
+tests = "pass"

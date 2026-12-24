@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a projection reaches the fields that a spread brought"
+rules = ["R-5.8-T1-1", "R-5.4-5"]
+
+[expect]
+tests = "pass"

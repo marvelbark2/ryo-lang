@@ -1,0 +1,7 @@
+# The mistake is at 1:27: the scale.
+kind = "reject"
+title = "a float has no scale"
+rules = ["R-5.5-T1-2"]
+
+[expect]
+rejected_by = ["R-5.5-T1-2"]

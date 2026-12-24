@@ -1,0 +1,7 @@
+# The mistake is at 5:28: the type.
+kind = "reject"
+title = "the dots of a projection need a record type"
+rules = ["R-5.8-T1-4"]
+
+[expect]
+rejected_by = ["R-5.8-T1-4"]

@@ -1,0 +1,12 @@
+type Bin<T> { one: T }
+
+enum Slot<T> { free, held(by: T) }
+
+fn inner(b: Bin<Bin<[int]>>) -> int { b.one.one.len() }
+
+fn holder(s: Slot<Bin<str>>) -> str { match s { .free => "-", .held(by) => by.one } }
+
+test "to any depth" {
+  expect_eq(inner({ one: { one: [4, 4, 4] } }), 3)
+  expect_eq([holder(.free), holder(.held({ one: "ann" }))], ["-", "ann"])
+}

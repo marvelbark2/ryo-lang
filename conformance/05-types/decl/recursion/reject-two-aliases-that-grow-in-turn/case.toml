@@ -1,0 +1,8 @@
+# The mistake is at 3:6: the name of the first declaration of the ring.
+kind = "reject"
+title = "two names for record types cannot lead to each other when one wraps what it was given"
+rules = ["R-5.9-5", "R-5.9-2"]
+issues = ["SFI-58", "SFI-341", "SFI-337"]
+
+[expect]
+rejected_by = ["R-5.9-5"]

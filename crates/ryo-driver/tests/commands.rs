@@ -52,10 +52,9 @@ fn a_package_without_errors_is_good_as_far_as_this_version_can_tell() {
         "{err}"
     );
     // Silence must not be taken for a good program.
-    assert!(
-        err.contains("it does not check declared types, bodies"),
-        "{err}"
-    );
+    let checks = "this version checks syntax, names and declared types only; \
+                  it does not check bodies, instances, effects, ";
+    assert!(err.contains(checks), "{err}");
 }
 
 #[test]

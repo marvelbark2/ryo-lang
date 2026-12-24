@@ -3,6 +3,7 @@
 use crate::config::Outline;
 use crate::{assets, config, literals, test};
 use ryo_base::{Diagnostic, SourceDb};
+use ryo_sema::decl::Answers;
 use ryo_sema::hir::Program;
 use ryo_sema::names::Names;
 use ryo_sema::package::PackageFiles;
@@ -53,6 +54,9 @@ pub struct View<'a> {
     pub names: &'a Names,
     /// The program.
     pub program: &'a Program,
+    /// What is known of types beside the program. A pass is silent about what
+    /// an [incomplete](Answers::is_incomplete) declaration lacks.
+    pub answers: &'a Answers,
 }
 
 impl View<'_> {

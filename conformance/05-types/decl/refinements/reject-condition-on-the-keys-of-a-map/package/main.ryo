@@ -1,0 +1,1 @@
+type Rung = map<int(re"a"), str>

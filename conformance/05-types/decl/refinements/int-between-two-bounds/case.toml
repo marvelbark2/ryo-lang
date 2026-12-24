@@ -1,0 +1,6 @@
+kind = "accept"
+title = "both ends of a range of ints belong to it"
+rules = ["R-5.5-P1", "R-5.5-T1-1", "R-5.5-7"]
+
+[expect]
+tests = "pass"

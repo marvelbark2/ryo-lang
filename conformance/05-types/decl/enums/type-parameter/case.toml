@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an enum may have a type parameter"
+rules = ["R-5.9-2", "R-5.6-1"]
+
+[expect]
+tests = "pass"

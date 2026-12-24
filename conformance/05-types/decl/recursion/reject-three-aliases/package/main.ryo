@@ -1,0 +1,5 @@
+type Tail = Head
+
+type Head = Neck
+
+type Neck = Tail

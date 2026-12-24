@@ -1,0 +1,3 @@
+fn past(t: time) -> bool { t < now() }
+
+type Entry { at: time, require past(at) else "not yet" }

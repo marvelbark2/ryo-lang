@@ -1,0 +1,10 @@
+enum Entry { blank, note(status: int, name: str, title: str, detail: str, instance: int) }
+
+fn added(e: Entry) -> int {
+  match e {
+    .note(status, instance) => status + instance
+    .blank => 0
+  }
+}
+
+test "read by name" { expect_eq(added(.note(1, "a", "b", "c", 2)), 3) }

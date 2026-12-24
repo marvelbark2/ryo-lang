@@ -1,0 +1,1 @@
+enum Gust { calm, storm, calm }

@@ -1,0 +1,8 @@
+# The mistake is at 3:22: the type argument.
+kind = "reject"
+title = "void cannot stand for a type parameter of a record"
+rules = ["R-5.1-P3", "R-5.4-9"]
+issues = ["SFI-175"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

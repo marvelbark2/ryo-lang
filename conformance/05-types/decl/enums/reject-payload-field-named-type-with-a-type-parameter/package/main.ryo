@@ -1,0 +1,1 @@
+enum Haul<T> { empty, one(type: T) }

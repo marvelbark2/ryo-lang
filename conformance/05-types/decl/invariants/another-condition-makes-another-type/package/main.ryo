@@ -1,0 +1,12 @@
+type Rising { from: int, until: int, require from < until else "it falls" }
+
+type Falling { from: int, until: int, require from > until else "it rises" }
+
+fn way(x: Rising) -> str { "up" }
+fn way(x: Falling) -> str { "down" }
+
+test "a function may tell them apart" {
+  let a = Rising(1, 2)
+  let b = Falling(2, 1)
+  expect_eq([way(a), way(b)], ["up", "down"])
+}

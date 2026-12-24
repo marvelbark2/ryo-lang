@@ -1,0 +1,7 @@
+# The mistake is at 3:17: the type.
+kind = "reject"
+title = "a spread takes no fields from an error"
+rules = ["R-5.4-5"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

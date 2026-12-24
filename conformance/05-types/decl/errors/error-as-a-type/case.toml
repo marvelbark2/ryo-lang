@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an error is a type for fields, parameters and results"
+rules = ["R-5.7-1", "R-5.7-4", "R-5.1-P2"]
+
+[expect]
+tests = "pass"

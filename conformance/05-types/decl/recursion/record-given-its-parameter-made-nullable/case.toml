@@ -1,0 +1,6 @@
+# A second question mark adds nothing, so one int leads to two types and no
+# more.
+kind = "accept"
+title = "a record type may hold itself with its type parameter made nullable"
+rules = ["R-5.9-5", "R-5.2-2", "R-5.4-9"]
+issues = ["SFI-58", "SFI-341"]

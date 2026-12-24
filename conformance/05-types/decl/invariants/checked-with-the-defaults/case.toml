@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a condition measures a default like a value that was given"
+rules = ["R-5.4-6", "R-5.4-4"]
+
+[expect.tests]
+"large enough" = "pass"
+"too small for the default" = { fault = "refinement" }

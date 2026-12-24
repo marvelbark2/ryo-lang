@@ -1,0 +1,1 @@
+type Rig { rest: duration(1s..1m) = 61s }

@@ -1,0 +1,5 @@
+type Digit = int(1..9)
+
+type Spot { row: Digit }
+
+type Rig { at: Spot = { row: 0 } }

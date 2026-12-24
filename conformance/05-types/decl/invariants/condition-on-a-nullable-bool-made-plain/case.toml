@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a condition over a nullable field says what null means"
+rules = ["R-5.4-6"]
+
+[expect.tests]
+"lit or not known" = "pass"
+"dark" = { fault = "refinement" }

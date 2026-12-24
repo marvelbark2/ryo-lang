@@ -1,0 +1,9 @@
+# The mistake is at 9:40: the list.
+# The first two steps of both are alike; the third has a text for a number.
+kind = "reject"
+title = "two record types that hold themselves differ if they differ at any step"
+rules = ["R-5.11-P1", "R-5.4-1"]
+issues = ["SFI-58", "SFI-251"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

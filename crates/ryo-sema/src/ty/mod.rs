@@ -59,11 +59,31 @@
 //! [`Types::fields`], [`Types::cases`] and [`Types::payload`] read through
 //! aliases and refinements with type arguments put in. They take the table by
 //! shared reference: what they read was made when the type was, for its
-//! identity as well. The one exception is a type read out of the contents of
-//! a declaration that names itself with ever larger arguments, as
+//! identity as well. What stands behind the name of an alias is found once,
+//! when the name gets its identity, from what is behind the alias that it
+//! names. From then on [`Types::resolve`], [`Types::is_nullable`] and
+//! [`Types::without_null`] are lookups, however many aliases are behind it.
+//!
+//! The one type that is not prepared is one read out of the contents of a
+//! declaration that names itself with ever larger arguments, as
 //! `type Nest<T> { below: Nest<[T]>? }` does: there is no last one, and
 //! [`Types::expand`] prepares the next. [`Types::grows`] tells such
-//! declarations, so a checker can refuse them and forget about `expand`.
+//! declarations, so a checker can refuse them and forget about `expand`. A
+//! `?` around a parameter is no growth: a second one changes nothing.
+//!
+//! # The number of instances
+//!
+//! An *instance* is a declared type with type arguments. Preparing all of
+//! them is what makes reading a type a lookup, and there can be far more of
+//! them than the program is long: `type B<T> { x: A<[T]>, y: A<T?> }`, and so
+//! on with `C` over `B`, has twice as many with each line. So there is a limit
+//! (§1.4), [`INSTANCE_LIMIT`]. Up to it, time and memory are linear in the
+//! contents and in the instances, but for what [cost](#cost) names. A type
+//! beyond it stands for the error type:
+//! [`Types::has_error`] is true of it, [`Types::resolve`] gives
+//! [`Ty::ERROR`], and it has neither fields nor cases. The table does not
+//! report that. [`Types::is_over_limit`] tells it, for types made after
+//! `settle` too, and [`Types::instances`] tells how many each declaration has.
 //!
 //! # Refinements
 //!
@@ -84,7 +104,9 @@
 //! [`Types::fork`]. Afterwards [`Merge`] takes in, body by body in the order
 //! of the bodies, the types and names each body uses. The table that results
 //! does not depend on which thread checked which body, and no lock is on the
-//! path of a lookup.
+//! path of a lookup. Each copy counts instances on its own, beginning with
+//! those of the table, so one that passes the limit holds the error type for
+//! what another copy may have prepared. The table knows of it from then on.
 //!
 //! # Cost
 //!
@@ -92,6 +114,24 @@
 //! slot 4. `benches/types.rs` holds interning and comparison to a constant
 //! factor from 1,000 to 1,000,000 types, and `tests/type_memory.rs` holds
 //! the table to the memory of the plan. No function here recurses.
+//!
+//! Taking in contents is linear in them and in the instances that they lead
+//! to, whatever the order of the declarations, with three exceptions:
+//!
+//! - A type that refines another keeps the conditions of both, so a chain of
+//!   refinements takes time and memory by the square of its length, and
+//!   finding the base of the last one is a step for each.
+//! - A type that is made before a declared type in it is settled is searched
+//!   down to that one.
+//! - [`Types::settle`] searches the contents of each declaration for names in
+//!   their full depth, also a part that many declarations share.
+//!
+//! [`INSTANCE_LIMIT`] was chosen by measuring programs that lead to as many
+//! instances as they can: chains, rings and orders of type arguments, and
+//! declarations with hundreds of fields, defaults, invariants, cases and type
+//! parameters. The most costly of them reach the limit in about a second and
+//! with some 300 MB in an optimized build. Real programs have tens of
+//! instances, not thousands.
 //!
 //! # Rejected
 //!
@@ -136,4 +176,4 @@ pub use sig::{
     Bound, EntryRef, LibraryPart, Name, Param, ParamDefault, ParamForm, ResultType, Signature,
     TypeParamDecl, TypeRef,
 };
-pub use table::{AliasCycle, Types};
+pub use table::{AliasCycle, INSTANCE_LIMIT, Types};

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "two record types may lead to each other when one hands on a nullable type"
+rules = ["R-5.9-5", "R-5.2-2", "R-5.4-9"]
+issues = ["SFI-58", "SFI-341"]

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a request cannot set a field that the projection of its input leaves out"
+rules = ["R-5.8-2", "R-24.4-3"]
+
+[expect]
+tests = "pass"

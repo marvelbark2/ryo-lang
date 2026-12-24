@@ -1,0 +1,1 @@
+type Feed = stream<int, str>

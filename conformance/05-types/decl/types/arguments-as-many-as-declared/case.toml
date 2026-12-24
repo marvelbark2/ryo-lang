@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a type is given one argument for each of its type parameters"
+rules = ["R-5.9-2", "R-5.4-9"]
+
+[expect]
+tests = "pass"

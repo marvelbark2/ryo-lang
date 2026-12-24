@@ -1,0 +1,5 @@
+table Berth { mark: str }
+
+table Crane { mark: str }
+
+type Slip { at: id<Berth, Crane> }

@@ -1,0 +1,8 @@
+type Bin<T> { many: [T] = [], label: str = "bin" }
+
+fn how_many(b: Bin<decimal>) -> int { b.many.len() }
+
+test "left out" {
+  expect_eq(how_many({ label: "a" }), 0)
+  expect_eq(how_many({ many: [1, 2.5] }), 2)
+}

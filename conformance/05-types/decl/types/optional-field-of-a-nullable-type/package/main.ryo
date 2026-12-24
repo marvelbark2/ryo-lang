@@ -1,0 +1,17 @@
+type Berth { mark: str, depth?: int? }
+
+fn deeper(b: Berth) -> int {
+  let d = b.depth
+  if d != null { d + 1 } else { -1 }
+}
+
+test "absent, null and there" {
+  expect_eq(deeper({ mark: "a" }), -1)
+  expect_eq(deeper({ mark: "a", depth: null }), -1)
+  expect_eq(deeper({ mark: "a", depth: 6 }), 7)
+}
+
+test "absent is not null" {
+  expect_eq(Berth(mark: "a").to_json().text(), '{"mark":"a"}')
+  expect_eq(Berth(mark: "a", depth: null).to_json().text(), '{"depth":null,"mark":"a"}')
+}

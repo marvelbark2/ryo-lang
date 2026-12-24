@@ -1,0 +1,8 @@
+context crew: str { "night" }
+
+type Entry { text: str, by: str = crew }
+
+test "the context where the value is made" {
+  expect_eq(with_context(crew: "dawn") { Entry(text: "fog").by }, "dawn")
+  expect_eq(with_context(crew: "dusk") { Entry(text: "fog", by: "ann").by }, "ann")
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "in a condition a field is meant before a top-level name"
+rules = ["R-5.4-6"]
+
+[expect.tests]
+"the field decides" = "pass"
+"and a name that is no field is the top-level one" = { fault = "refinement" }

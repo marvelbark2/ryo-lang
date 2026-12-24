@@ -1,0 +1,17 @@
+enum Signal { quiet, horn(blasts: int, gap: duration = 2s), lamp(colour: str = "white", steady: bool = true) }
+
+fn told(s: Signal) -> str {
+  match s {
+    .quiet => "quiet"
+    .horn(blasts, gap) => "{blasts} {gap}"
+    .lamp(colour, steady) => "{colour} {steady}"
+  }
+}
+
+test "left out, named and in order" {
+  expect_eq(told(.horn(3)), "3 PT2S")
+  expect_eq(told(.horn(gap: 1s, blasts: 2)), "2 PT1S")
+  expect_eq(told(.lamp()), "white true")
+  expect_eq(told(.lamp(steady: false)), "white false")
+  expect_eq(told(.quiet), "quiet")
+}

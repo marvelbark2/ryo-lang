@@ -1,0 +1,8 @@
+# The mistake is at 1:23: the name of the type.
+kind = "reject"
+title = "a page needs the type of its items"
+rules = ["R-5.9-2", "R-5.14-T1-4"]
+issues = ["SFI-318"]
+
+[expect]
+rejected_by = ["R-5.9-2"]

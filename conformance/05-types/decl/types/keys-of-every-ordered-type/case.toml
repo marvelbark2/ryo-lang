@@ -1,0 +1,4 @@
+kind = "accept"
+title = "every type with an order may be the key of a map in a declaration"
+rules = ["R-5.3-2", "R-5.1-T1-15"]
+needs = ["database"]

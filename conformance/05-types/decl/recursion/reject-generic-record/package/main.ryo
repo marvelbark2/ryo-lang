@@ -1,0 +1,1 @@
+type Branch<T> { leaf: T, twig: Branch<T> }

@@ -1,0 +1,11 @@
+error SOSHeard -> 400
+
+error Pier7Closed(until: date) -> 410
+
+error Fog -> 503
+
+test "runs of capitals and digits" {
+  expect_eq(SOSHeard().message, "sos heard")
+  expect_eq(Pier7Closed(make_date(2026, 5, 1)).message, "pier7 closed")
+  expect_eq(Fog().message, "fog")
+}

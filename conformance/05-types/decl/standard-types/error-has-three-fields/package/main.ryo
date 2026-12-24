@@ -1,0 +1,8 @@
+error Leak(litres: int) -> 503
+
+fn told(e: Error) -> str { "{e.status} {e.name} {e.message}" }
+
+test "one of the library and one declared here" {
+  expect_eq(told(Leak(2)), "503 Leak leak")
+  expect_eq(told(Timeout()), "504 Timeout timeout")
+}

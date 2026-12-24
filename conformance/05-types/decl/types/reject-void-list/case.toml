@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the type of the elements.
+kind = "reject"
+title = "a list cannot have void elements"
+rules = ["R-5.1-P3", "R-5.1-T1-14"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

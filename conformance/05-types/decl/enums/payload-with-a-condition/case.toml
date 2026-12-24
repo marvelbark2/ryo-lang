@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a payload field may have a refined type"
+rules = ["R-5.6-1", "R-5.5-T1-1", "R-5.5-T2-3"]
+
+[expect.tests]
+"both ends" = "pass"
+"too tall" = { fault = "refinement" }

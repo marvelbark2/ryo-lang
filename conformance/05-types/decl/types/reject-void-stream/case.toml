@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the type of the items.
+kind = "reject"
+title = "a stream cannot consist of void"
+rules = ["R-5.1-P3", "R-5.1-T1-16"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

@@ -1,0 +1,9 @@
+type Span { from: int, until: int = 10 }
+
+type Shift { ...Span, rest: int, require rest < until - from else "more rest than work" }
+
+fn rested(rest: int) -> int { Shift(from: 4, rest: rest).rest }
+
+test "less rest than work" { expect_eq(rested(5), 5) }
+
+test "as much rest as work" { expect_eq(rested(6), 6) }

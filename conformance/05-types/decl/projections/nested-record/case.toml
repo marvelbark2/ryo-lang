@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a nested projection narrows an inner record"
+rules = ["R-5.8-T1-3"]
+
+[expect]
+tests = "pass"

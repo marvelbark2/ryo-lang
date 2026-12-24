@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a length may be added to a named list type"
+rules = ["R-5.5-T1-8", "R-5.5-T1-6", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

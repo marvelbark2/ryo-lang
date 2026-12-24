@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a default with a hole is measured when it is used"
+rules = ["R-5.5-T2-3", "R-5.4-4"]
+issues = ["SFI-154"]
+
+[expect.tests]
+"short enough" = "pass"
+"too long" = { fault = "refinement" }

@@ -1,0 +1,3 @@
+table Berth { mark: str }
+
+type Log { seen: map<query<Berth>, int> }

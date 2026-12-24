@@ -1,0 +1,8 @@
+# The mistake is at 3:20: the name of the component.
+# Its name has a capital, as the names of types have.
+kind = "reject"
+title = "a component is no type"
+rules = ["R-5.1-P2"]
+
+[expect]
+rejected_by = ["R-5.1-P2"]

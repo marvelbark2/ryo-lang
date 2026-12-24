@@ -1,0 +1,3 @@
+type Chain { ring: int, rest: Tail }
+
+type Tail = Chain

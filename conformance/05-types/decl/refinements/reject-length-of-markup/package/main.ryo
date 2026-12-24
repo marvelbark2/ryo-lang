@@ -1,0 +1,1 @@
+type Entry { note: html(..80) }

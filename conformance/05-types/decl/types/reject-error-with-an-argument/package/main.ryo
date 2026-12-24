@@ -1,0 +1,3 @@
+error Frayed(metres: int) -> 409
+
+type Hold { last: Frayed<int> }

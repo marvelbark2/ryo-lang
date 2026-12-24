@@ -1,0 +1,1 @@
+type Rung = map<str, int>(1f..)

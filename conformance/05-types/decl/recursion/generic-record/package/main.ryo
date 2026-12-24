@@ -1,0 +1,7 @@
+type Branch<T> { leaf: T, twigs: [Branch<T>] = [] }
+
+fn leaves(b: Branch<str>) -> [str] { [b.leaf] + b.twigs.flat_map(t => leaves(t)) }
+
+test "every leaf" {
+  expect_eq(leaves({ leaf: "a", twigs: [{ leaf: "b", twigs: [{ leaf: "c" }] }, { leaf: "d" }] }), ["a", "b", "c", "d"])
+}

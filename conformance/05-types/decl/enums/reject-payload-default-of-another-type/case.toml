@@ -1,0 +1,7 @@
+# The mistake is at 1:38: the default.
+kind = "reject"
+title = "a default in a payload must have the type of its field"
+rules = ["R-5.11-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

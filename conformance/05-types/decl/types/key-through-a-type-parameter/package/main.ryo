@@ -1,0 +1,5 @@
+type Tally<K> { counts: map<K, int> }
+
+fn least_key(t: Tally<str>) -> str? { t.counts.keys().first() }
+
+test "in the order of the keys" { expect_eq(least_key({ counts: ["pike": 2, "eel": 5] }), "eel") }

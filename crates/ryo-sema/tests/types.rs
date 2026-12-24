@@ -6,9 +6,9 @@
 
 use ryo_sema::ty::{
     CaseDecl, Column, ColumnKind, Condition, Contents, DeclKind, DefId, Encoding, EntryRef,
-    ErrorDecl, Field, FloatBits, Id, IdMap, Invariant, Kind, LibraryPart, MapIds, Merge, Number,
-    OpaqueDecl, ParamOwner, Presence, RecordDecl, Scalar, SiteId, TableDecl, TableKey, Ty, TyKind,
-    TypeParam, Types,
+    ErrorDecl, Field, FloatBits, INSTANCE_LIMIT, Id, IdMap, Invariant, Kind, LibraryPart, MapIds,
+    Merge, Number, OpaqueDecl, ParamOwner, Presence, RecordDecl, Scalar, SiteId, TableDecl,
+    TableKey, Ty, TyKind, TypeParam, Types,
 };
 use std::panic::resume_unwind;
 use std::sync::mpsc;
@@ -851,6 +851,130 @@ fn only_a_declaration_with_growing_arguments_needs_expand() {
     });
 }
 
+/// A second `?` changes nothing (§5.2(2)), so a parameter that gets one on the
+/// way leads to one more type, and not to types without end.
+#[test]
+fn a_question_mark_on_a_parameter_is_no_growth() {
+    in_time(|| {
+        let mut types = Types::new();
+        let around = |types: &mut Types, of: DefId, arg: Ty| {
+            let next = types.declared(of, &[arg]);
+            types.nullable(next)
+        };
+        let record = generic(
+            &mut types,
+            "Record",
+            &["T"],
+            |types, own, p| {
+                let arg = types.nullable(p[0]);
+                let next = around(types, own, arg);
+                body(types, &[("of", p[0]), ("next", next)])
+            },
+            DeclKind::Record,
+        );
+        let alias = generic(
+            &mut types,
+            "Alias",
+            &["T"],
+            |types, own, p| {
+                let arg = types.nullable(p[0]);
+                let next = around(types, own, arg);
+                Contents::Alias(fields(types, &[("of", p[0]), ("next", next)]))
+            },
+            DeclKind::Alias,
+        );
+        let cases = generic(
+            &mut types,
+            "Cases",
+            &["T"],
+            |types, own, p| {
+                let arg = types.nullable(p[0]);
+                let next = types.declared(own, &[arg]);
+                let payload = fields(types, &[("of", p[0]), ("next", next)]);
+                let name = types.name("more");
+                Contents::Enum(vec![CaseDecl { name, payload }])
+            },
+            DeclKind::Enum,
+        );
+        // Two that lead to each other, and change places on the way.
+        let left = declare(&mut types, "Left", DeclKind::Record, &["A", "B"]);
+        let right = declare(&mut types, "Right", DeclKind::Record, &["A", "B"]);
+        for (own, other) in [(left, right), (right, left)] {
+            let [a, b] = [0, 1].map(|n| types.decl_param(own, n));
+            let a_or_null = types.nullable(a);
+            let next = types.declared(other, &[b, a_or_null]);
+            let next = types.nullable(next);
+            let contents = body(&mut types, &[("a", a), ("next", next)]);
+            types.set_contents(own, contents);
+        }
+        // An alias of a nullable type is the same as an argument.
+        let maybe = declare(&mut types, "Maybe", DeclKind::Alias, &[]);
+        let target = types.nullable(Ty::INT);
+        types.set_contents(maybe, Contents::Alias(target));
+        assert_eq!(types.settle(), []);
+        let maybe = types.declared(maybe, &[]);
+        for def in [record, alias, cases, left, right] {
+            assert!(!types.grows(def), "{}", types.path(def));
+            for arg in [Ty::INT, target, maybe] {
+                let args = vec![arg; types.decl_params(def).len()];
+                let ty = types.declared(def, &args);
+                assert!(read_all(&types, ty) < 20, "{}", types.show(ty));
+            }
+        }
+        let of_int = types.declared(record, &[Ty::INT]);
+        let next = types.without_null(types.fields(of_int).unwrap()[1].ty);
+        assert_eq!(types.show(next).to_string(), "Record<int?>");
+        let last = types.without_null(types.fields(next).unwrap()[1].ty);
+        assert_eq!(last, next);
+    });
+}
+
+/// A parameter that is nullable inside of something else grows with it, and
+/// so does one behind the name of an alias.
+#[test]
+fn what_is_around_a_nullable_parameter_grows() {
+    in_time(|| {
+        let mut types = Types::new();
+        let maybe = generic(
+            &mut types,
+            "Maybe",
+            &["T"],
+            |types, _, p| Contents::Alias(types.nullable(p[0])),
+            DeclKind::Alias,
+        );
+        let make = |types: &mut Types, name: &str, arg: fn(&mut Types, DefId, Ty) -> Ty| {
+            generic(
+                types,
+                name,
+                &["T"],
+                |types, own, p| {
+                    let arg = arg(types, maybe, p[0]);
+                    let next = types.declared(own, &[arg]);
+                    let next = types.nullable(next);
+                    body(types, &[("next", next)])
+                },
+                DeclKind::Record,
+            )
+        };
+        let inside = make(&mut types, "Inside", |types, _, param| {
+            let part = types.nullable(param);
+            types.list(part)
+        });
+        let outside = make(&mut types, "Outside", |types, _, param| {
+            let part = types.list(param);
+            types.nullable(part)
+        });
+        let named = make(&mut types, "Named", |types, maybe, param| {
+            types.declared(maybe, &[param])
+        });
+        types.settle();
+        for def in [inside, outside, named] {
+            assert!(types.grows(def), "{}", types.path(def));
+        }
+        assert!(!types.grows(maybe));
+    });
+}
+
 /// Eight declarations that lead to each other with larger arguments: what is
 /// prepared at once grows with their text, and not with the orders in which
 /// they can follow each other.
@@ -1443,10 +1567,11 @@ fn a_declaration_grows_exactly_if_there_is_no_end_to_read() {
                     let mut args = Vec::new();
                     for _ in 0..2 {
                         let param = params[random(2)];
-                        args.push(match random(7) {
+                        args.push(match random(8) {
                             0 => types.list(param),
                             1 => Ty::INT,
                             2 => types.declared(made[random(3)].0, &params),
+                            3 => types.nullable(param),
                             _ => param,
                         });
                     }
@@ -1562,4 +1687,523 @@ fn an_order_of_conditions_does_not_show_what_was_interned_first() {
     assert_eq!(one.len(), 8);
     assert_eq!(one, shown(&[7, 6, 5, 4, 3, 2, 1, 0]));
     assert_eq!(one, shown(&[3, 5, 0, 7, 1, 6, 2, 4]));
+}
+
+// ── The number of instances ────────────────────────────────────────────────
+
+/// `T0<P> { of: P }`, and then each with twice as many instances as the one
+/// before: `T1<P> { x: T0<[P]>, y: T0<{ of: P }> }`. Each has `more` fields
+/// besides.
+fn doubling(types: &mut Types, count: usize, more: usize) -> Vec<DefId> {
+    let mut all: Vec<DefId> = Vec::new();
+    for n in 0..count {
+        let before = all.last().copied();
+        let def = generic(
+            types,
+            &format!("T{n}"),
+            &["P"],
+            |types, _, p| {
+                let Some(before) = before else {
+                    return body(types, &[("of", p[0])]);
+                };
+                let list = types.list(p[0]);
+                let record = fields(types, &[("of", p[0])]);
+                let [x, y] = [list, record].map(|arg| types.declared(before, &[arg]));
+                let names: Vec<String> = (0..more).map(|n| format!("f{n}")).collect();
+                let mut all = vec![("x", x), ("y", y)];
+                all.extend(names.iter().map(|name| (name.as_str(), list)));
+                body(types, &all)
+            },
+            DeclKind::Record,
+        );
+        all.push(def);
+    }
+    all
+}
+
+fn instances(types: &Types, defs: &[DefId]) -> usize {
+    defs.iter().map(|&def| types.instances(def)).sum()
+}
+
+/// Reads some of what a type leads to, and gives how many types that were and
+/// how many of them were the error type.
+fn read_some(types: &Types, root: Ty) -> (usize, usize) {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut stack = vec![root];
+    let mut errors = 0;
+    while let Some(ty) = stack.pop() {
+        if seen.len() == 20_000 {
+            break;
+        }
+        if !seen.insert(ty) {
+            continue;
+        }
+        errors += usize::from(types.resolve(ty) == Ty::ERROR);
+        assert!(types.has_error(ty) || types.resolve(ty) != Ty::ERROR);
+        stack.extend([types.identity(ty).as_ty(), types.base(ty)]);
+        stack.push(types.without_null(ty));
+        types.each_part(ty, &mut |part| stack.push(part));
+        stack.extend(types.fields(ty).into_iter().flatten().map(|field| field.ty));
+        for case in 0..types.cases(ty).map_or(0, <[CaseDecl]>::len) {
+            let payload = types.payload(ty, u32::try_from(case).unwrap());
+            stack.extend(payload.into_iter().flatten().map(|field| field.ty));
+        }
+    }
+    (seen.len(), errors)
+}
+
+/// Forty declarations would lead to more types than there are bytes in the
+/// machine. What is beyond the limit is the error type, and all of the rest
+/// can be read.
+#[test]
+fn what_is_beyond_the_limit_is_the_error_type() {
+    in_time(|| {
+        let mut types = Types::new();
+        let below = doubling(&mut types, 12, 0);
+        types.settle();
+        assert!(!types.is_over_limit());
+        let prepared = instances(&types, &below);
+        assert!(
+            (4_000..INSTANCE_LIMIT / 10).contains(&prepared),
+            "{prepared}"
+        );
+        let last = types.declared(below[11], &[Ty::INT]);
+        assert_eq!(read_some(&types, last).1, 0);
+
+        let all = doubling(&mut types, 40, 0);
+        assert!(types.settle().is_empty(), "these are no aliases");
+        assert!(types.is_over_limit());
+        let prepared = instances(&types, &below) + instances(&types, &all);
+        assert!(prepared <= INSTANCE_LIMIT, "{prepared}");
+        let param = types.decl_param(all[39], 0);
+        let generic = types.declared(all[39], &[param]);
+        let last = types.declared(all[39], &[Ty::INT]);
+        for ty in [generic, last] {
+            assert!(types.has_error(ty), "{}", types.show(ty));
+            assert_eq!(types.resolve(ty), Ty::ERROR);
+            assert_eq!(types.fields(ty), None);
+            assert_eq!(types.base(ty), Ty::ERROR);
+            assert!(types.same(ty, Ty::ERROR));
+            let around = types.list(ty);
+            assert!(types.has_error(around), "{}", types.show(around));
+        }
+        // One that was prepared before leads to others that are not.
+        let contents = match types.contents(all[39]) {
+            Some(Contents::Record(record)) => record.fields,
+            other => panic!("{other:?}"),
+        };
+        let (read, errors) = read_some(&types, contents);
+        assert!(read > 1 && errors > 0, "{read} {errors}");
+        // A type without type arguments is no instance.
+        let plain = declare(&mut types, "Plain", DeclKind::Record, &[]);
+        let contents = body(&mut types, &[("a", Ty::INT), ("b", last)]);
+        types.set_contents(plain, contents);
+        types.settle();
+        let plain = types.declared(plain, &[]);
+        assert_eq!(types.fields(plain).unwrap()[0].ty, Ty::INT);
+        assert!(types.has_error(types.fields(plain).unwrap()[1].ty));
+    });
+}
+
+/// The kinds of declarations that are known by their names keep them beyond
+/// the limit, but have no contents there.
+#[test]
+fn every_kind_of_declaration_can_be_beyond_the_limit() {
+    in_time(|| {
+        let mut types = Types::new();
+        let own = |types: &mut Types, name: &str, kind: DeclKind| {
+            generic(
+                types,
+                name,
+                &["T"],
+                |types, own, p| {
+                    let next = types.declared(own, &[p[0]]);
+                    let next = types.nullable(next);
+                    let record = fields(types, &[("of", p[0]), ("next", next)]);
+                    match kind {
+                        DeclKind::Alias => Contents::Alias(record),
+                        DeclKind::Enum => Contents::Enum(vec![CaseDecl {
+                            name: types.name("one"),
+                            payload: record,
+                        }]),
+                        _ => Contents::Record(RecordDecl {
+                            fields: record,
+                            invariants: Vec::new(),
+                        }),
+                    }
+                },
+                kind,
+            )
+        };
+        let kinds = [DeclKind::Record, DeclKind::Alias, DeclKind::Enum];
+        let defs = kinds.map(|kind| own(&mut types, &format!("{kind:?}"), kind));
+        let list = generic(
+            &mut types,
+            "List",
+            &["T"],
+            |types, _, p| Contents::Alias(types.list(p[0])),
+            DeclKind::Alias,
+        );
+        types.settle();
+        let before = defs.map(|def| types.declared(def, &[Ty::INT]));
+        doubling(&mut types, 40, 0);
+        types.settle();
+        assert!(types.is_over_limit());
+        for def in defs.into_iter().chain([list]) {
+            let ty = types.declared(def, &[Ty::STR]);
+            assert!(types.has_error(ty), "{}", types.show(ty));
+            assert_eq!(types.fields(ty), None);
+            assert_eq!(types.payload(ty, 0), None);
+            read_some(&types, ty);
+            types.expand(ty);
+            assert!(types.is_settled());
+        }
+        for ty in before {
+            assert!(!types.has_error(ty), "{}", types.show(ty));
+            assert_eq!(read_some(&types, ty).1, 0);
+        }
+    });
+}
+
+/// The last instance that fits in: a type is never prepared without the one
+/// that its identity names, so nobody finds half of it.
+#[test]
+fn a_type_at_the_limit_is_whole_or_not_there() {
+    in_time(|| {
+        let mut types = Types::new();
+        let own = generic(
+            &mut types,
+            "Own",
+            &["T"],
+            |types, _, p| {
+                let payload = fields(types, &[("of", p[0])]);
+                let name = types.name("one");
+                Contents::Enum(vec![CaseDecl { name, payload }])
+            },
+            DeclKind::Enum,
+        );
+        let age = declare(&mut types, "Age", DeclKind::Alias, &[]);
+        types.set_contents(age, Contents::Alias(Ty::INT));
+        types.settle();
+        let mut arg = Ty::STR;
+        while types.instances(own) < INSTANCE_LIMIT - 1 {
+            types.declared(own, &[arg]);
+            arg = types.list(arg);
+        }
+        assert!(!types.is_over_limit());
+        let age = types.declared(age, &[]);
+        let written = types.declared(own, &[age]);
+        assert!(types.is_over_limit());
+        assert!(types.has_error(written));
+        assert_eq!(types.payload(written, 0), None);
+        // The one that its identity names came first, and can be read.
+        let plain = types.declared(own, &[Ty::INT]);
+        assert_eq!(types.payload(plain, 0).unwrap()[0].ty, Ty::INT);
+    });
+}
+
+/// The limit is one on memory: an instance of a long declaration counts more
+/// than once.
+#[test]
+fn an_instance_of_a_long_declaration_counts_more() {
+    in_time(|| {
+        let mut types = Types::new();
+        let short = doubling(&mut types, 8, 0);
+        let long = doubling(&mut types, 8, 320);
+        types.settle();
+        let (short, long) = (types.instances(short[1]), types.instances(long[1]));
+        assert!(
+            short > 50 && long > 9 * short && long < 40 * short,
+            "{short} {long}"
+        );
+    });
+}
+
+/// The checks of bodies make types in forks, each with the whole limit. If one
+/// goes beyond it, the table that takes its types back knows of it.
+#[test]
+fn a_fork_beyond_the_limit_is_known_to_the_table() {
+    in_time(|| {
+        let mut types = Types::new();
+        let all = doubling(&mut types, 14, 0);
+        types.settle();
+        let mut fork = types.fork();
+        let own = &mut fork.types;
+        let mut arg = Ty::INT;
+        while !own.is_over_limit() {
+            arg = own.list(arg);
+            own.declared(all[13], &[arg]);
+        }
+        let made = own.declared(all[13], &[Ty::STR]);
+        assert!(own.has_error(made));
+        assert!(!types.is_over_limit());
+        let taken = Merge::fork(&fork, &mut types).ty(made);
+        assert!(types.is_over_limit());
+        read_some(&types, taken);
+    });
+}
+
+/// What stands behind the names of aliases, found by putting type arguments
+/// into the contents of one after the other.
+fn behind(types: &mut Types, mut ty: Ty) -> Ty {
+    loop {
+        let TyKind::Declared(def, args) = types.kind(ty) else {
+            return ty;
+        };
+        let Some(&Contents::Alias(next)) = types.contents(def) else {
+            return ty;
+        };
+        let args = args.to_vec();
+        let identity = types.identity(ty).as_ty();
+        if matches!(types.kind(identity), TyKind::Recursive(own, _) if own == def) {
+            return ty;
+        }
+        ty = types.substitute(next, ParamOwner::Def(def), &args);
+    }
+}
+
+/// Compares what the table says of a type with what is found step by step.
+#[track_caller]
+fn agrees(types: &mut Types, ty: Ty) {
+    let mut names = behind(types, ty);
+    let shown = types.show(ty).to_string();
+    assert_eq!(types.resolve(ty), names, "{shown}");
+    let is_nullable = matches!(types.kind(names), TyKind::Nullable(_) | TyKind::Null);
+    assert_eq!(types.is_nullable(ty), is_nullable, "{shown}");
+    let mut some = ty;
+    while let TyKind::Nullable(part) = types.kind(names) {
+        some = part;
+        names = behind(types, part);
+    }
+    assert_eq!(types.without_null(ty), some, "{shown}");
+    // A second `?` is none.
+    let twice = types.nullable(ty);
+    assert_eq!(twice == ty, is_nullable, "{shown}");
+    assert!(types.is_nullable(twice), "{shown}");
+}
+
+/// Numbers that are the same in each run.
+struct Numbers(u32);
+
+impl Numbers {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0 as usize % end
+    }
+
+    /// A type that names some of `defs`, each with the number of its type
+    /// parameters.
+    fn ty(&mut self, types: &mut Types, defs: &[(DefId, usize)], own: &[Ty], deep: usize) -> Ty {
+        let what = self.below(if deep == 0 { 3 } else { 9 });
+        match what {
+            0 if !own.is_empty() => own[self.below(own.len())],
+            0..=1 => [Ty::INT, Ty::STR][self.below(2)],
+            2 => {
+                let plain: Vec<_> = defs.iter().filter(|one| one.1 == 0).collect();
+                match plain.len() {
+                    0 => Ty::INT,
+                    some => types.declared(plain[self.below(some)].0, &[]),
+                }
+            }
+            3..=4 => {
+                let part = self.ty(types, defs, own, deep - 1);
+                types.nullable(part)
+            }
+            5 => {
+                let part = self.ty(types, defs, own, deep - 1);
+                match self.below(2) {
+                    0 => types.list(part),
+                    _ => fields(types, &[("a", part)]),
+                }
+            }
+            _ => {
+                let (def, count) = defs[self.below(defs.len())];
+                let args: Vec<Ty> = (0..count)
+                    .map(|_| self.ty(types, defs, own, deep - 1))
+                    .collect();
+                types.declared(def, &args)
+            }
+        }
+    }
+}
+
+/// Aliases that name each other in every way, declared in two steps: also
+/// those that reach themselves, that name what is declared behind them, and
+/// that lead to one of their type arguments.
+#[test]
+fn what_is_behind_an_alias_is_what_its_contents_say() {
+    in_time(|| {
+        let mut numbers = Numbers(7);
+        let (mut rings, mut errors) = (0, 0);
+        for _ in 0..600 {
+            let mut types = Types::new();
+            let mut defs: Vec<(DefId, usize)> = Vec::new();
+            let mut made: Vec<Ty> = Vec::new();
+            for step in 0..2 {
+                let new = defs.len();
+                for n in 0..5 {
+                    let count = numbers.below(3);
+                    let name = format!("A{step}x{n}");
+                    let params = &["T", "U"][..count];
+                    let def = declare(&mut types, &name, DeclKind::Alias, params);
+                    defs.push((def, count));
+                }
+                for &(def, count) in &defs[new..] {
+                    let own: Vec<Ty> = (0..count)
+                        .map(|n| types.decl_param(def, u32::try_from(n).unwrap()))
+                        .collect();
+                    let contents = numbers.ty(&mut types, &defs, &own, 2);
+                    made.push(contents);
+                    types.set_contents(def, Contents::Alias(contents));
+                }
+                rings += types.settle().len();
+                // Those of before, and some that are made now.
+                for _ in 0..10 {
+                    made.push(numbers.ty(&mut types, &defs, &[], 3));
+                }
+                for &ty in &made {
+                    agrees(&mut types, ty);
+                    errors += usize::from(types.resolve(ty) == Ty::ERROR);
+                }
+            }
+            let mut fork = types.fork();
+            let own = &mut fork.types;
+            let ty = numbers.ty(own, &defs, &[], 3);
+            agrees(own, ty);
+            let taken = Merge::fork(&fork, &mut types).ty(ty);
+            agrees(&mut types, taken);
+        }
+        assert!(rings > 100 && errors > 100, "{rings} {errors}");
+    });
+}
+
+/// Whether a type argument gets a `?` depends on what is behind the alias that
+/// it is put into, also if nobody has asked for that before.
+#[test]
+fn a_question_mark_is_left_out_where_an_alias_has_one() {
+    let mut types = Types::new();
+    let second = |_: &mut Types, _: DefId, p: &[Ty]| Contents::Alias(p[1]);
+    let second = generic(&mut types, "Second", &["T", "U"], second, DeclKind::Alias);
+    let through = |types: &mut Types, _: DefId, p: &[Ty]| {
+        Contents::Alias(types.declared(second, &[Ty::INT, p[0]]))
+    };
+    let through = generic(&mut types, "Through", &["T"], through, DeclKind::Alias);
+    let always = |types: &mut Types, _: DefId, p: &[Ty]| {
+        let list = types.list(p[0]);
+        Contents::Alias(types.nullable(list))
+    };
+    let always = generic(&mut types, "Always", &["T"], always, DeclKind::Alias);
+    let never = |_: &mut Types, _: DefId, _: &[Ty]| Contents::Alias(Ty::INT);
+    let never = generic(&mut types, "Never", &["T"], never, DeclKind::Alias);
+    let holder = |types: &mut Types, _: DefId, p: &[Ty]| {
+        let null = types.nullable(p[0]);
+        let all = [
+            types.declared(second, &[Ty::INT, null]),
+            types.declared(second, &[null, Ty::INT]),
+            types.declared(through, &[null]),
+            types.declared(through, &[p[0]]),
+            types.declared(always, &[p[0]]),
+            types.declared(never, &[null]),
+        ];
+        let all = all.map(|ty| types.nullable(ty));
+        let names = ["a", "b", "c", "d", "e", "f"];
+        let list: Vec<(&str, Ty)> = names.into_iter().zip(all).collect();
+        body(types, &list)
+    };
+    let holder = generic(&mut types, "Holder", &["T"], holder, DeclKind::Record);
+    types.settle();
+    let ty = types.declared(holder, &[Ty::STR]);
+    let shown: Vec<String> = types
+        .fields(ty)
+        .expect("a record")
+        .iter()
+        .map(|field| types.show(field.ty).to_string())
+        .collect();
+    let expected = [
+        "Second<int, str?>",
+        "Second<str?, int>?",
+        "Through<str?>",
+        "Through<str>?",
+        "Always<str>",
+        "Never<str?>?",
+    ];
+    assert_eq!(shown, expected);
+}
+
+/// Aliases that are the type argument of an alias that adds a `?`, the first
+/// one last and the other way round.
+#[test]
+fn aliases_behind_question_marks_need_no_stack() {
+    let work = |is_first_last: bool| {
+        const COUNT: usize = 20_000;
+        let mut types = Types::new();
+        let add = |types: &mut Types, _: DefId, p: &[Ty]| Contents::Alias(types.nullable(p[0]));
+        let add = generic(&mut types, "Add", &["T"], add, DeclKind::Alias);
+        let all: Vec<DefId> = (0..COUNT)
+            .map(|n| declare(&mut types, &format!("A{n}"), DeclKind::Alias, &[]))
+            .collect();
+        let mut order: Vec<usize> = (0..COUNT).collect();
+        if is_first_last {
+            order.reverse();
+        }
+        for n in order {
+            let contents = match n.checked_sub(1) {
+                None => Ty::INT,
+                Some(before) => {
+                    let before = types.declared(all[before], &[]);
+                    types.declared(add, &[before])
+                }
+            };
+            types.set_contents(all[n], Contents::Alias(contents));
+        }
+        assert!(types.settle().is_empty());
+        let last = types.declared(all[COUNT - 1], &[]);
+        let int = types.nullable(Ty::INT);
+        assert!(types.same(last, int));
+        assert!(types.is_nullable(last));
+        // The first of them is no more than another name of `int`.
+        let first = types.declared(all[0], &[]);
+        assert_eq!(types.without_null(last), first);
+        let around = types.declared(add, &[last]);
+        assert!(types.same(around, int));
+    };
+    for is_first_last in [true, false] {
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || work(is_first_last))
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+}
+
+/// An enum is known by its name before it is prepared. If it does not fit in,
+/// no alias of it does.
+#[test]
+fn an_alias_of_a_type_beyond_the_limit_is_the_error_type() {
+    in_time(|| {
+        let mut types = Types::new();
+        let contents = |types: &mut Types, _: DefId, p: &[Ty]| {
+            let payload = fields(types, &[("of", p[0])]);
+            let name = types.name("one");
+            Contents::Enum(vec![CaseDecl { name, payload }])
+        };
+        let own = generic(&mut types, "Own", &["T"], contents, DeclKind::Enum);
+        let contents =
+            |types: &mut Types, _: DefId, p: &[Ty]| Contents::Alias(types.declared(own, &[p[0]]));
+        let same = generic(&mut types, "Same", &["T"], contents, DeclKind::Alias);
+        types.settle();
+        let mut arg = Ty::STR;
+        while instances(&types, &[own, same]) < INSTANCE_LIMIT - 1 {
+            types.declared(own, &[arg]);
+            arg = types.list(arg);
+        }
+        let ty = types.declared(same, &[Ty::INT]);
+        assert!(types.is_over_limit());
+        assert_eq!(types.instances(own) + types.instances(same), INSTANCE_LIMIT);
+        assert_eq!(types.resolve(ty), Ty::ERROR);
+        assert_eq!(types.cases(ty), None);
+    });
 }

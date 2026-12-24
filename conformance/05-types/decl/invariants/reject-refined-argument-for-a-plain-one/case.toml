@@ -1,0 +1,9 @@
+# The mistake is at 3:51: the list.
+# Without the condition the list could be given back as it is.
+kind = "reject"
+title = "a list of records that compare refined fields does not pass for one that compares plain fields"
+rules = ["R-5.11-P1", "R-5.5-2", "R-5.4-9"]
+issues = ["SFI-307"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

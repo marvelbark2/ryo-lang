@@ -1,0 +1,19 @@
+table Buoy { mark: str }
+
+fn a(x: bool) -> bool { x }
+fn b(x: int) -> int { x }
+fn c(x: decimal) -> decimal { x }
+fn d(x: float) -> float { x }
+fn e(x: str) -> str { x }
+fn f(x: bytes) -> bytes { x }
+fn g(x: time) -> time { x }
+fn h(x: date) -> date { x }
+fn i(x: duration) -> duration { x }
+fn j(x: id<Buoy>) -> id<Buoy> { x }
+fn k(x: json) -> json { x }
+fn l(x: html) -> html { x }
+fn m(x: secret) -> secret { x }
+fn n(x: [int]) -> [int] { x }
+fn o(x: map<str, int>) -> map<str, int> { x }
+fn p(x: stream<int>) -> stream<int> { x }
+fn q(x: query<Buoy>) -> query<Buoy> { x }

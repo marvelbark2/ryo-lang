@@ -2,6 +2,7 @@ type Recording {
   volume: float(0.0f..1.0f)
   price: decimal(0.99..49.50)
   length: duration(30s..90m)
-  sound: bytes(1kb..20mb)
+  sound: bytes(1024..20480)
+  size: int(1kb..20mb)
   tracks: int(1..0x20)
 }

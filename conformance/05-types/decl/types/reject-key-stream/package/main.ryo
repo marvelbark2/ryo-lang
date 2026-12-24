@@ -1,0 +1,1 @@
+type Log { seen: map<stream<int>, int> }

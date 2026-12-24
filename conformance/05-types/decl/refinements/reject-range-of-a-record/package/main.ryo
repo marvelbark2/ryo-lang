@@ -1,0 +1,3 @@
+type Rope { metres: int }
+
+type Rung = Rope(1..9)

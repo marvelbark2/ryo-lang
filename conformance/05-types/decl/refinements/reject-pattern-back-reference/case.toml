@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the pattern.
+kind = "reject"
+title = "a pattern of a refinement cannot refer to its groups"
+rules = ["R-6.7-4", "R-5.5-T1-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

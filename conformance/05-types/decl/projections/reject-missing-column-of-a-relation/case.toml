@@ -1,0 +1,8 @@
+# The mistake is at 5:32: the name of the column.
+kind = "reject"
+title = "a nested projection must list columns of the other table"
+rules = ["R-5.8-T1-1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.8-T1-1"]

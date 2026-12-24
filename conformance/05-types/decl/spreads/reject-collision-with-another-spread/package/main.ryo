@@ -1,0 +1,5 @@
+type Frame { wide: int, tall: int = 2, note?: str }
+
+type Load { kilos: int, wide: int }
+
+type Crate { ...Frame, ...Load }

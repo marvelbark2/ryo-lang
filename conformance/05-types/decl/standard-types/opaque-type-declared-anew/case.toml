@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a program may give the name of a library type to a record"
+rules = ["R-4.4-1", "R-5.14-T1-2"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

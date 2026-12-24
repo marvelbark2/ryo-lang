@@ -1,0 +1,7 @@
+# The mistake is at 1:29: the default.
+kind = "reject"
+title = "an empty default is refused where a character is needed"
+rules = ["R-5.5-T2-1", "R-5.5-T1-3"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

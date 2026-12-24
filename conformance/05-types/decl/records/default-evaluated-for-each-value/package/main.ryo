@@ -1,0 +1,9 @@
+type Stamp { at: time = now(), by: str }
+
+test "an hour lies between them" {
+  freeze_time(time.parse("2026-03-01T08:00:00Z"))
+  let first = Stamp(by: "ann")
+  advance_time(1h)
+  let second = Stamp(by: "ben")
+  expect_eq(second.at - first.at, 1h)
+}

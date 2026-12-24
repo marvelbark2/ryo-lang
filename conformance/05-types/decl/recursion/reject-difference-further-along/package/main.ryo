@@ -1,0 +1,9 @@
+type Chain { ring: int, rest: Chain? }
+
+type First { ring: int, rest: Second? }
+
+type Second { ring: int, rest: Third? }
+
+type Third { ring: str, rest: First? }
+
+fn moved(chains: [Chain]) -> [First] { chains }

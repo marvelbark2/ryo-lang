@@ -1,0 +1,13 @@
+type Shift { from: int, until: int, require from < until else "a shift takes time" }
+
+type Span { from: int, until: int }
+
+fn spans(shifts: [Shift]) -> [Span] { shifts }
+
+fn shift(span: Span) -> Shift { span }
+
+test "a list of shifts is a list of spans" { expect_eq(spans([Shift(1, 2)]), [Span(1, 2)]) }
+
+test "a span may be a shift" { expect_eq(shift(Span(1, 2)).until, 2) }
+
+test "or not" { expect_eq(shift(Span(2, 1)).until, 1) }

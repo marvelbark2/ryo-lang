@@ -1,0 +1,7 @@
+# The mistake is at 5:26: the second field of that name.
+kind = "reject"
+title = "another name of the type does not hide a repeated field"
+rules = ["R-5.4-5"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

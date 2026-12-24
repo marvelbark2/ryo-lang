@@ -1,0 +1,10 @@
+type Boat { oars: int, engine?: str, require oars > 0 || engine != null else "it cannot move" }
+
+fn drifting(oars: int) -> int { Boat(oars: oars).oars }
+
+test "either is enough" {
+  expect_eq(Boat(oars: 0, engine: "steam").oars, 0)
+  expect_eq(drifting(2), 2)
+}
+
+test "neither" { expect_eq(drifting(0), 0) }

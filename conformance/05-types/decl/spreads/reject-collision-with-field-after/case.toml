@@ -1,0 +1,7 @@
+# The mistake is at 3:24: the second field of that name.
+kind = "reject"
+title = "a field cannot repeat what a spread before it brought"
+rules = ["R-5.4-5"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

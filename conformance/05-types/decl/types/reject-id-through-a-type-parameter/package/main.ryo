@@ -1,0 +1,3 @@
+type Ref<T> { to: id<T> }
+
+type Slip { berth: Ref<int> }

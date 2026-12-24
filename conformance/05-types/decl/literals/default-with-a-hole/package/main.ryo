@@ -1,0 +1,7 @@
+fn word(n: int) -> str { "ab".repeat(n) }
+
+type Rig { mark: str(..3) = "{word(2)}", tag: str(..3) = "{word(1)}" }
+
+test "short enough" { expect_eq(Rig(mark: "a").tag, "ab") }
+
+test "too long" { expect_eq(Rig(tag: "a").mark, "a") }

@@ -1,0 +1,8 @@
+# The mistake is at 1:6: the name of the declaration.
+kind = "reject"
+title = "a type cannot be a projection of itself"
+rules = ["R-5.1-P2", "R-5.8-P1"]
+issues = ["SFI-338", "SFI-339"]
+
+[expect]
+rejected_by = ["R-5.1-P2"]

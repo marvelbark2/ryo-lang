@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a list and its elements may each have a condition"
+rules = ["R-5.5-T1-6", "R-5.5-T1-1", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

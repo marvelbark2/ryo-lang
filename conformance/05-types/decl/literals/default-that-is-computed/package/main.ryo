@@ -1,0 +1,7 @@
+fn ten() -> int { 10 }
+
+type Rig { mast: int(1..9) = ten(), boom: int = 1 }
+
+test "not used" { expect_eq(Rig(mast: 9).mast, 9) }
+
+test "used" { expect_eq(Rig(boom: 2).boom, 2) }

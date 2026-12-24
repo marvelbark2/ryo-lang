@@ -14,7 +14,7 @@
 //! .into_iter()
 //! .collect();
 //! let checked = check(&package).unwrap();
-//! assert!(checked.ran(Stage::Names));
+//! assert!(checked.ran(Stage::Types));
 //! assert!(checked.has_errors(), "there is no `Quay`");
 //! ```
 //!
@@ -53,8 +53,9 @@
 //! their own. A pass
 //!
 //! - is silent about what is known to be broken: a value that has the error
-//!   type, and a declaration with a syntax error ([`View::unparsed`]). Both
-//!   have been reported;
+//!   type, a declaration with a syntax error ([`View::unparsed`]), and what a
+//!   declaration lacks that is incomplete ([`Answers::is_incomplete`]). All of
+//!   these have been reported;
 //! - leaves the order of its diagnostics to [`check`].
 //!
 //! ## Dependencies
@@ -82,10 +83,11 @@ pub use ryo_sema::package::{DiskLayer, FileLayer, MemoryLayer, OverlayLayer};
 
 use crate::config::{self, Config, Outline};
 use ryo_base::{Diagnostic, Severity, SourceDb, SourceError, Span, codes, sort_diagnostics};
+use ryo_sema::decl::{self, Answers, Declared, LibraryDefect};
 use ryo_sema::hir::Program;
 use ryo_sema::names::{self, Input, Names, PreludeBody};
 use ryo_sema::package::{Dependency, LoadError, Package, PackageFiles, load};
-use ryo_sig::ManifestError;
+use ryo_sig::{Library, ManifestError};
 use ryo_std::prelude::PreludeFile;
 use std::{error, fmt, io};
 
@@ -108,7 +110,7 @@ pub enum Stage {
     Syntax,
     /// What the packages declare, and what each name stands for (§4).
     Names,
-    /// The types that declarations write down.
+    /// The types that are written down, in declarations and in bodies (§5).
     Types,
     /// Statements and expressions: the types of bodies, and literals.
     Bodies,
@@ -173,6 +175,10 @@ pub struct Checked {
     pub bodies: Vec<PreludeBody>,
     /// The program, as far as the stages that ran could make it.
     pub program: Program,
+    /// What is known of types beside the program: the type that is written at
+    /// a place, the site of an expression in a header, what a declaration
+    /// lacks. Later stages and editors look it up here.
+    pub answers: Answers,
     /// Everything that is wrong, in the order of
     /// [`sort_diagnostics`], each once.
     pub diagnostics: Vec<Diagnostic>,
@@ -223,6 +229,8 @@ pub enum CheckError {
     Source(SourceError),
     /// The manifest of the library, which is a part of this program, is wrong.
     Library(&'static ManifestError),
+    /// The manifest can be read, and declares a type that is wrong.
+    LibraryTypes(LibraryDefect),
 }
 
 impl fmt::Display for CheckError {
@@ -232,6 +240,7 @@ impl fmt::Display for CheckError {
             CheckError::Load(error) => error.fmt(f),
             CheckError::Source(error) => error.fmt(f),
             CheckError::Library(error) => write!(f, "the library is damaged: {error}"),
+            CheckError::LibraryTypes(error) => error.fmt(f),
         }
     }
 }
@@ -243,6 +252,7 @@ impl error::Error for CheckError {
             CheckError::Load(error) => Some(error),
             CheckError::Source(error) => Some(error),
             CheckError::Library(error) => Some(*error),
+            CheckError::LibraryTypes(error) => Some(error),
         }
     }
 }
@@ -250,6 +260,12 @@ impl error::Error for CheckError {
 impl From<LoadError> for CheckError {
     fn from(error: LoadError) -> CheckError {
         CheckError::Load(error)
+    }
+}
+
+impl From<LibraryDefect> for CheckError {
+    fn from(error: LibraryDefect) -> CheckError {
+        CheckError::LibraryTypes(error)
     }
 }
 
@@ -262,16 +278,18 @@ impl From<LoadError> for CheckError {
 /// package (§4.1(1)): that is the one diagnostic then, and no other file is
 /// read.
 pub fn check(package: &dyn FileLayer) -> Result<Checked, CheckError> {
-    check_with(package, ryo_std::prelude::FILES, PASSES)
+    let library = ryo_sig::std_library().map_err(CheckError::Library)?;
+    check_with(package, library, ryo_std::prelude::FILES, PASSES)
 }
 
-/// [`check`], with the lists of the prelude's files and of the passes.
+/// [`check`], with the library and the lists of the prelude's files and of the
+/// passes.
 fn check_with(
     package: &dyn FileLayer,
+    library: &Library<'_>,
     prelude: &[PreludeFile],
     passes: &[Pass],
 ) -> Result<Checked, CheckError> {
-    let library = ryo_sig::std_library().map_err(CheckError::Library)?;
     let mut sources = SourceDb::new();
     let mut ran = Vec::new();
 
@@ -302,17 +320,25 @@ fn check_with(
     let resolved = names::resolve(&input, &mut sources);
     found.extend(resolved.diagnostics);
     ran.push(Stage::Names);
-    let program = resolved.program;
 
-    // Stage::Types (T-SE-03) goes here.
-    // Stage::Bodies (T-SE-04, and the literals of T-SE-08) goes here.
+    // Stage::Types.
+    let Declared {
+        program,
+        answers,
+        diagnostics,
+    } = decl::declare(&input, &sources, resolved.program, &resolved.names)?;
+    found.extend(diagnostics);
+    ran.push(Stage::Types);
+
+    // Stage::Bodies (T-SE-04, and the literals of T-SE-08) goes here. Bodies
+    // make types too, so `Answers::over_limit` is asked once behind it.
     // Stage::Instances (T-SE-05) goes here.
     // Stage::Effects (T-SE-06 and T-SE-07) goes here.
     // Stage::Web (the tasks of `ryo_sema::web`) goes here.
     // Stage::Data (the tasks of `ryo_sema::data`) goes here.
 
-    // Declarations have no kinds before `Stage::Types`, so nothing can be
-    // verified.
+    // Functions and what else has a body have no kinds before `Stage::Bodies`,
+    // so the program cannot be verified.
     let program = program.finish_unchecked();
     let view = View {
         sources: &sources,
@@ -320,6 +346,7 @@ fn check_with(
         files: &files,
         names: &resolved.names,
         program: &program,
+        answers: &answers,
     };
     for pass in passes {
         (pass.run)(&view, &mut found);
@@ -335,6 +362,7 @@ fn check_with(
         names: resolved.names,
         bodies: resolved.bodies,
         program,
+        answers,
         diagnostics: found,
         ran,
     })

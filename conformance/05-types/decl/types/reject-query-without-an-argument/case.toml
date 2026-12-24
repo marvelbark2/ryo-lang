@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the name of the type.
+kind = "reject"
+title = "query alone is no type"
+rules = ["R-5.1-T1-17"]
+
+[expect]
+rejected_by = ["R-5.1-T1-17"]

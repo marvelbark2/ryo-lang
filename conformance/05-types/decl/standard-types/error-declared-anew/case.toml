@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a program may declare an error with a standard name"
+rules = ["R-4.4-1", "R-5.7-1"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

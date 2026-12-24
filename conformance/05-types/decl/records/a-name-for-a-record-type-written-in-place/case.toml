@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a declared record type is the type with the same fields written in place"
+rules = ["R-5.4-1", "R-5.1-P2"]
+
+[expect]
+tests = "pass"

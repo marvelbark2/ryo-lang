@@ -1,0 +1,1 @@
+type Rig { drift: float(0f..1f) = 1.5 }

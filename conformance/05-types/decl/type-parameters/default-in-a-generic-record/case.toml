@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a field typed by a type parameter may have a default"
+rules = ["R-5.4-9", "R-5.4-4"]
+
+[expect]
+tests = "pass"

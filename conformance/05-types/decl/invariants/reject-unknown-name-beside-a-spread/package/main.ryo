@@ -1,0 +1,3 @@
+type Span { from: int, until: int }
+
+type Shift { ...Span, rest: int, require rest < pause else "too long" }

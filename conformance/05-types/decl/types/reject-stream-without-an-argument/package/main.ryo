@@ -1,0 +1,1 @@
+fn listen(feed: stream) -> int { 1 }

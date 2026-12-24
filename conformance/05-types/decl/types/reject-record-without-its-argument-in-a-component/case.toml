@@ -1,0 +1,7 @@
+# The mistake is at 3:17: the name of the type.
+kind = "reject"
+title = "the type of a component's parameter needs its argument"
+rules = ["R-5.9-2", "R-14.5-1"]
+
+[expect]
+rejected_by = ["R-5.9-2"]

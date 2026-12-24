@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a list type with a type parameter takes a further length"
+rules = ["R-5.5-T1-8", "R-5.5-T1-6", "R-5.9-2", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,9 @@
+type Digit = int(1..9)
+
+type Rung = Digit(..4)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["1", "4"].every(fits)) }
+
+test "outside" { expect(!["0", "5", "-3"].any(fits)) }

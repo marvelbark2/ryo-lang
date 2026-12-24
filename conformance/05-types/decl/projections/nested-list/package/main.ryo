@@ -1,0 +1,12 @@
+type Hand { given: str, pay: decimal }
+
+type Boat { hull: str, crew: [Hand] }
+
+type Tag = Boat.{ crew.{ given } }
+
+fn names(t: Tag) -> [str] { t.crew.map(h => h.given) }
+
+test "each element" {
+  expect_eq(names({ crew: [{ given: "ann" }, { given: "ben" }] }), ["ann", "ben"])
+  expect_eq(Tag(crew: [{ given: "ann" }]).to_json().text(), '{"crew":[{"given":"ann"}]}')
+}

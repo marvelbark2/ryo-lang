@@ -1,0 +1,1 @@
+type Entry { mark: str(1..9, re"*a") }

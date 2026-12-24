@@ -1,0 +1,7 @@
+# The mistake is at 1:18: the scale.
+kind = "reject"
+title = "a condition inside a list type must suit the elements"
+rules = ["R-5.5-T1-2"]
+
+[expect]
+rejected_by = ["R-5.5-T1-2"]

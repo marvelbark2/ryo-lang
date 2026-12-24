@@ -1,0 +1,3 @@
+fn Lamp(lit: bool) -> html { <b>lamp</b> }
+
+type Cabin { lamp: Lamp }

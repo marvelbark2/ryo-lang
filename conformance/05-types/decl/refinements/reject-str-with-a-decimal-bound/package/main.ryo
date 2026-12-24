@@ -1,0 +1,1 @@
+type Rung = str(1..2.5)

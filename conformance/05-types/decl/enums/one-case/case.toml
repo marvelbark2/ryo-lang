@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a single case is enough for an enum"
+rules = ["R-5.6-1", "R-5.6-3"]
+
+[expect]
+tests = "pass"

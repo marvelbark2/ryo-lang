@@ -1,0 +1,7 @@
+type Page { side: int, words: int = 300 }
+
+fn sheets(p: std.Page<int>) -> int { p.items.len() }
+
+test "the name now means this one" { expect_eq(Page(side: 4).words, 300) }
+
+test "the other keeps its longer name" { expect_eq(sheets({ items: [7, 8], next: null }), 2) }

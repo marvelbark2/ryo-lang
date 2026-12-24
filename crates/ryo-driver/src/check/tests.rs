@@ -9,6 +9,7 @@ use ryo_data::check::{DatabaseCheck, Expected, Finding, Findings};
 use ryo_pg::api::fake::{FakeDatabase, Recording};
 use ryo_plan::common::Place;
 use ryo_sema::hir::Def;
+use ryo_sema::ty::{DefId, TyKind};
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
@@ -19,8 +20,18 @@ fn package(files: &[(&str, &str)]) -> MemoryLayer {
     [toml].into_iter().chain(files.iter().copied()).collect()
 }
 
+/// [`check_with`] over the library as it is built.
+fn checked_over(
+    package: &MemoryLayer,
+    prelude: &[PreludeFile],
+    passes: &[Pass],
+) -> Result<Checked, CheckError> {
+    let library = ryo_sig::std_library().expect("the manifests are right");
+    check_with(package, library, prelude, passes)
+}
+
 fn planted(files: &[(&str, &str)], prelude: &[PreludeFile], passes: &[Pass]) -> Checked {
-    check_with(&package(files), prelude, passes).expect("the package can be read")
+    checked_over(&package(files), prelude, passes).expect("the package can be read")
 }
 
 /// Each diagnostic as its rule and the name of its file.
@@ -28,6 +39,19 @@ fn said(checked: &Checked) -> Vec<(&str, &str)> {
     let all = checked.diagnostics.iter();
     all.map(|one| (one.rule(), checked.sources.file(one.span().file).name()))
         .collect()
+}
+
+/// Each diagnostic as its rule and the text that it is about.
+fn said_of(checked: &Checked) -> Vec<(&str, &str)> {
+    let all = checked.diagnostics.iter();
+    all.map(|one| {
+        let file = checked.sources.file(one.span().file);
+        (
+            one.rule(),
+            file.slice(one.span().range).expect("it is in the file"),
+        )
+    })
+    .collect()
 }
 
 fn named<'a>(checked: &'a Checked, name: &str) -> Vec<&'a Def> {
@@ -201,7 +225,7 @@ fn without_a_package_file_there_is_no_package() {
     ];
     let files: MemoryLayer = files.into_iter().collect();
     let passes = [Pass::new("planted", planted_pass)];
-    let checked = check_with(&files, &[], &passes).unwrap();
+    let checked = checked_over(&files, &[], &passes).unwrap();
     let [one] = &checked.diagnostics[..] else {
         panic!("{:?}", checked.diagnostics);
     };
@@ -209,14 +233,17 @@ fn without_a_package_file_there_is_no_package() {
     assert_eq!(one.rule(), "R-4.1-1");
     assert_eq!(checked.sources.file(one.span().file).name(), PACKAGE_FILE);
     assert_eq!(checked.files.files().count(), 0);
-    assert_eq!(checked.stages(), [Stage::Syntax, Stage::Names]);
+    assert_eq!(checked.stages(), RAN);
 }
+
+/// The stages that this version has.
+const RAN: [Stage; 3] = [Stage::Syntax, Stage::Names, Stage::Types];
 
 #[test]
 fn a_result_says_which_stages_made_it() {
     let checked = check(&package(&[])).unwrap();
     assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
-    assert_eq!(checked.stages(), [Stage::Syntax, Stage::Names]);
+    assert_eq!(checked.stages(), RAN);
     let missing: Vec<Stage> = checked.missing_stages().collect();
     let all = [checked.stages(), &missing].concat();
     assert_eq!(all, Stage::ALL);
@@ -227,7 +254,13 @@ fn a_dependency_that_nobody_read_is_named() {
     let toml = format!("{TOML}\n[dependencies]\ncharts = {{ path = \"../charts\" }}\n");
     let main = (
         "main.ryo",
-        "use charts.tides\n\nfn f() -> int { tides.now() }\n",
+        "\
+use charts.tides
+
+type Port { ...tides.Quay, waves: map<tides.Wave, int>, last: tides.Wave.{ height } }
+
+fn f() -> int { tides.now() }
+",
     );
     let mut files = package(&[main]);
     files.insert("ryo.toml", toml);
@@ -235,6 +268,184 @@ fn a_dependency_that_nobody_read_is_named() {
     assert_eq!(said(&checked), [], "nothing is known about it");
     let unread: Vec<&str> = checked.unread_dependencies().collect();
     assert_eq!(unread, ["charts"]);
+}
+
+#[test]
+fn a_mistake_in_a_declared_type_is_reported_once() {
+    let main = "type Boat { mast: str, crew: int, mast: str }\n\nfn f(boat: Boat) {}\n";
+    let checked = planted(&[("main.ryo", main)], &[], PASSES);
+    assert_eq!(said_of(&checked), [("R-5.4-5", "mast")]);
+    let at = checked.diagnostics[0].span().range.start();
+    assert_eq!(at as usize, main.rfind("mast").unwrap(), "the second one");
+    assert!(checked.has_errors());
+}
+
+#[test]
+fn a_mistake_in_a_type_of_a_body_is_reported_once() {
+    let main = "fn f() {\n  let seen: map<json, int> = [:]\n}\n";
+    let checked = planted(&[("main.ryo", main)], &[], PASSES);
+    assert_eq!(said_of(&checked), [("R-5.3-2", "json")]);
+}
+
+#[test]
+fn names_and_types_have_a_report_for_each_mistake() {
+    // The name that is not there is a mistake of the second stage, the
+    // condition that no text can have one of the third. Each is in the way of
+    // the other's declaration, and neither is reported by both.
+    let files = [
+        ("a.ryo", "type Boat { berth: Quay, name: str(5..2) }\n"),
+        (
+            "b.ryo",
+            "type Fleet { boats: [Boat](1..), at: map<Quay, Boat> }\n",
+        ),
+    ];
+    let checked = planted(&files, &[], PASSES);
+    assert_eq!(
+        said(&checked),
+        [
+            ("R-4.4-2", "a.ryo"),
+            ("R-5.5-T1-3", "a.ryo"),
+            ("R-4.4-2", "b.ryo")
+        ]
+    );
+}
+
+#[test]
+fn nothing_complains_about_what_a_broken_declaration_lacks() {
+    // `Boat` has a mistake of the parser, `Buoy` a spread of nothing. What the
+    // others miss in the two may be what was lost there.
+    let main = "\
+type Boat { name: str, mast int }
+type Buoy { ...Light, depth: int }
+type Small = Boat.{ name, deck }
+type Hull { ...Boat, keel: int }
+type Lamp = Buoy.{ depth, colour }
+fn f(boat: Boat, small: Small, hull: Hull, lamp: Lamp) {}
+";
+    let checked = planted(&[("main.ryo", main)], &[], PASSES);
+    let said = said_of(&checked);
+    let (first, rest) = said.split_first().expect("the parser says something");
+    assert_eq!(first.1, "int", "the parser misses a `:` before it");
+    assert_eq!(rest, [("R-4.4-2", "Light")]);
+}
+
+#[test]
+fn a_mistake_in_a_type_of_the_prelude_is_reported_at_its_place() {
+    let file = PreludeFile {
+        path: "text/planted.ryo",
+        text: "type Planted { a: int, a: int }\n",
+    };
+    let own = ("main.ryo", "type Own { planted: int }\n");
+    let checked = planted(&[own], &[file], PASSES);
+    let place = format!("{PRELUDE}text/planted.ryo");
+    assert_eq!(said(&checked), [("R-5.4-5", place.as_str())]);
+}
+
+#[test]
+fn the_types_of_a_file_that_is_no_text_are_read() {
+    let mut files = package(&[]);
+    files.insert(
+        "a.ryo",
+        b"type Boat {\n  // \xff\n  a: int, a: int\n}\n".to_vec(),
+    );
+    let checked = check(&files).expect("the package can be read");
+    assert_eq!(said(&checked), [("R-2.1-1", "a.ryo"), ("R-5.4-5", "a.ryo")]);
+}
+
+#[test]
+fn empty_files_have_nothing_to_declare() {
+    for files in [
+        &[][..],
+        &[("a.ryo", "")],
+        &[("a.ryo", "\n"), ("b/c.ryo", "// Nothing.\n")],
+    ] {
+        let checked = planted(files, &[], PASSES);
+        assert_eq!(said(&checked), []);
+        assert_eq!(checked.stages(), RAN);
+        assert_eq!(checked.answers.over_limit(&checked.program), None);
+    }
+}
+
+#[test]
+fn a_library_that_declares_a_wrong_type_is_no_fault_of_the_package() {
+    let manifest = "prelude base\n\n/// A.\ntype A { a: Nope }\n";
+    let library = Library::parse([("core/base.sig", manifest)]).expect("it can be read");
+    let own = package(&[("main.ryo", "type Own { a: int, a: int }\n")]);
+    // Without `ryo.toml` nothing of the package is read, and the library is.
+    for package in [own, MemoryLayer::new()] {
+        let error = check_with(&package, &library, &[], PASSES).expect_err("it is damaged");
+        let CheckError::LibraryTypes(defect) = &error else {
+            panic!("{error:?}");
+        };
+        let rules: Vec<&str> = defect.reports.iter().map(Diagnostic::rule).collect();
+        assert_eq!(rules, ["R-5.1-P2"]);
+        assert!(error.to_string().contains("library"), "{error}");
+        assert!(error.to_string().contains("R-5.1-P2"), "{error}");
+        assert!(std::error::Error::source(&error).is_some());
+    }
+}
+
+/// Reports each declaration that lacks something.
+fn incomplete_pass(view: &View<'_>, found: &mut Vec<Diagnostic>) {
+    for (id, def) in view.program.defs().iter() {
+        if view.answers.is_incomplete(id) {
+            found.push(Diagnostic::new(codes::CFG0009, def.span, "incomplete"));
+        }
+    }
+}
+
+#[test]
+fn a_pass_can_tell_what_lacks_something() {
+    let main = "\
+type Whole { a: int, a: str }
+type Broken { a: int, ...Nothing }
+type Unparsed { a int }
+";
+    let passes = [Pass::new("planted", incomplete_pass)];
+    let checked = planted(&[("main.ryo", main)], &[], &passes);
+    let of_the_pass = checked.diagnostics.iter();
+    let of_the_pass = of_the_pass.filter(|one| one.message() == "incomplete");
+    let places: Vec<u32> = of_the_pass.map(|one| one.span().range.start()).collect();
+    let lines = ["type Broken", "type Unparsed"].map(|line| main.find(line).unwrap() as u32);
+    assert_eq!(places, lines, "{:?}", checked.diagnostics);
+}
+
+fn id_of(checked: &Checked, name: &str) -> DefId {
+    let types = &checked.program.types;
+    let mut all = checked.program.defs().iter();
+    let it = all.find(|(_, def)| def.name.is_some_and(|it| types.text(it.symbol) == name));
+    it.expect("it is declared").0
+}
+
+#[test]
+fn the_answers_about_types_stay_with_the_result() {
+    let main = "\
+type Boat { name: str, crew: int = 4 }
+
+fn f(boat: Boat?) {
+  let all: [Boat] = []
+}
+";
+    let checked = planted(&[("main.ryo", main)], &[], PASSES);
+    assert_eq!(said(&checked), []);
+    let file = checked.sources.find("main.ryo").expect("it was read");
+    let at = |text: &str| u32::try_from(main.find(text).expect("it is there")).unwrap();
+    let boat = id_of(&checked, "Boat");
+    let types = &checked.program.types;
+    let is_boat = |ty| matches!(types.kind(ty), TyKind::Declared(def, _) if def == boat);
+    // The outermost type begins at each place, in a header and in a body.
+    let written = |text| checked.answers.written(file, at(text)).map(|one| one.ty.ty);
+    let parameter = written("Boat?").expect("a type begins there");
+    assert!(matches!(types.kind(parameter), TyKind::Nullable(ty) if is_boat(ty)));
+    let local = written("[Boat]").expect("a type begins there");
+    assert!(matches!(types.kind(local), TyKind::List(ty) if is_boat(ty)));
+    assert_eq!(written("name: str"), None);
+    let site = checked.answers.site(boat, at("4")).expect("a default");
+    let field = types.kind(checked.answers.default_type(site).expect("it has a type"));
+    assert_eq!(
+        field,
+        types.kind(written("int = 4").expect("a type begins there"))
+    );
 }
 
 /// The value of a future that has nothing to wait for.

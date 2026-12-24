@@ -1,0 +1,7 @@
+type Rung = decimal(0.., scale: 1)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["0", "2.5"].every(fits)) }
+
+test "outside" { expect(!["-2.5", "2.25"].any(fits)) }

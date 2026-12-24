@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a record type may have itself as an optional field"
+rules = ["R-5.4-1", "R-5.4-3"]
+issues = ["SFI-58"]
+
+[expect]
+tests = "pass"

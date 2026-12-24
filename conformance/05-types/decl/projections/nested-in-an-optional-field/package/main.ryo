@@ -1,0 +1,10 @@
+type Hand { given: str, pay: decimal }
+
+type Boat { hull: str, mate?: Hand }
+
+type Tag = Boat.{ hull, mate.{ given } }
+
+test "absent or narrowed" {
+  expect_eq(Tag(hull: "oak").to_json().text(), '{"hull":"oak"}')
+  expect_eq(Tag(hull: "oak", mate: { given: "ann" }).to_json().text(), '{"hull":"oak","mate":{"given":"ann"}}')
+}

@@ -1,0 +1,5 @@
+type Label<T> { mark: str }
+
+fn moved(xs: [Label<int>]) -> [Label<str>] { xs }
+
+test "two arguments then give one type" { expect_eq(moved([{ mark: "a" }]).len(), 1) }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two cases may have payload fields of one name"
+rules = ["R-5.6-1"]
+
+[expect]
+tests = "pass"

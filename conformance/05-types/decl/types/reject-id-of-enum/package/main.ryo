@@ -1,0 +1,3 @@
+enum Side { port, starboard }
+
+fn turn(side: id<Side>) -> int { 1 }

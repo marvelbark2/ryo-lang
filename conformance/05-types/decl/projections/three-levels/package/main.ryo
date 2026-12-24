@@ -1,0 +1,12 @@
+type Port { town: str, depth: int }
+
+type Hand { given: str, home: Port }
+
+type Boat { hull: str, crew: [Hand] }
+
+type Homes = Boat.{ crew.{ home.{ town } } }
+
+test "one field at each" {
+  expect_eq(Homes(crew: [{ home: { town: "Bergen" } }]).to_json().text(),
+    '{"crew":[{"home":{"town":"Bergen"}}]}')
+}

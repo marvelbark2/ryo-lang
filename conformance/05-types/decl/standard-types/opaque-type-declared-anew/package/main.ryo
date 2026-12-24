@@ -1,0 +1,8 @@
+type Path { metres: int, uphill: bool = false }
+
+type Walk { along: Path, link: std.Path? }
+
+test "the name now means this one" {
+  let walk = Walk(along: { metres: 40 }, link: null)
+  expect_eq(walk.along, Path(40, false))
+}

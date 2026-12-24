@@ -1,0 +1,9 @@
+# The mistake is at 1:19: the type parameter behind the dots.
+# It is refused where it is declared, whatever the type argument is.
+kind = "reject"
+title = "a type parameter cannot be spread"
+rules = ["R-5.4-5"]
+issues = ["SFI-328"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

@@ -1,0 +1,3 @@
+enum Lock<T> { open, shut }
+
+type Gate { lock: Lock<int> }

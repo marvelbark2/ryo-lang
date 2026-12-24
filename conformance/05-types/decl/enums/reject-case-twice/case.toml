@@ -1,0 +1,7 @@
+# The mistake is at 1:26: the second case.
+kind = "reject"
+title = "two cases of an enum cannot share a name"
+rules = ["R-5.6-1"]
+
+[expect]
+rejected_by = ["R-5.6-1"]

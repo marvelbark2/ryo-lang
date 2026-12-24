@@ -1,0 +1,8 @@
+# Elements of a list are not adapted, so the first function needs one type
+# twice.
+kind = "accept"
+title = "a question mark after the name of a nullable type adds nothing"
+rules = ["R-5.2-2", "R-5.2-1"]
+
+[expect]
+tests = "pass"

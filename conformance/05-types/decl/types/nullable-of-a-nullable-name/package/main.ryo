@@ -1,0 +1,10 @@
+type Memo = str?
+
+fn plain(xs: [Memo?]) -> [str?] { xs }
+
+fn length(memo: Memo?) -> int { if memo != null { memo.len() } else { -1 } }
+
+test "one type, so one test for null is enough" {
+  expect_eq(plain(["a", null]), ["a", null])
+  expect_eq([length("abc"), length(null)], [3, -1])
+}

@@ -1,0 +1,1 @@
+type Rung = bytes(..9, re"a+")

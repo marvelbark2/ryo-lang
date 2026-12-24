@@ -1,0 +1,7 @@
+# The mistake is at 1:35: the type of the field.
+kind = "reject"
+title = "an optional field cannot be void either"
+rules = ["R-5.1-P3", "R-5.4-3"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

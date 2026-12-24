@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a projection of a table has its id and columns, and a relation as an id"
+rules = ["R-5.8-P1", "R-5.8-T1-1", "R-5.8-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

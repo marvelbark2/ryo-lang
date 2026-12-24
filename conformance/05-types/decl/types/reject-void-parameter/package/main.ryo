@@ -1,0 +1,1 @@
+fn shut(number: int, rest: void) -> int { number }

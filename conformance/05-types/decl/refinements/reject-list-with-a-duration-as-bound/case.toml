@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the bound.
+kind = "reject"
+title = "a duration does not bound the length of a list"
+rules = ["R-5.5-1"]
+
+[expect]
+rejected_by = ["R-5.5-1"]

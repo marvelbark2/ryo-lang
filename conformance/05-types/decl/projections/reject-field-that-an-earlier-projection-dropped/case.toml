@@ -1,0 +1,7 @@
+# The mistake is at 7:18: the name of the field.
+kind = "reject"
+title = "a projection cannot list a field that the first projection left out"
+rules = ["R-5.8-T1-1"]
+
+[expect]
+rejected_by = ["R-5.8-T1-1"]

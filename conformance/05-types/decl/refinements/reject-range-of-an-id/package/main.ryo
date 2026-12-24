@@ -1,0 +1,3 @@
+table Berth { mark: str }
+
+type Slip { berth: id<Berth>(1..9) }

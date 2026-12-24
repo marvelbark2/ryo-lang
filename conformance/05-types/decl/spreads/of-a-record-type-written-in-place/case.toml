@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a spread may take the fields of a type without a name"
+rules = ["R-5.4-5"]
+
+[expect]
+tests = "pass"

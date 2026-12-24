@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record field with the same inner fields in another order has the same type"
+rules = ["R-5.8-T1-4", "R-5.4-1"]
+issues = ["SFI-335"]

@@ -1,0 +1,9 @@
+type Few<T> = [T](..3)
+
+type Rung = Few<int(1..9)>(2..)
+
+fn fits(given: str) -> bool { (parse_json(given).decode(Rung) catch _ => null) != null }
+
+test "inside" { expect(['[1,9]', '[1,2,3]'].every(fits)) }
+
+test "outside" { expect(!['[1]', '[1,2,3,4]', '[0,1]'].any(fits)) }

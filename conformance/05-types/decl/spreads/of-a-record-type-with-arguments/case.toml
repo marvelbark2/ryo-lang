@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a spread may take the fields of a record type with type arguments"
+rules = ["R-5.4-5", "R-5.4-9"]
+
+[expect]
+tests = "pass"

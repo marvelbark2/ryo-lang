@@ -1,0 +1,7 @@
+# The mistake is at 1:26: the default.
+kind = "reject"
+title = "a default of an error must have the type of its field"
+rules = ["R-5.11-P1", "R-5.7-1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

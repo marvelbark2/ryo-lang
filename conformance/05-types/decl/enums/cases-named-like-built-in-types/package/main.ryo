@@ -1,0 +1,5 @@
+enum Column { int, date, map, id }
+
+fn width(c: Column) -> int { match c { .int => 1, .date => 2, .map => 3, .id => 4 } }
+
+test "each is its own case" { expect_eq(Column.cases().map(width), [1, 2, 3, 4]) }

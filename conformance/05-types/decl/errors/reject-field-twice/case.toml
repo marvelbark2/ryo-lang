@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the second field of that name.
+kind = "reject"
+title = "two fields of an error cannot share a name"
+rules = ["R-5.4-5", "R-5.7-1"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:39: the default.
+kind = "reject"
+title = "a default with more digits than the scale is refused"
+rules = ["R-5.5-T2-1", "R-5.5-T1-2"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

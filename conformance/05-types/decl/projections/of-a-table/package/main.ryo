@@ -1,0 +1,16 @@
+table Port { town: str }
+
+table Boat { hull: str, oars: int = 2, home: Port }
+
+type Tag = Boat.{ id, hull, home }
+
+fn port_of(t: Tag) -> id<Port> { t.home }
+
+fn tag(b: Boat) -> Tag { b.{ id, hull, home } }
+
+test "the id of the other row" {
+  let port = Port.insert({ town: "Bergen" })
+  let boat = Boat.insert({ hull: "oak", home: port })
+  expect_eq(port_of(tag(boat)), port.id)
+  expect_eq(tag(boat).id, boat.id)
+}

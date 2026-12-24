@@ -1,0 +1,12 @@
+type Digit = int(1..9)
+
+type Dozen = int(1..12)
+
+fn kind(n: Digit) -> str { "digit" }
+fn kind(n: Dozen) -> str { "dozen" }
+
+test "a function may tell them apart" {
+  let a: Digit = 4
+  let b: Dozen = 4
+  expect_eq([kind(a), kind(b)], ["digit", "dozen"])
+}

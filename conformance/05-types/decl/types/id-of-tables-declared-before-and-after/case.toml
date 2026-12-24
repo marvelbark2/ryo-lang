@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an id names its table wherever that is declared"
+rules = ["R-5.1-T1-10", "R-17.4-1"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

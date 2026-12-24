@@ -1,0 +1,6 @@
+type Kite { colour: str = "red", tail?: str, span: int }
+
+test "left out by name, filled by position" {
+  expect_eq(Kite(span: 3).to_json().text(), '{"colour":"red","span":3}')
+  expect_eq(Kite("blue", "long", 4).to_json().text(), '{"colour":"blue","span":4,"tail":"long"}')
+}

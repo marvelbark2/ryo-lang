@@ -58,8 +58,11 @@ impl Types {
 }
 
 impl<'a> Merge<'a> {
-    /// Takes types of `fork` back into the table it was made from.
+    /// Takes types of `fork` back into the table it was made from. If the
+    /// fork went beyond [`INSTANCE_LIMIT`](super::INSTANCE_LIMIT), so has the
+    /// table from now on.
     pub fn fork(fork: &'a Fork, into: &'a mut Types) -> Merge<'a> {
+        into.share_limit(&fork.types);
         Merge {
             from: &fork.types,
             into,

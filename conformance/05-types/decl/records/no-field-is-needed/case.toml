@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a record type may consist of fields that can all be left out"
+rules = ["R-5.4-1", "R-5.4-3", "R-5.4-4"]
+
+[expect]
+tests = "pass"

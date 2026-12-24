@@ -1,0 +1,8 @@
+# The mistake is at 1:6: the name of the first declaration of the cycle.
+kind = "reject"
+title = "a record type and an enum of one case cannot hold each other"
+rules = ["R-6.2-4", "R-5.6-1"]
+issues = ["SFI-58", "SFI-340"]
+
+[expect]
+rejected_by = ["R-6.2-4"]

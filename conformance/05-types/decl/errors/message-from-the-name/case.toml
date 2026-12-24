@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the words of a message follow the capitals of the name"
+rules = ["R-5.7-2"]
+
+[expect]
+tests = "pass"

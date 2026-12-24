@@ -1,0 +1,1 @@
+type Rung = bool(0..1)

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a record type written in place may have optional and defaulted fields"
+rules = ["R-5.4-1", "R-5.4-3", "R-5.4-4"]
+
+[expect]
+tests = "pass"

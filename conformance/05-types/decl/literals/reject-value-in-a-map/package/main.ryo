@@ -1,0 +1,3 @@
+type Digit = int(1..9)
+
+type Rig { masts: map<str, Digit> = ["a": 0] }

@@ -1,0 +1,9 @@
+type Digit = int(1..9)
+
+type Rung = int(1..9)
+
+fn rungs(xs: [Digit]) -> [Rung] { xs }
+
+fn plain(xs: [Rung]) -> [int(1..9)] { xs }
+
+test "a list of the one is a list of the other" { expect_eq(plain(rungs([1, 9])), [1, 9]) }

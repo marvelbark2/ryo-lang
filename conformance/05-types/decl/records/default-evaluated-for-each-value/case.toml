@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a default is worked out anew for each value"
+rules = ["R-5.4-4"]
+
+[expect]
+tests = "pass"

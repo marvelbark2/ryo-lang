@@ -1,0 +1,8 @@
+# The mistake is at 1:23: the name of the type parameter.
+kind = "reject"
+title = "a type parameter takes no argument itself"
+rules = ["R-5.9-2"]
+issues = ["SFI-319"]
+
+[expect]
+rejected_by = ["R-5.9-2"]

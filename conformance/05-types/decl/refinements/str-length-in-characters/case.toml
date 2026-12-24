@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the length of a text counts characters, not bytes"
+rules = ["R-5.5-T1-3", "R-5.5-7"]
+
+[expect]
+tests = "pass"

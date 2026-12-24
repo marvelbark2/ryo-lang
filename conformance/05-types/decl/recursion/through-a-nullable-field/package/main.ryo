@@ -1,0 +1,10 @@
+type Chain { ring: int, rest: Chain? }
+
+fn rings(c: Chain) -> int {
+  let rest = c.rest
+  if rest != null { c.ring + rings(rest) } else { c.ring }
+}
+
+test "until null" {
+  expect_eq(rings({ ring: 1, rest: { ring: 10, rest: { ring: 100, rest: null } } }), 111)
+}

@@ -1,0 +1,8 @@
+error NoWindLeft -> 503
+
+test "status, name and message" {
+  let e = NoWindLeft()
+  expect_eq(e.status, 503)
+  expect_eq(e.name, "NoWindLeft")
+  expect_eq(e.message, "no wind left")
+}

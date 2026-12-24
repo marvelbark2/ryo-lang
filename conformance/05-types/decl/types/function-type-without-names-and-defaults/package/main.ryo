@@ -1,0 +1,9 @@
+fn wide(metres: int, spare: int = 5) -> int { metres * 100 + spare }
+fn deep(fathoms: int, feet: int) -> int { fathoms * 6 + feet }
+
+type Rule { of: [(int, int) -> int] }
+
+test "two functions with other names have one type" {
+  let rule = Rule(of: [wide, deep])
+  expect_eq(rule.of.map(f => f(2, 3)), [203, 15])
+}

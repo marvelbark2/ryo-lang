@@ -21,6 +21,24 @@ const KNOWN: u8 = 4;
 const EXPANDED: u8 = 8;
 /// Set on a node in `Types::waiting`.
 const WAITS: u8 = 16;
+/// Set on a declared type with type arguments that is beyond the limit.
+const REFUSED: u8 = 32;
+
+/// How many instances of declared types a table prepares.
+///
+/// An instance is a declared type with type arguments, such as `Page<int>`,
+/// and those count apart that are written apart. A declaration with long
+/// contents counts as more than one: once more for every 32 places in them
+/// that have to be filled for each instance. So the limit is one on memory,
+/// too, whatever the declarations look like.
+///
+/// The number of instances can be exponential in the length of a program
+/// (§1.4). [`Types::settle`] says what happens beyond the limit.
+pub const INSTANCE_LIMIT: usize = 200_000;
+
+/// How many places in the contents of a declaration are filled for each time
+/// that an instance of it counts.
+const PLACES: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Tag {
@@ -121,6 +139,30 @@ struct Decl {
     grows: bool,
     /// Whether [`Types::settle`] has seen its contents.
     settled: bool,
+    /// Of an alias, once it is settled: whether `null` is a value of it.
+    null: Option<HasNull>,
+    /// How often one instance of it counts, and how many are prepared.
+    weight: usize,
+    instances: usize,
+}
+
+/// Whether `null` is a value of what an alias stands for, whatever its type
+/// arguments are.
+#[derive(Clone, Copy)]
+enum HasNull {
+    Yes,
+    No,
+    /// The alias stands for this type argument, which decides.
+    Arg(u32),
+}
+
+/// What stands behind an alias with its type arguments.
+#[derive(Clone, Copy)]
+struct Behind {
+    /// The first type on the way that is no such alias.
+    names: Ty,
+    /// The type without its `null`: the alias itself, if it has none.
+    some: Ty,
 }
 
 /// The types of a program, its names, and the contents of its declared types.
@@ -154,6 +196,13 @@ pub struct Types {
     /// in: one type for a record type or an alias, one for each case of an
     /// enum.
     expansions: FxHashMap<Ty, Box<[Ty]>>,
+    /// What stands behind each alias, found when it gets its identity: the
+    /// one behind it has its own by then, and nothing that is behind changes
+    /// after that. One that reaches itself is not in here.
+    behind: FxHashMap<Ty, Behind>,
+    /// How much of [`INSTANCE_LIMIT`] is used, and whether more was asked for.
+    used: usize,
+    is_over_limit: bool,
     /// Types whose identity waits for contents, in the order interned.
     pending: Vec<Ty>,
     /// Types that `expand` could not finish for want of contents.
@@ -228,6 +277,9 @@ impl Types {
             labels: FxHashMap::default(),
             sites: Vec::new(),
             expansions: FxHashMap::default(),
+            behind: FxHashMap::default(),
+            used: 0,
+            is_over_limit: false,
             pending: Vec::new(),
             waiting: Vec::new(),
             unsettled: Vec::new(),
@@ -349,6 +401,9 @@ impl Types {
             recursive: false,
             grows: false,
             settled: false,
+            null: None,
+            weight: 1,
+            instances: 0,
         });
         self.unsettled.push(def);
     }
@@ -417,57 +472,41 @@ impl Types {
     /// Aliases that lead only to each other have no meaning: they are
     /// returned, and stand for the error type.
     ///
+    /// Every declared type with type arguments that the contents lead to is
+    /// prepared, up to [`INSTANCE_LIMIT`]. What is beyond the limit stands for
+    /// the error type as well, and
+    /// [`is_over_limit`](Types::is_over_limit) says that there is something.
+    ///
     /// A call goes over what was declared and made since the last one, not
-    /// over the whole table.
+    /// over the whole table. It takes time linear in the contents and in the
+    /// instances, with the exceptions that the [module](super#cost) names.
     ///
     /// # Panics
     ///
     /// If a declared type has no contents.
     pub fn settle(&mut self) -> Vec<AliasCycle> {
-        let new = std::mem::take(&mut self.unsettled);
-        let place: FxHashMap<DefId, usize> = new.iter().enumerate().map(|(n, &d)| (d, n)).collect();
-        let edges = |types: &Types, keep: &dyn Fn(DefId) -> bool| -> Vec<Vec<usize>> {
-            new.iter()
-                .map(|&def| {
-                    if !keep(def) {
-                        return Vec::new();
-                    }
-                    let mut named = types.structural_names(types.contents_root(def));
-                    named.retain(|d| keep(*d));
-                    named.iter().filter_map(|d| place.get(d).copied()).collect()
-                })
-                .collect()
-        };
-        for &def in &new {
-            assert!(
-                self.decl(def).contents.is_some(),
-                "{} has no contents",
-                self.path(def)
-            );
-        }
         // First the cycles that hold no record type; without them every
         // cycle left can be cut at a record type.
-        let mut broken = Vec::new();
-        for group in cycles::cyclic_groups(&edges(self, &|d| !self.is_record_decl(d))) {
-            let mut aliases: Vec<DefId> = group.into_iter().map(|n| new[n]).collect();
-            aliases.sort_unstable();
-            for &alias in &aliases {
-                self.decl_mut(alias).contents = Some(Contents::Alias(Ty::ERROR));
-            }
-            broken.push(AliasCycle { aliases });
+        let broken = self.alias_cycles();
+        for &alias in broken.iter().flat_map(|cycle| &cycle.aliases) {
+            self.decl_mut(alias).contents = Some(Contents::Alias(Ty::ERROR));
         }
-        broken.sort_by_key(|cycle| cycle.aliases[0]);
-        for group in cycles::cyclic_groups(&edges(self, &|_| true)) {
-            for n in group {
-                if self.is_record_decl(new[n]) {
-                    self.decl_mut(new[n]).recursive = true;
+        let new = std::mem::take(&mut self.unsettled);
+        for group in self.cycles_among(&new, &|_| true) {
+            for def in group {
+                if self.is_record_decl(def) {
+                    self.decl_mut(def).recursive = true;
                 }
             }
         }
         self.mark_growing(&new);
         for &def in &new {
-            self.decl_mut(def).settled = true;
+            let weight = 1 + self.places(def) / PLACES;
+            let decl = self.decl_mut(def);
+            decl.weight = weight;
+            decl.settled = true;
         }
+        self.find_nulls(&new);
         for ty in std::mem::take(&mut self.pending) {
             self.complete(ty);
         }
@@ -478,12 +517,109 @@ impl Types {
         broken
     }
 
-    /// Finds the declarations that lead to infinitely many types. An edge
-    /// leads from a type parameter to each place in a list of type arguments
-    /// where the contents of its declaration use it; it grows if the
-    /// parameter is only a part of the argument. Types without end come from
-    /// the cycles that have a growing edge, and from nothing else.
+    /// Finds the aliases that lead only to each other among the declarations
+    /// that [`settle`](Types::settle) has not seen, and changes nothing. It
+    /// is what `settle` will return, without the work of preparing types.
+    ///
+    /// # Panics
+    ///
+    /// If a declared type has no contents.
+    #[must_use]
+    pub fn alias_cycles(&self) -> Vec<AliasCycle> {
+        for &def in &self.unsettled {
+            assert!(
+                self.decl(def).contents.is_some(),
+                "{} has no contents",
+                self.path(def)
+            );
+        }
+        let groups = self.cycles_among(&self.unsettled, &|def| !self.is_record_decl(def));
+        let mut found: Vec<AliasCycle> = groups
+            .into_iter()
+            .map(|mut aliases| {
+                aliases.sort_unstable();
+                AliasCycle { aliases }
+            })
+            .collect();
+        found.sort_by_key(|cycle| cycle.aliases[0]);
+        found
+    }
+
+    /// The groups of record types and aliases that name each other, among
+    /// those of `new` that are kept.
+    fn cycles_among(&self, new: &[DefId], keep: &dyn Fn(DefId) -> bool) -> Vec<Vec<DefId>> {
+        let place: FxHashMap<DefId, usize> = new.iter().enumerate().map(|(n, &d)| (d, n)).collect();
+        let edges: Vec<Vec<usize>> = new
+            .iter()
+            .map(|&def| {
+                if !keep(def) {
+                    return Vec::new();
+                }
+                let named = self.structural_names(self.contents_root(def)).into_iter();
+                let named = named.filter(|&def| keep(def));
+                named.filter_map(|def| place.get(&def).copied()).collect()
+            })
+            .collect();
+        let groups = cycles::cyclic_groups(&edges).into_iter();
+        groups
+            .map(|group| group.into_iter().map(|n| new[n]).collect())
+            .collect()
+    }
+
+    /// Finds which of the aliases among `new` have `null` as a value. That is
+    /// known from the declarations alone, so that putting type arguments into
+    /// a type does not have to prepare what stands behind them.
+    ///
+    /// An alias waits for the one that it names. No two wait for each other:
+    /// those that would stand for the error type by now.
+    fn find_nulls(&mut self, new: &[DefId]) {
+        // The aliases that wait, each with the type that it has come to.
+        let mut waiting: Vec<(DefId, Ty)> = Vec::new();
+        for &def in new {
+            if let Some(&Contents::Alias(target)) = self.contents(def)
+                && self.decl(def).null.is_none()
+            {
+                waiting.push((def, target));
+            }
+            while let Some((alias, at)) = waiting.pop() {
+                let null = match self.kind(at) {
+                    TyKind::Nullable(_) | TyKind::Null => HasNull::Yes,
+                    TyKind::Param(param) if param.owner == super::ParamOwner::Def(alias) => {
+                        HasNull::Arg(param.index)
+                    }
+                    TyKind::Declared(to, args) => match (self.decl(to).null, self.contents(to)) {
+                        (Some(HasNull::Arg(n)), _) => match args.get(n as usize) {
+                            Some(&arg) => {
+                                waiting.push((alias, arg));
+                                continue;
+                            }
+                            None => HasNull::No,
+                        },
+                        (Some(known), _) => known,
+                        (None, Some(&Contents::Alias(target))) => {
+                            waiting.extend([(alias, at), (to, target)]);
+                            continue;
+                        }
+                        (None, _) => HasNull::No,
+                    },
+                    _ => HasNull::No,
+                };
+                self.decl_mut(alias).null = Some(null);
+            }
+        }
+    }
+
+    /// Finds the declarations that lead to infinitely many types.
+    ///
+    /// A type parameter goes into every type that is written around it, and
+    /// with such a type into the parameter of the declaration that it is an
+    /// argument of. Each step to a type around another one gives a larger
+    /// type, with one exception: a `?` on the parameter itself, since a second
+    /// one changes nothing (§5.2(2)). Types without end come from the cycles
+    /// that have a step to a larger type, and from nothing else.
     fn mark_growing(&mut self, new: &[DefId]) {
+        // The nodes are the type parameters, and behind them the types that
+        // hold one.
         let mut first = FxHashMap::default();
         let mut owners = Vec::new();
         for &def in new {
@@ -493,51 +629,116 @@ impl Types {
         if owners.is_empty() {
             return;
         }
-        let mut edges = vec![Vec::new(); owners.len()];
-        let mut growing = Vec::new();
+        let mut edges: Vec<Vec<usize>> = vec![Vec::new(); owners.len()];
+        let mut nodes: FxHashMap<Ty, usize> = FxHashMap::default();
+        let mut node = |edges: &mut Vec<Vec<usize>>, ty: Ty| {
+            *nodes.entry(ty).or_insert_with(|| {
+                edges.push(Vec::new());
+                edges.len() - 1
+            })
+        };
+        let mut larger = Vec::new();
         for &def in new {
-            let here = first[&def];
             if self.decl(def).params.is_empty() {
                 continue;
             }
-            for ty in self.parts_below(self.expansion_roots(def)) {
-                let TyKind::Declared(to, args) = self.kind(ty) else {
+            for ty in self.open_parts(self.expansion_roots(def)) {
+                let here = node(&mut edges, ty);
+                let kind = self.kind(ty);
+                if let TyKind::Param(param) = kind {
+                    if param.owner == super::ParamOwner::Def(def) {
+                        edges[first[&def] + param.index as usize].push(here);
+                    }
                     continue;
-                };
-                let Some(&there) = first.get(&to) else {
-                    continue;
-                };
-                for (n, &arg) in args.iter().enumerate() {
-                    for part in self.parts_below([arg]) {
-                        if let TyKind::Param(param) = self.kind(part)
-                            && param.owner == super::ParamOwner::Def(def)
-                        {
-                            let edge = (here + param.index as usize, there + n);
-                            edges[edge.0].push(edge.1);
-                            if part != arg {
-                                growing.push(edge);
-                            }
+                }
+                self.each_part(ty, &mut |part| {
+                    if self.has_param(part) {
+                        let part_node = node(&mut edges, part);
+                        edges[part_node].push(here);
+                        let is_param = matches!(self.kind(part), TyKind::Param(_));
+                        if !(is_param && matches!(kind, TyKind::Nullable(_))) {
+                            larger.push((part_node, here));
+                        }
+                    }
+                });
+                if let TyKind::Declared(to, args) = kind
+                    && let Some(&there) = first.get(&to)
+                {
+                    for (n, &arg) in args.iter().enumerate() {
+                        if self.has_param(arg) {
+                            let arg = node(&mut edges, arg);
+                            edges[arg].push(there + n);
                         }
                     }
                 }
             }
         }
-        let mut group_of = vec![None; owners.len()];
+        let mut group_of = vec![None; edges.len()];
         let groups = cycles::cyclic_groups(&edges);
         for (n, group) in groups.iter().enumerate() {
             for &node in group {
                 group_of[node] = Some(n);
             }
         }
-        for (from, to) in growing {
+        let mut grows = vec![false; groups.len()];
+        for (from, to) in larger {
             if let Some(group) = group_of[from]
                 && group_of[to] == Some(group)
             {
-                for &node in &groups[group] {
-                    self.decl_mut(owners[node]).grows = true;
-                }
+                grows[group] = true;
             }
         }
+        for (group, _) in groups.iter().zip(grows).filter(|one| one.1) {
+            for &def in group.iter().filter_map(|&node| owners.get(node)) {
+                self.decl_mut(def).grows = true;
+            }
+        }
+    }
+
+    /// How many places of a type an instance of a declaration has that are
+    /// made for it: its roots, and those in the parts of the contents that
+    /// hold a type parameter. A default and an invariant are used with all
+    /// type arguments each time, and an invariant is a condition of the type
+    /// as well, which takes about as much as eight places.
+    fn places(&self, def: DefId) -> usize {
+        let decl = self.decl(def);
+        if decl.params.is_empty() {
+            return 0;
+        }
+        let roots = self.expansion_roots(def);
+        let (mut places, mut uses) = (roots.len(), 0);
+        for ty in self.open_parts(roots) {
+            self.each_part(ty, &mut |_| places += 1);
+            if let TyKind::Record(fields) = self.kind(ty) {
+                let has_default = |field: &&Field| matches!(field.presence(), Presence::Default(_));
+                uses += fields.iter().filter(has_default).count();
+            }
+        }
+        if let Some(Contents::Record(record)) = &decl.contents {
+            uses += record.invariants.len();
+            places += 8 * record.invariants.len();
+        }
+        places + uses * decl.params.len()
+    }
+
+    /// Whether the declarations lead to more instances than
+    /// [`INSTANCE_LIMIT`]. Those beyond it stand for the error type, though
+    /// nothing has been said about them: whoever makes types asks this at the
+    /// end, and reports it.
+    #[must_use]
+    pub const fn is_over_limit(&self) -> bool {
+        self.is_over_limit
+    }
+
+    /// How often the instances of a declared type that are prepared count
+    /// for [`INSTANCE_LIMIT`].
+    ///
+    /// # Panics
+    ///
+    /// If `def` is no declared type.
+    #[must_use]
+    pub fn instances(&self, def: DefId) -> usize {
+        self.decl(def).instances
     }
 
     /// The types that reading a value of a declared type can lead to: the
@@ -557,6 +758,21 @@ impl Types {
         let mut found = Vec::new();
         while let Some(ty) = stack.pop() {
             if seen.insert(ty) {
+                found.push(ty);
+                self.each_part(ty, &mut |part| stack.push(part));
+            }
+        }
+        found
+    }
+
+    /// Every type with a type parameter that these are written with,
+    /// themselves included, each once.
+    fn open_parts(&self, roots: impl IntoIterator<Item = Ty>) -> Vec<Ty> {
+        let mut seen = FxHashSet::default();
+        let mut stack: Vec<Ty> = roots.into_iter().collect();
+        let mut found = Vec::new();
+        while let Some(ty) = stack.pop() {
+            if self.has_param(ty) && seen.insert(ty) {
                 found.push(ty);
                 self.each_part(ty, &mut |part| stack.push(part));
             }
@@ -675,9 +891,13 @@ impl Types {
     }
 
     /// Whether a declared type names itself, directly or through others, with
-    /// type arguments that hold its own: `type Nest<T> { below: Nest<[T]>? }`.
-    /// It leads to types without end, so [`expand`](Types::expand) prepares
-    /// only the first of them. No other declaration needs a call of it.
+    /// type arguments that hold its own as a part:
+    /// `type Nest<T> { below: Nest<[T]>? }`. It leads to types without end, so
+    /// [`expand`](Types::expand) prepares only the first of them. No other
+    /// declaration needs a call of it.
+    ///
+    /// To pass its parameter on, or to put a `?` on it, is no growth:
+    /// `type Two<T> { next: Two<T?>? }` leads to two types.
     ///
     /// The answer is known after [`settle`](Types::settle).
     ///
@@ -1003,15 +1223,12 @@ impl Types {
                 stack.pop();
                 continue;
             }
-            let before = stack.len();
-            let Some(expansion) = self.structure(ty) else {
+            if !self.has_structure(ty) {
                 return false;
-            };
-            if let Some(expansion) = expansion
-                && !self.is_known(expansion)
-            {
-                stack.push(expansion);
             }
+            // The type arguments come before the contents that they are put
+            // into, where `is_nullable` is asked about them.
+            let before = stack.len();
             self.each_part(ty, &mut |part| {
                 if !self.is_known(part) {
                     stack.push(part);
@@ -1019,6 +1236,16 @@ impl Types {
             });
             if stack.len() > before {
                 continue;
+            }
+            let expansion = self.structure(ty);
+            if let Some(expansion) = expansion
+                && !self.is_known(expansion)
+            {
+                stack.push(expansion);
+                continue;
+            }
+            if let Some(expansion) = expansion {
+                self.remember(ty, expansion);
             }
             let canonical = self.canonical(ty, expansion);
             // A canonical type is its own identity.
@@ -1036,30 +1263,42 @@ impl Types {
         self.nodes[ty.index()].flags & KNOWN != 0
     }
 
-    /// For a declared type that is compared by structure, the type with that
-    /// structure. The outer `None` says that its contents are not settled.
-    #[expect(
-        clippy::option_option,
-        reason = "the two answers are used at one place"
-    )]
-    fn structure(&mut self, ty: Ty) -> Option<Option<Ty>> {
+    /// The declaration of a declared type that is compared by structure.
+    fn structural(&self, ty: Ty) -> Option<&Decl> {
         let node = self.nodes[ty.index()];
         if node.tag != Tag::Declared {
-            return Some(None);
-        }
-        let def = DefId::new(node.a as usize);
-        let decl = self.decl(def);
-        if !matches!(decl.kind, DeclKind::Record | DeclKind::Alias) {
-            return Some(None);
-        }
-        if !decl.settled {
             return None;
         }
-        Some(if decl.recursive {
-            None
-        } else {
-            Some(self.expand_one(ty)[0])
-        })
+        let decl = self.decl(DefId::new(node.a as usize));
+        matches!(decl.kind, DeclKind::Record | DeclKind::Alias).then_some(decl)
+    }
+
+    /// Whether the contents are settled that the structure of a type needs.
+    fn has_structure(&self, ty: Ty) -> bool {
+        self.structural(ty).is_none_or(|decl| decl.settled)
+    }
+
+    /// For a declared type that is compared by structure, the type with that
+    /// structure.
+    fn structure(&mut self, ty: Ty) -> Option<Ty> {
+        let is_compared = self.structural(ty).is_some_and(|decl| !decl.recursive);
+        is_compared.then(|| self.expand_one(ty)[0])
+    }
+
+    /// Remembers what stands behind `ty`, if that is an alias. Its contents,
+    /// `next`, have their identity, so all that is behind them is known.
+    fn remember(&mut self, ty: Ty, next: Ty) {
+        if self
+            .structural(ty)
+            .is_some_and(|decl| decl.kind == DeclKind::Alias)
+        {
+            let names = self.resolve(next);
+            let some = match self.kind(names) {
+                TyKind::Nullable(part) => self.without_null(part),
+                _ => ty,
+            };
+            self.behind.insert(ty, Behind { names, some });
+        }
     }
 
     /// The identity of a type whose parts have theirs.
@@ -1125,6 +1364,7 @@ impl Types {
             TyKind::Declared(def, args) => {
                 let args: SmallVec<[Ty; 4]> = args.iter().map(|&a| known(self, a)).collect();
                 let structure = match expansion {
+                    Some(expansion) if known(self, expansion) == Ty::ERROR => return Ty::ERROR,
                     Some(expansion) => known(self, expansion),
                     None if self.decl(def).recursive => {
                         self.intern_raw(TyKind::Recursive(def, &args))
@@ -1386,7 +1626,8 @@ impl Types {
         done[&root]
     }
 
-    /// The contents of a declared type with its type arguments put in.
+    /// The contents of a declared type with its type arguments put in: the
+    /// error type for each if it is beyond the limit.
     fn expand_one(&mut self, ty: Ty) -> SmallVec<[Ty; 4]> {
         if let Some(done) = self.expansions.get(&ty) {
             return done.as_ref().into();
@@ -1399,6 +1640,17 @@ impl Types {
         if args.is_empty() {
             return roots;
         }
+        // One that is known by its declaration is read by its identity too,
+        // which has its arguments in another writing. That comes first, so
+        // that this one is not prepared without it.
+        if let Some(plain) = self.plain_writing(ty)
+            && plain != ty
+        {
+            self.expand_one(plain);
+        }
+        if !self.admit(ty, def) {
+            return roots.iter().map(|_| Ty::ERROR).collect();
+        }
         let owner = super::ParamOwner::Def(def);
         let new: SmallVec<[Ty; 4]> = roots
             .into_iter()
@@ -1406,6 +1658,46 @@ impl Types {
             .collect();
         self.expansions.insert(ty, new.as_slice().into());
         new
+    }
+
+    /// The declared type with the arguments that the identity of `ty` has, if
+    /// that is known and names a declaration.
+    fn plain_writing(&mut self, ty: Ty) -> Option<Ty> {
+        if !self.is_known(ty) {
+            return None;
+        }
+        let mut identity = self.identity[ty.index()];
+        if let TyKind::Refined(base, _) = self.kind(identity) {
+            identity = base;
+        }
+        match self.kind(identity) {
+            TyKind::Declared(..) => Some(identity),
+            TyKind::Recursive(def, args) => {
+                let args: SmallVec<[Ty; 4]> = args.into();
+                let plain = self.intern_raw(TyKind::Declared(def, &args));
+                self.identify(plain);
+                Some(plain)
+            }
+            _ => None,
+        }
+    }
+
+    /// Counts an instance that is to be prepared, unless that would be beyond
+    /// the limit. From the first one that is, all are.
+    fn admit(&mut self, ty: Ty, def: DefId) -> bool {
+        let weight = self.decl(def).weight;
+        if !self.is_over_limit && self.used + weight <= INSTANCE_LIMIT {
+            self.used += weight;
+            self.decl_mut(def).instances += weight;
+            return true;
+        }
+        self.is_over_limit = true;
+        self.nodes[ty.index()].flags |= REFUSED | HAS_ERROR;
+        // One that is known by its declaration has an identity already, and
+        // keeps it.
+        let identity = self.identity[ty.index()];
+        self.nodes[identity.index()].flags |= HAS_ERROR;
+        false
     }
 
     /// Prepares `root` for reading: afterwards [`resolve`](Types::resolve),
@@ -1450,7 +1742,6 @@ impl Types {
                 }
                 if within && decl.grows {
                     cut = true;
-                    self.make_resolvable(ty);
                 } else {
                     // An alias is what it stands for, and not a step on.
                     let is_alias = decl.kind == DeclKind::Alias && !decl.recursive;
@@ -1481,11 +1772,13 @@ impl Types {
                 *flags |= WAITS;
                 self.waiting.push(root);
             }
-        } else if cut {
-            *flags |= EXPANDED;
         } else {
-            for ty in seen.into_keys() {
-                self.nodes[ty.index()].flags |= EXPANDED;
+            // What was met within a declaration that grows only is not done
+            // for one who comes to it from elsewhere.
+            for (ty, within) in seen {
+                if !(cut && within) {
+                    self.nodes[ty.index()].flags |= EXPANDED;
+                }
             }
         }
     }
@@ -1562,12 +1855,16 @@ impl Types {
             let kind = TyKind::Declared(def, args);
             self.find(&kind, hash(&kind))?
         };
+        if self.nodes[written.index()].flags & REFUSED != 0 {
+            return Some(Ty::ERROR);
+        }
         self.expansions.get(&written)?.get(place).copied()
     }
 
     /// The type behind the names of aliases. It may have aliases inside, and
     /// is one itself only where an alias of a record type reaches itself: that
-    /// is known by its name, as a declared record type is.
+    /// is known by its name, as a declared record type is. A declared type
+    /// beyond [`INSTANCE_LIMIT`] is the error type.
     ///
     /// # Panics
     ///
@@ -1576,11 +1873,20 @@ impl Types {
     #[must_use]
     pub fn resolve(&self, mut ty: Ty) -> Ty {
         while let TyKind::Declared(def, args) = self.kind(ty) {
+            if self.nodes[ty.index()].flags & REFUSED != 0 {
+                return Ty::ERROR;
+            }
             let decl = self.decl(def);
             if decl.kind != DeclKind::Alias || !decl.settled || decl.recursive {
                 break;
             }
-            ty = self.expansion(ty, def, args, 0).expect(NOT_EXPANDED);
+            ty = match self.behind.get(&ty) {
+                Some(behind) => behind.names,
+                None => {
+                    debug_assert!(!self.is_known(ty), "what is behind it was remembered");
+                    self.expansion(ty, def, args, 0).expect(NOT_EXPANDED)
+                }
+            };
         }
         ty
     }
@@ -1588,17 +1894,33 @@ impl Types {
     /// Whether `null` is a value of the type. While an alias is not settled
     /// the answer for it is `false`; its identity is right all the same.
     #[must_use]
-    pub fn is_nullable(&self, ty: Ty) -> bool {
-        matches!(
-            self.kind(self.resolve(ty)),
-            TyKind::Nullable(_) | TyKind::Null
-        )
+    pub fn is_nullable(&self, mut ty: Ty) -> bool {
+        let has_null = |ty| matches!(self.kind(ty), TyKind::Nullable(_) | TyKind::Null);
+        loop {
+            if self.is_known(ty) {
+                return has_null(self.identity[ty.index()]);
+            }
+            let TyKind::Declared(def, args) = self.kind(ty) else {
+                return has_null(ty);
+            };
+            if self.nodes[ty.index()].flags & REFUSED != 0 {
+                return false;
+            }
+            ty = match self.decl(def).null {
+                Some(HasNull::Yes) => return true,
+                Some(HasNull::Arg(n)) if (n as usize) < args.len() => args[n as usize],
+                Some(HasNull::Arg(_) | HasNull::No) | None => return false,
+            };
+        }
     }
 
     /// The type without its `null`: what a test for `null` narrows to.
     #[must_use]
     pub fn without_null(&self, mut ty: Ty) -> Ty {
         while let TyKind::Nullable(part) = self.kind(self.resolve(ty)) {
+            if let Some(behind) = self.behind.get(&ty) {
+                return behind.some;
+            }
             ty = part;
         }
         ty
@@ -1805,7 +2127,14 @@ impl Types {
                 .values()
                 .map(|e| size_of_val::<[Ty]>(e))
                 .sum::<usize>()
+            + entries(&self.behind)
             + (self.pending.capacity() + self.waiting.capacity()) * size_of::<Ty>()
+    }
+
+    /// Takes over from a copy that types were beyond the limit there: what
+    /// was made with them holds the error type.
+    pub(super) const fn share_limit(&mut self, copy: &Types) {
+        self.is_over_limit |= copy.is_over_limit;
     }
 
     // ── Rebuilding with other ids ──────────────────────────────────────────
@@ -1884,7 +2213,6 @@ impl Types {
             }
             Owned::Nullable(part) => {
                 let part = map.ty(part);
-                self.make_resolvable(part);
                 if self.is_nullable(part) {
                     part
                 } else {
@@ -1944,26 +2272,6 @@ impl Types {
                 };
                 self.intern_raw(TyKind::Param(param))
             }
-        }
-    }
-
-    /// Expands the aliases that stand between `ty` and the type behind them,
-    /// and those behind its `?`.
-    fn make_resolvable(&mut self, mut ty: Ty) {
-        loop {
-            ty = match self.kind(ty) {
-                TyKind::Nullable(part) => part,
-                TyKind::Declared(def, _) => {
-                    let decl = self.decl(def);
-                    if decl.kind != DeclKind::Alias || !decl.settled || decl.recursive {
-                        return;
-                    }
-                    let new = self.expand_one(ty)[0];
-                    self.identify(new);
-                    new
-                }
-                _ => return,
-            };
         }
     }
 

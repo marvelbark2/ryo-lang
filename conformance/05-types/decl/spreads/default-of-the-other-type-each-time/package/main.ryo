@@ -1,0 +1,10 @@
+context crew: str { "night" }
+
+type Signed { by: str = crew }
+
+type Entry { ...Signed, text: str }
+
+test "where the value is made" {
+  expect_eq(with_context(crew: "dawn") { Entry(text: "fog").by }, "dawn")
+  expect_eq(with_context(crew: "dusk") { Entry(text: "fog").by }, "dusk")
+}

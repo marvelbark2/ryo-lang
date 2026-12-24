@@ -1,0 +1,6 @@
+type Remark { ...FieldError, line: int }
+
+test "its three fields and one more" {
+  expect_eq(Remark("mast", "custom", "too tall", 4).to_json().text(),
+    '{"code":"custom","field":"mast","line":4,"message":"too tall"}')
+}

@@ -1,0 +1,7 @@
+# The mistake is at 3:26: the default.
+kind = "reject"
+title = "a default is measured by a type that has a name"
+rules = ["R-5.5-T2-1", "R-5.5-2"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

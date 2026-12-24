@@ -1,0 +1,23 @@
+type Shift {
+  from: int
+  require from >= 0 else "too early"
+  until: int
+  require from < until else "takes time"
+  require until <= 24 else "too late"
+}
+
+fn shift(given: str) -> Shift { parse_json(given).decode(Shift) }
+
+fn told(e: Invalid) -> [str] { e.errors.map(x => "{x.code} {x.message}") }
+
+test "all hold" { expect_eq(shift('{"from":0,"until":24}').until, 24) }
+
+test "one does not" {
+  expect_eq(told(expect_throws(Invalid) { shift('{"from":-1,"until":24}') }), ["require too early"])
+  expect_eq(told(expect_throws(Invalid) { shift('{"from":7,"until":7}') }), ["require takes time"])
+  expect_eq(told(expect_throws(Invalid) { shift('{"from":7,"until":25}') }), ["require too late"])
+}
+
+test "two do not" {
+  expect_eq(told(expect_throws(Invalid) { shift('{"from":-1,"until":25}') }).len(), 2)
+}

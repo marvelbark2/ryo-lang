@@ -1,0 +1,8 @@
+# The mistake is at 5:34: the second field of that name.
+kind = "reject"
+title = "a nested projection cannot list a field twice"
+rules = ["R-5.4-5", "R-5.8-2"]
+issues = ["SFI-336"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

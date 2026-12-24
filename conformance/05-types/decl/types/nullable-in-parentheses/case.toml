@@ -1,0 +1,6 @@
+kind = "accept"
+title = "parentheses between two question marks change nothing"
+rules = ["R-5.2-2"]
+
+[expect]
+tests = "pass"

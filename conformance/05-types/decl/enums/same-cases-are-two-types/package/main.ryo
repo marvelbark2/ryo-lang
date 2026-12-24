@@ -1,0 +1,10 @@
+enum Door { open, shut }
+
+enum Valve { open, shut }
+
+fn says(d: Door) -> str { "door" }
+fn says(v: Valve) -> str { "valve" }
+
+test "a function may tell them apart" {
+  expect_eq([says(Door.open), says(Valve.open)], ["door", "valve"])
+}

@@ -1,0 +1,5 @@
+enum Reading { none, level(at: time, metres: decimal), picture(data: bytes, about: json) }
+
+error Drowned(day: date, wait: duration, marks: [str]) -> 409
+
+context metres_shown: map<str, decimal> { ["north": 1.5] }

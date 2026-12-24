@@ -1,0 +1,3 @@
+let sounding: int? = 4
+
+type Berth { mark: str, spare: int? = sounding, depth: int = sounding ?? 0 }

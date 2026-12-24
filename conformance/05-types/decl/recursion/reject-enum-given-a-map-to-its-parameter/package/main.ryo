@@ -1,0 +1,1 @@
+enum Husk<T> { seed(of: T), shell(round: Husk<map<str, T>>) }

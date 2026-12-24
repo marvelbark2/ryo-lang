@@ -1,0 +1,6 @@
+kind = "accept"
+title = "void is the result of a function, named or not"
+rules = ["R-5.1-T1-18", "R-5.1-P3"]
+
+[expect]
+tests = "pass"

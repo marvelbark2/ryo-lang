@@ -1,0 +1,17 @@
+enum Haul<T> { empty, one(item: T), many(items: [T], spare: T? = null) }
+
+fn total(h: Haul<int>) -> int {
+  match h {
+    .empty => 0
+    .one(item) => item
+    .many(items, spare) => items.sum() + (spare ?? 100)
+  }
+}
+
+fn letters(h: Haul<str>) -> int { match h { .one(item) => item.len(), _ => 0 } }
+
+test "with two arguments" {
+  expect_eq([total(.empty), total(.one(4)), total(.many([1, 2]))], [0, 4, 103])
+  expect_eq(total(.many([1, 2], 3)), 6)
+  expect_eq(letters(.one("abc")), 3)
+}

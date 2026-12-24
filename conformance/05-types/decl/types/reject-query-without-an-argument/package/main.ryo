@@ -1,0 +1,1 @@
+fn newest(rows: query) -> int { 1 }

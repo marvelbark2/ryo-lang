@@ -1,0 +1,18 @@
+type Rope { metres: int }
+
+enum Knot { reef, bowline }
+
+error Frayed(metres: int) -> 409
+
+table Loft { town: str }
+
+type Shelf {
+  rope: Rope
+  knot: Knot
+  last: Frayed
+  spare: Rope?
+  hook: { height: int, brass: bool }
+  cut: (Rope, int) -> [Rope]
+  loft: id<Loft>
+  row: Loft
+}

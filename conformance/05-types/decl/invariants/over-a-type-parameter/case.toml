@@ -1,0 +1,9 @@
+kind = "accept"
+title = "a condition over fields of a type parameter is measured by the argument's order"
+rules = ["R-5.4-6", "R-5.4-9"]
+issues = ["SFI-307"]
+
+[expect.tests]
+"9 is below 10, and 10 as a text below 9" = "pass"
+"numbers the wrong way round" = { fault = "refinement" }
+"texts the wrong way round" = { fault = "refinement" }

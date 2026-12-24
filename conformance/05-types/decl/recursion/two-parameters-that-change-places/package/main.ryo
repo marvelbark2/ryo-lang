@@ -1,0 +1,3 @@
+type Duet<A, B> { high: A, low: B, answer: Duet<B?, A>? }
+
+type Evening { first: Duet<int, str> }

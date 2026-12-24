@@ -1,0 +1,8 @@
+# The mistake is at 1:20: the name of the type.
+kind = "reject"
+title = "an atom needs the type of what it holds"
+rules = ["R-5.9-2", "R-5.14-T1-3"]
+issues = ["SFI-318"]
+
+[expect]
+rejected_by = ["R-5.9-2"]

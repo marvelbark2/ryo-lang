@@ -1,0 +1,1 @@
+type Berth { mark: str, require mark else "no mark" }

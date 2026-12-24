@@ -1,0 +1,7 @@
+type Rung = str(re"eel|eels|pike")
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["eel", "eels", "pike"].every(fits)) }
+
+test "outside" { expect(!["ee", "eelss", "pikes", "xpike"].any(fits)) }

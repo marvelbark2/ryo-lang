@@ -1,0 +1,1 @@
+type Album { photo: Upload?, sheets: Page<{ mark: str }> }

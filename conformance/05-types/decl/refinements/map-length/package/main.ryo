@@ -1,0 +1,7 @@
+type Rung = map<str, int>(..<2)
+
+fn fits(given: str) -> bool { (parse_json(given).decode(Rung) catch _ => null) != null }
+
+test "inside" { expect(['{}', '{"a":5}'].every(fits)) }
+
+test "outside" { expect(!['{"a":1,"b":2}'].any(fits)) }

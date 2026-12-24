@@ -1,0 +1,27 @@
+type Digit = int(1..9)
+
+type Rig {
+  a: Digit = 1
+  b: Digit = 9
+  c: int(-3..<3) = -3
+  d: decimal(scale: 2) = 0.25
+  e: str(2..3) = "abc"
+  f: str(re"[a-z]+") = 'mast'
+  g: duration(1s..1m) = 60s
+  h: float(0f..1f) = 1
+  i: Digit? = null
+  j: [Digit] = [1, 9]
+  k: map<str(1..1), Digit> = ["a": 9]
+}
+
+test "each is what was written" {
+  let rig = Rig()
+  expect_eq([rig.a, rig.b, rig.c], [1, 9, -3])
+  expect_eq(rig.d, 0.25)
+  expect_eq(rig.e + rig.f, "abcmast")
+  expect_eq(rig.g, 1m)
+  expect_eq(rig.h, 1f)
+  expect_eq(rig.j, [1, 9])
+  expect_eq(rig.k.keys(), ["a"])
+  expect(rig.i == null)
+}

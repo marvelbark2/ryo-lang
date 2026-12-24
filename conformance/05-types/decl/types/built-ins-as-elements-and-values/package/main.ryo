@@ -1,0 +1,12 @@
+table Buoy { mark: str }
+
+type Racks {
+  pages: [html]
+  keys: [secret]
+  feeds: [stream<bytes>]
+  rows: [query<Buoy>]
+  grids: [[[int]]]
+  lines: map<str, [map<int, json>]>
+  openers: map<str, query<Buoy>>
+  times: map<id<Buoy>, time>
+}

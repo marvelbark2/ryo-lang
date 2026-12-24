@@ -1,0 +1,17 @@
+type Rope { metres: int }
+
+type Bin<Rope> { one: Rope }
+
+enum Slot<Rope> { free, held(by: Rope) }
+
+fn first_of<Rope>(xs: [Rope], other: Rope) -> Rope { xs.first() ?? other }
+
+fn more(b: Bin<int>) -> int { b.one + 1 }
+
+fn grown(s: Slot<int>) -> int { match s { .free => 0, .held(by) => by + 1 } }
+
+test "in a record, an enum and a function" {
+  expect_eq(more({ one: 4 }), 5)
+  expect_eq(grown(.held(6)), 7)
+  expect_eq(first_of(["reef"], "none"), "reef")
+}

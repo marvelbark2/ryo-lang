@@ -1,0 +1,7 @@
+# The same fields make the same record type, whatever the argument was.
+kind = "accept"
+title = "a record type need not use its type parameter"
+rules = ["R-5.9-2", "R-5.4-1"]
+
+[expect]
+tests = "pass"

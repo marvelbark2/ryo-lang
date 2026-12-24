@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a range of ints without a lower bound"
+rules = ["R-5.5-T1-1", "R-5.5-7"]
+
+[expect]
+tests = "pass"

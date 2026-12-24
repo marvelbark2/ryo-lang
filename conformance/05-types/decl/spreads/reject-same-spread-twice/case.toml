@@ -1,0 +1,7 @@
+# The mistake is at 3:38: the type behind the second dots.
+kind = "reject"
+title = "one type cannot be spread twice"
+rules = ["R-5.4-5"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

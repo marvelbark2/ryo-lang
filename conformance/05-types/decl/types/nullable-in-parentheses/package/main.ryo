@@ -1,0 +1,5 @@
+type Depth = (int?)?
+
+fn plain(xs: [Depth]) -> [int?] { xs }
+
+test "a list of the one is a list of the other" { expect_eq(plain([1, null]), [1, null]) }

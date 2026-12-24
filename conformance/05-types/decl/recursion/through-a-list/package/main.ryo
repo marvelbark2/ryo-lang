@@ -1,0 +1,7 @@
+type Reef { metres: int, parts: [Reef] }
+
+fn whole(r: Reef) -> int { r.metres + r.parts.map(p => whole(p)).sum() }
+
+test "three levels" {
+  expect_eq(whole({ metres: 1, parts: [{ metres: 10, parts: [{ metres: 100, parts: [] }] }, { metres: 1000, parts: [] }] }), 1111)
+}

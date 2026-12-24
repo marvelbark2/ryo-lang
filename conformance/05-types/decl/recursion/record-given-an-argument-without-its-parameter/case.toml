@@ -1,0 +1,5 @@
+# Whatever the first argument is, all further ones are the same.
+kind = "accept"
+title = "a record type may hold itself with an argument that leaves its type parameter out"
+rules = ["R-5.9-5", "R-5.4-9"]
+issues = ["SFI-58", "SFI-341"]

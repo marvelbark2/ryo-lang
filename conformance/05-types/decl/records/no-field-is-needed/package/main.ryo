@@ -1,0 +1,7 @@
+type Mood { note?: str, tone: str = "calm" }
+
+test "none, one and both" {
+  expect_eq(Mood().to_json().text(), '{"tone":"calm"}')
+  expect_eq(Mood(note: "b").to_json().text(), '{"note":"b","tone":"calm"}')
+  expect_eq(Mood("b", "low").to_json().text(), '{"note":"b","tone":"low"}')
+}

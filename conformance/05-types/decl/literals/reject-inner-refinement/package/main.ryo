@@ -1,0 +1,5 @@
+type Digit = int(1..9)
+
+type Low = Digit(-5..5)
+
+type Rig { mast: Low = 0 }

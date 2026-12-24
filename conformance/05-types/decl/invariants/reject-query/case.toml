@@ -1,0 +1,8 @@
+# The mistake is at 3:42: the query.
+kind = "reject"
+title = "a condition cannot ask the database"
+rules = ["R-5.4-6", "R-10.2-T1-1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

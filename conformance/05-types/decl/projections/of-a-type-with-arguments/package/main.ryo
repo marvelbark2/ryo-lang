@@ -1,0 +1,12 @@
+type Pair<A, B> { left: A, right: B, note: str }
+
+type Load = Pair<int, [str]>.{ right, left }
+
+type Marked<T> = Pair<T, T>.{ left, note }
+
+fn mark(m: Marked<int>) -> int { m.left + m.note.len() }
+
+test "with the arguments in place" {
+  expect_eq(Load(right: ["a"], left: 1).to_json().text(), '{"left":1,"right":["a"]}')
+  expect_eq(mark({ left: 4, note: "ab" }), 6)
+}

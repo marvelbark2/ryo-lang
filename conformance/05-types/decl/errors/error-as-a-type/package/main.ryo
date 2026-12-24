@@ -1,0 +1,11 @@
+error Leak(litres: int) -> 503
+
+type Entry { last: Leak?, all: [Error] }
+
+fn worse(e: Leak) -> Leak { Leak(e.litres + 1) }
+
+test "held and passed on" {
+  let entry = Entry(last: worse(Leak(1)), all: [Leak(5)])
+  expect_eq(entry.last, Leak(2))
+  expect_eq(entry.all.map(e => e.name), ["Leak"])
+}

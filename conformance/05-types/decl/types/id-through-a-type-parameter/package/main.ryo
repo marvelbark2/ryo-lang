@@ -1,0 +1,7 @@
+type Ref<T> { to: id<T> }
+
+table Crane { code: str(2..4) key }
+
+fn target(r: Ref<Crane>) -> id<Crane> { r.to }
+
+test "it is the id of that table" { expect(target({ to: Crane.id("ab") }) == Crane.id("ab")) }

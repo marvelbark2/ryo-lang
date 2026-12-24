@@ -1,0 +1,9 @@
+type Boat { hull: str, oars: int = 2, flag?: str }
+
+type Rig = Boat.{ oars, flag }
+
+test "both may be left out" {
+  expect_eq(Rig().to_json().text(), '{"oars":2}')
+  expect_eq(Rig(flag: "blue").to_json().text(), '{"flag":"blue","oars":2}')
+  expect(Rig().flag == null)
+}

@@ -1,0 +1,9 @@
+enum Gust { storm, breeze, calm }
+
+fn below(a: Gust, b: Gust) -> bool { a < b }
+
+test "not by their names" {
+  expect_eq(Gust.cases(), [.storm, .breeze, .calm])
+  expect(below(.storm, .breeze) && below(.breeze, .calm))
+  expect(!below(.calm, .storm))
+}

@@ -1,0 +1,6 @@
+error Timeout(metres: int) -> 418
+
+test "two errors of one name" {
+  expect_eq(Timeout(3).status, 418)
+  expect_eq(std.Timeout().status, 504)
+}

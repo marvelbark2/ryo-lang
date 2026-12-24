@@ -1,0 +1,6 @@
+kind = "accept"
+title = "after a question mark a field may be absent and has no default any more"
+rules = ["R-5.8-T1-2"]
+
+[expect]
+tests = "pass"

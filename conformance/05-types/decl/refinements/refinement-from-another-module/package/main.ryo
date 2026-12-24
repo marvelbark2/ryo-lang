@@ -1,0 +1,5 @@
+type Low = gauge.Digit(..4)
+
+fn fits(given: str) -> bool { (Low.parse(given) catch _ => null) != null }
+
+test "both conditions" { expect_eq(["0", "1", "4", "5"].map(fits), [false, true, true, false]) }

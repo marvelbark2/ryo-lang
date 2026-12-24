@@ -1,0 +1,15 @@
+type Boat { hull: str(1..8), oars: int = 2, paid: bool = false }
+
+post "/boats" (input: Boat.{ hull, oars }) with { public: true, transaction: false } {
+  "{input.hull} {input.oars}"
+}
+
+test "the listed fields" {
+  let r = request.post("/boats", body: { hull: "oak" })
+  expect_eq(r.text(), '"oak 2"')
+  expect(r.status == 200)
+}
+
+test "the field left out" {
+  expect_eq(request.post("/boats", body: { hull: "oak", paid: true }).status, 422)
+}

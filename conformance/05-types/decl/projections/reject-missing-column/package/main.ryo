@@ -1,0 +1,3 @@
+table Port { town: str }
+
+type Tag = Port.{ id, depth }

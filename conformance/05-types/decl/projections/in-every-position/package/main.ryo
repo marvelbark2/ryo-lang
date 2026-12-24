@@ -1,0 +1,11 @@
+type Boat { hull: str, oars: int }
+
+type Yard { built: [Boat.{ hull }], best: Boat.{ oars }?, by_town: map<str, Boat.{ hull }> }
+
+fn pull(b: Boat.{ oars }) -> Boat.{ oars } { { oars: b.oars * 2 } }
+
+test "a whole value is narrowed to it" {
+  expect_eq(pull(Boat(hull: "oak", oars: 3)), { oars: 6 })
+  let yard = Yard(built: [{ hull: "oak" }], best: null, by_town: ["Bergen": { hull: "elm" }])
+  expect_eq(yard.built.len() + yard.by_town.len(), 2)
+}

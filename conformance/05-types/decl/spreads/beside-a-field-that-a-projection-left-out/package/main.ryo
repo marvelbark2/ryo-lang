@@ -1,0 +1,5 @@
+type Boat { hull: str, oars: int }
+
+type Shell = Boat.{ hull }
+
+type Canoe { ...Shell, oars: str }

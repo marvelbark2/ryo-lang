@@ -1,0 +1,1 @@
+type Tides { by_day: map<date> }

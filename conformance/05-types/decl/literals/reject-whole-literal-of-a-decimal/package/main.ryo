@@ -1,0 +1,1 @@
+type Rig { share: decimal(0..1) = 2 }

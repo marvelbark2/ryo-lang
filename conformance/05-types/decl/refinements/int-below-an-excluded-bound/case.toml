@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the upper bound after ..< does not belong to the range"
+rules = ["R-5.5-T1-1", "R-5.5-7"]
+
+[expect]
+tests = "pass"

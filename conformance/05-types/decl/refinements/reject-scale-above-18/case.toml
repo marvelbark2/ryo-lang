@@ -1,0 +1,7 @@
+# The mistake is at 1:28: the number.
+kind = "reject"
+title = "a scale is not above 18"
+rules = ["R-5.5-T1-2"]
+
+[expect]
+rejected_by = ["R-5.5-T1-2"]

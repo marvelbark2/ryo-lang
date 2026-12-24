@@ -1,0 +1,7 @@
+kind = "accept"
+title = "another name for int takes the conditions of int"
+rules = ["R-5.5-T1-1", "R-5.5-2", "R-5.5-7"]
+issues = ["SFI-320"]
+
+[expect]
+tests = "pass"

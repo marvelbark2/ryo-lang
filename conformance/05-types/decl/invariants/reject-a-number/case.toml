@@ -1,0 +1,7 @@
+# The mistake is at 1:45: the condition.
+kind = "reject"
+title = "a condition that is a number is refused"
+rules = ["R-5.4-6"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

@@ -1,0 +1,3 @@
+type Marks = map<str, int>
+
+type Log { seen: map<Marks, int> }

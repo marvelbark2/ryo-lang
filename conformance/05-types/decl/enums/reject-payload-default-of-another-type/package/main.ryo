@@ -1,0 +1,1 @@
+enum Mast { none, tall(metres: int = "high") }

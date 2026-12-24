@@ -1,0 +1,5 @@
+type Crate<T> { item: T }
+
+client yard with { base: "https://yard.example" } {
+  fn send(first: Crate) = post "/crates"
+}

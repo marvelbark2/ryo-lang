@@ -1,0 +1,9 @@
+# The mistake is at 1:23: the bound.
+# The same bound as a number is right: bytes(1..20480).
+kind = "reject"
+title = "a size does not bound a number of bytes"
+rules = ["R-5.5-1", "R-5.5-T1-5"]
+issues = ["SFI-321"]
+
+[expect]
+rejected_by = ["R-5.5-1"]

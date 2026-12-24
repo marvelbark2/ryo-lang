@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the default.
+kind = "reject"
+title = "a default outside a range of durations is refused"
+rules = ["R-5.5-T2-1", "R-5.5-T1-1"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

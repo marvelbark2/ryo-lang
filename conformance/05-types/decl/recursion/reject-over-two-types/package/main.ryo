@@ -1,0 +1,3 @@
+type Ship { name: str, boat: Dinghy }
+
+type Dinghy { oars: int, tender: Ship }

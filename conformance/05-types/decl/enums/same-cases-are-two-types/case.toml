@@ -1,0 +1,7 @@
+# Were they one type, the two functions could not share a name.
+kind = "accept"
+title = "two enums with the same cases are two types"
+rules = ["R-5.6-1"]
+
+[expect]
+tests = "pass"

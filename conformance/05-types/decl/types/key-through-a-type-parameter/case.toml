@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a type argument with an order may become a key"
+rules = ["R-5.3-2", "R-5.4-9"]
+
+[expect]
+tests = "pass"

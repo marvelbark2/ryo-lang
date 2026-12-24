@@ -1,0 +1,11 @@
+enum Reading { none, level(of: int(0..9)) }
+
+error Shallow(depth: decimal(0.., scale: 1)) -> 409
+
+type Watch { names: [str(1..20)](1..), sign: (int(1..3)) -> str(1..1), gap: { wide: int(1..) }? }
+
+context deck: int(1..5) { 2 }
+
+fn half(n: int(0..100) = 50) -> decimal(0..50) { n / 2 }
+
+test "the result is measured as well" { expect_eq([half(), half(7)], [25, 3.5]) }

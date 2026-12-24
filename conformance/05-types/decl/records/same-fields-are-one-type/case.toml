@@ -1,0 +1,8 @@
+# Elements of a list are not adapted. By position, each constructor follows
+# its own declaration.
+kind = "accept"
+title = "the order of the fields does not tell two record types apart"
+rules = ["R-5.4-1"]
+
+[expect]
+tests = "pass"

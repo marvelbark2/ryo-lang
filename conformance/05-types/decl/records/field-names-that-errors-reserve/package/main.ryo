@@ -1,0 +1,7 @@
+type Label { status: int, name: str, type: str, title: str, detail: str, instance: int, id: int }
+
+test "read like any field" {
+  let l = Label(1, "a", "b", "c", "d", 2, 3)
+  expect_eq(l.status + l.instance + l.id, 6)
+  expect_eq(l.name + l.type + l.title + l.detail, "abcd")
+}

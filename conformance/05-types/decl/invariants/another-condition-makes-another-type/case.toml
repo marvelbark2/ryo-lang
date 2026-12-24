@@ -1,0 +1,7 @@
+# Were they one type, the two functions could not share a name.
+kind = "accept"
+title = "two record types with the same fields and other conditions are two types"
+rules = ["R-5.5-2", "R-5.5-T1-7", "R-5.4-6"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an empty list or map as a default is one of the type that was declared"
+rules = ["R-5.3-3", "R-5.4-4"]

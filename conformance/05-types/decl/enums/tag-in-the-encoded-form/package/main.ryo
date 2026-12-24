@@ -1,0 +1,9 @@
+enum Catch { none, crab(kilos: int, kind: str = "brown") }
+
+fn again(given: str) -> str { parse_json(given).decode(Catch).to_json().text() }
+
+test "beside the fields" {
+  expect_eq(Catch.crab(4).to_json().text(), '{"kilos":4,"kind":"brown","type":"crab"}')
+  expect_eq(again('{"type":"none"}'), '{"type":"none"}')
+  expect_eq(again('{"kilos":1,"type":"crab"}'), '{"kilos":1,"kind":"brown","type":"crab"}')
+}

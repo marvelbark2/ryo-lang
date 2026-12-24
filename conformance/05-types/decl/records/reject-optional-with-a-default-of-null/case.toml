@@ -1,0 +1,7 @@
+# The mistake is at 1:38: the default.
+kind = "reject"
+title = "null is no default for an optional field either"
+rules = ["R-5.4-3"]
+
+[expect]
+rejected_by = ["R-5.4-3"]

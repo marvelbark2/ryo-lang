@@ -1,0 +1,4 @@
+fn none_seen() -> int {
+  let seen: map<json, int> = [:]
+  seen.len()
+}

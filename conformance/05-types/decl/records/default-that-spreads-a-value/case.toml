@@ -1,0 +1,4 @@
+# Between the braces of a record type the same two would be refused (R-5.4-5).
+kind = "accept"
+title = "in a value a field may follow a spread that brings it already"
+rules = ["R-5.4-8", "R-5.4-4"]

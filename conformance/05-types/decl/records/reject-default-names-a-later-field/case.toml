@@ -1,0 +1,8 @@
+# The mistake is at 1:29: the name of the field.
+# The name means nothing else in this program.
+kind = "reject"
+title = "a default does not see the field after it"
+rules = ["R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

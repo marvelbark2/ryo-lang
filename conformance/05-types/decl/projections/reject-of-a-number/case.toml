@@ -1,0 +1,7 @@
+# The mistake is at 1:12: the type.
+kind = "reject"
+title = "a number has no fields to project"
+rules = ["R-5.8-P1"]
+
+[expect]
+rejected_by = ["R-5.8-P1"]

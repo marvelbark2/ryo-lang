@@ -1,0 +1,18 @@
+table Port { town: str, boats: [Boat] }
+
+table Boat { hull: str, home: Port }
+
+type Tag = Boat.{ hull, home.{ town } }
+
+type Yard = Port.{ town, boats.{ hull } }
+
+fn line(y: Yard) -> str { y.town + ":" + y.boats.map(b => b.hull).join(",") }
+
+test "a record and a list of records" {
+  let port = Port.insert({ town: "Bergen" })
+  let boat = Boat.insert({ hull: "oak", home: port })
+  let tag: Tag = boat.{ hull, home.{ town } }
+  expect_eq(tag.home.town, "Bergen")
+  let yard: Yard = port.{ town, boats.{ hull } }
+  expect_eq(line(yard), "Bergen:oak")
+}

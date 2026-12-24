@@ -1,0 +1,28 @@
+enum Side { port, starboard }
+
+type Spot { x: int, y: int = 9 }
+
+fn six() -> int { 6 }
+
+type Rig {
+  share: decimal = 2
+  drift: float = 0.5
+  least: int = -4
+  side: Side = .starboard
+  names: [str] = []
+  counts: map<str, int> = [:]
+  last: str? = null
+  spot: Spot = { x: 1 }
+  crew: int = six()
+  pull: (int) -> int = n => n + 1
+}
+
+test "each as declared" {
+  let rig = Rig()
+  let pull = rig.pull
+  expect_eq(rig.share, 2.0)
+  expect_eq(rig.drift, 0.5f)
+  expect_eq([rig.least, rig.spot.x, rig.spot.y, rig.crew, pull(1)], [-4, 1, 9, 6, 2])
+  expect_eq(rig.side, Side.starboard)
+  expect(rig.names.is_empty() && rig.counts.is_empty() && rig.last == null)
+}

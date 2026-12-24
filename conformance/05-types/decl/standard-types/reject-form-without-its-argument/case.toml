@@ -1,0 +1,8 @@
+# The mistake is at 1:19: the name of the type.
+kind = "reject"
+title = "a form needs the type of its input"
+rules = ["R-5.9-2", "R-5.14-T1-1"]
+issues = ["SFI-318"]
+
+[expect]
+rejected_by = ["R-5.9-2"]

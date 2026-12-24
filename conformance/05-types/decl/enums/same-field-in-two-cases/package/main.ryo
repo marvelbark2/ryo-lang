@@ -1,0 +1,8 @@
+enum Catch { fish(kilos: decimal), crab(kilos: int, claws: int) }
+
+fn weight(c: Catch) -> decimal { match c { .fish(kilos) => kilos, .crab(kilos) => kilos } }
+
+test "each of its own type" {
+  expect_eq(weight(.fish(kilos: 1.5)), 1.5)
+  expect_eq(weight(.crab(4, 2)), 4)
+}

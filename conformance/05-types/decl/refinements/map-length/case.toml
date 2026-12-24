@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a range after a map type bounds the number of its entries"
+rules = ["R-5.5-T1-6", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

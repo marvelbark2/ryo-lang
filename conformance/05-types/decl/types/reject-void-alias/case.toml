@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the word void.
+kind = "reject"
+title = "a declaration cannot give void another name"
+rules = ["R-5.1-P3"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

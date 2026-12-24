@@ -1,0 +1,1 @@
+type Lane<T> = { stone: T, side: Lane<{ near: T, far: T }>? }

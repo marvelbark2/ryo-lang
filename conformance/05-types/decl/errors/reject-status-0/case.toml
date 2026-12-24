@@ -1,0 +1,7 @@
+# The mistake is at 1:15: the number.
+kind = "reject"
+title = "an error cannot have the status 0"
+rules = ["R-3.3-3", "R-5.7-1"]
+
+[expect]
+rejected_by = ["R-3.3-3"]

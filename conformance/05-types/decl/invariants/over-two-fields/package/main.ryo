@@ -1,0 +1,9 @@
+type Shift { from: int, until: int, require from < until else "a shift takes time" }
+
+fn shift(a: int, b: int) -> Shift { { from: a, until: b } }
+
+test "in order" { expect_eq(shift(8, 9).until, 9) }
+
+test "of no length" { expect_eq(shift(8, 8).until, 8) }
+
+test "backwards" { expect_eq(shift(9, 8).until, 8) }

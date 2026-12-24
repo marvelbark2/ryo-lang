@@ -1,0 +1,6 @@
+kind = "accept"
+title = "Page is a record type with a type parameter"
+rules = ["R-5.14-T1-4", "R-5.4-9"]
+
+[expect]
+tests = "pass"

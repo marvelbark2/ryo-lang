@@ -1,0 +1,3 @@
+enum Side { port, starboard }
+
+type Berth { side: Side, depth: int, require match side { .port => depth > 2 } else "too shallow" }

@@ -1,0 +1,5 @@
+type Frame { high: int, wide: int, tone?: str }
+
+let small: Frame = { high: 1, wide: 2 }
+
+type Poster { text: str, frame: Frame = { ...small, wide: 9 } }

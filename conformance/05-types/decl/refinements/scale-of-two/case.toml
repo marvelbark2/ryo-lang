@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a scale bounds the digits after the point"
+rules = ["R-5.5-T1-2", "R-5.5-7"]
+
+[expect]
+tests = "pass"

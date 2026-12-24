@@ -1,0 +1,10 @@
+# The mistake is at 1:6: the name of the declaration.
+# A peal of ints would hold peals of lists, those hold peals of lists of
+# lists, and there is no last type.
+kind = "reject"
+title = "a record type cannot hold itself with a list of its type parameter"
+rules = ["R-5.9-5", "R-5.4-9"]
+issues = ["SFI-58", "SFI-341"]
+
+[expect]
+rejected_by = ["R-5.9-5"]

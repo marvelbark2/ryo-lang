@@ -1,0 +1,7 @@
+# The mistake is at 1:31: the type of the inner keys.
+kind = "reject"
+title = "the keys of an inner map need an order too"
+rules = ["R-5.3-2"]
+
+[expect]
+rejected_by = ["R-5.3-2"]

@@ -1,0 +1,7 @@
+type Plot { row: int, crop: str }
+
+fn plain(plots: [Plot]) -> [{ crop: str, row: int }] { plots }
+
+test "read through the type without a name" {
+  expect_eq(plain([Plot(row: 2, crop: "leek")]).map(p => p.crop), ["leek"])
+}

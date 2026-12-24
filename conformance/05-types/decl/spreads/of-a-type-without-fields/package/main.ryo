@@ -1,0 +1,5 @@
+type Fence {}
+
+type Crate { ...Fence, deep: int }
+
+test "one field" { expect_eq(Crate(3).to_json().text(), '{"deep":3}') }

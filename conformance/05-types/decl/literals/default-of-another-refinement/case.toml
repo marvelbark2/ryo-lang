@@ -1,0 +1,5 @@
+# 4 lies outside the range of the field. That shows when a rack is built
+# without hooks.
+kind = "accept"
+title = "a default that is no literal is not measured by the check"
+rules = ["R-5.5-4", "R-5.5-T2-3", "R-5.4-4"]

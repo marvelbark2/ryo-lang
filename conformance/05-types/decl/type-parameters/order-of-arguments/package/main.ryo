@@ -1,0 +1,5 @@
+type Swap<A, B> { second: B, first: A }
+
+fn told(s: Swap<int, str>) -> str { "{s.first + 1} {s.second.len()}" }
+
+test "whatever order the fields have" { expect_eq(told({ second: "abc", first: 6 }), "7 3") }

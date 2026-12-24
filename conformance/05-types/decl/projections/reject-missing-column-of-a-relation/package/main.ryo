@@ -1,0 +1,5 @@
+table Port { town: str }
+
+table Boat { hull: str, home: Port }
+
+type Tag = Boat.{ hull, home.{ hull } }

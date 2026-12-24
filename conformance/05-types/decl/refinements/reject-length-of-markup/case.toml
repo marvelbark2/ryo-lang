@@ -1,0 +1,8 @@
+# The mistake is at 1:25: the condition.
+kind = "reject"
+title = "markup has no length to bound"
+rules = ["R-5.5-P1"]
+issues = ["SFI-325"]
+
+[expect]
+rejected_by = ["R-5.5-P1"]

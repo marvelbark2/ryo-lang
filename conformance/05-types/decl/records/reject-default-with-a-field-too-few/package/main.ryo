@@ -1,0 +1,3 @@
+type Spot { x: int, y: int }
+
+type Mark { at: Spot = { x: 1 } }

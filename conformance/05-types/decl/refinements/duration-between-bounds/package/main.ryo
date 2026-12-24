@@ -1,0 +1,7 @@
+type Rung = duration(500ms..2m)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["PT0.5S", "PT1S", "PT2M"].every(fits)) }
+
+test "outside" { expect(!["PT0.499S", "PT2M0.000001S"].any(fits)) }

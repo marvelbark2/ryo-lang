@@ -1,0 +1,9 @@
+# The mistake is at 1:6: the name of the first declaration of the ring.
+# The first hands on what it was given; the second makes a list of it.
+kind = "reject"
+title = "two record types cannot lead to each other when one hands on a list"
+rules = ["R-5.9-5", "R-5.4-9"]
+issues = ["SFI-58", "SFI-341"]
+
+[expect]
+rejected_by = ["R-5.9-5"]

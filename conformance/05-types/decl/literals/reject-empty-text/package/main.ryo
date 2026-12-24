@@ -1,0 +1,1 @@
+type Rig { mark: str(1..) = "" }

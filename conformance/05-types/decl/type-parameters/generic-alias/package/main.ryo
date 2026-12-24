@@ -1,0 +1,14 @@
+type Grid<T> = [[T]]
+
+type Named<V> = map<str, V>
+
+type Change<A, B> = (A) -> B
+
+fn cells(g: Grid<int>) -> [[int]] { g }
+
+fn apply(f: Change<int, str>, by_name: Named<int>) -> [str] { by_name.values().map(n => f(n)) }
+
+test "each is what it names" {
+  expect_eq(cells([[1], [2, 3]]).len(), 2)
+  expect_eq(apply(n => "{n}!", ["b": 2, "a": 1]), ["1!", "2!"])
+}

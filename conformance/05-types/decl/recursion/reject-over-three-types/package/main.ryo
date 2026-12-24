@@ -1,0 +1,5 @@
+type Ship { boat: Dinghy }
+
+type Dinghy { oar: Oar }
+
+type Oar { owner: Ship }

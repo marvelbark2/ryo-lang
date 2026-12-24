@@ -1,0 +1,9 @@
+enum Load { ballast, crates(count: int) }
+
+type Hold { room: int, load: Load }
+
+type Ship {
+  ...Hold
+  name: str
+  require match load { .ballast => true, .crates(count) => count <= room } else "too many crates"
+}

@@ -1,0 +1,7 @@
+# The mistake is at 1:19: the second case.
+kind = "reject"
+title = "a payload does not tell two cases of one name apart"
+rules = ["R-5.6-1"]
+
+[expect]
+rejected_by = ["R-5.6-1"]

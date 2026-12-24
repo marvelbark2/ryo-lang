@@ -1,0 +1,7 @@
+# The mistake is at 1:27: the name of the field.
+kind = "reject"
+title = "an enum with a type parameter cannot name a payload field type either"
+rules = ["R-5.6-4"]
+
+[expect]
+rejected_by = ["R-5.6-4"]

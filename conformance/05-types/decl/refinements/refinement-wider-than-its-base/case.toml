@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a wider range on a refined type lets nothing more in"
+rules = ["R-5.5-T1-8", "R-5.5-7"]
+
+[expect]
+tests = "pass"

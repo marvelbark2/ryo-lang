@@ -1,0 +1,7 @@
+# The mistake is at 5:30: the value of the field.
+kind = "reject"
+title = "a field in the record of a default is measured"
+rules = ["R-5.5-T2-1", "R-5.4-4"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

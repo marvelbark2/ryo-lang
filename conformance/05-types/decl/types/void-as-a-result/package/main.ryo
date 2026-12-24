@@ -1,0 +1,13 @@
+type Bell { ring: () -> void, tune: (int) -> void }
+
+fn silent() -> void { }
+
+fn check(n: int) -> void { expect(n > 0) }
+
+fn rung(bell: Bell) -> int {
+  bell.ring()
+  bell.tune(3)
+  7
+}
+
+test "called for nothing but their effect" { expect_eq(rung({ ring: silent, tune: check }), 7) }

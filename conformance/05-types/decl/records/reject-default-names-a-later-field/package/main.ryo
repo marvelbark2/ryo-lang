@@ -1,0 +1,1 @@
+type Kite { line: int = 2 * span, span: int }

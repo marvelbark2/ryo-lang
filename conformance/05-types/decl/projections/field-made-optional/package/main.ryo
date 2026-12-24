@@ -1,0 +1,18 @@
+type Boat { hull: str(1..8), oars: int = 2, flag?: str }
+
+type Change = Boat.{ hull?, oars?, flag? }
+
+type Written { hull?: str(1..8), oars?: int, flag?: str }
+
+fn written(xs: [Change]) -> [Written] { xs }
+
+test "nothing is filled in" {
+  expect_eq(Change().to_json().text(), '{}')
+  expect(Change().oars == null)
+  expect_eq(written([Change(oars: 4)]), [Written(oars: 4)])
+}
+
+test "the condition stays" {
+  let e = expect_throws(Invalid) { parse_json('{"hull":""}').decode(Change) }
+  expect_eq(e.errors.map(x => x.field), ["hull"])
+}

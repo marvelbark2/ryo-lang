@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a length may be added to a named pattern"
+rules = ["R-5.5-T1-8", "R-5.5-T1-3", "R-5.5-T1-4", "R-5.5-7"]
+
+[expect]
+tests = "pass"

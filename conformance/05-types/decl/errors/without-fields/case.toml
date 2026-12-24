@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an error without fields has the three that every error has"
+rules = ["R-5.7-1", "R-5.7-2", "R-5.7-5"]
+
+[expect]
+tests = "pass"

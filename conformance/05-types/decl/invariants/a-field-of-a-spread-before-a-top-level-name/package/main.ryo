@@ -1,0 +1,11 @@
+let until = 3
+
+type Span { from: int, until: int }
+
+type Shift { ...Span, require from < until else "a shift takes time" }
+
+fn shift(a: int, b: int) -> int { Shift(from: a, until: b).from }
+
+test "right by the field alone" { expect_eq(shift(5, 6), 5) }
+
+test "wrong by the field alone" { expect_eq(shift(2, 1), 2) }

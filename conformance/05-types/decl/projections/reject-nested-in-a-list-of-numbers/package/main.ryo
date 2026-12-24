@@ -1,0 +1,3 @@
+type Rail { posts: [int] }
+
+type Tag = Rail.{ posts.{ given } }

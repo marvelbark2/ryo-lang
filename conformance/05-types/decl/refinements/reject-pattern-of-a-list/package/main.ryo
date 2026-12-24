@@ -1,0 +1,1 @@
+type Rung = [str](re"a+")

@@ -1,0 +1,9 @@
+# The mistake is at 3:30: the condition.
+kind = "reject"
+title = "an id has no range"
+rules = ["R-5.5-P1"]
+issues = ["SFI-325"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.5-P1"]

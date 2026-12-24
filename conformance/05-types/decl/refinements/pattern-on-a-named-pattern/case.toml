@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a second pattern does not replace the first"
+rules = ["R-5.5-T1-8", "R-5.5-T1-4", "R-5.5-7"]
+
+[expect]
+tests = "pass"

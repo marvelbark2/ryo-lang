@@ -1,0 +1,9 @@
+# The mistake is at 3:19: the condition.
+# The range belongs before the question mark: int(1..5)?
+kind = "reject"
+title = "another name for a nullable type takes no range"
+rules = ["R-5.5-P1", "R-5.2-1"]
+issues = ["SFI-325"]
+
+[expect]
+rejected_by = ["R-5.5-P1"]

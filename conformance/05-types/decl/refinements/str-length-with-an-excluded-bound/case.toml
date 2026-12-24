@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a length may have an excluded upper bound"
+rules = ["R-5.5-T1-3", "R-5.5-7"]
+
+[expect]
+tests = "pass"

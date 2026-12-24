@@ -1,0 +1,7 @@
+error Leak(litres: int(1..)) -> 503
+
+fn leak(n: int) -> int { Leak(n).litres }
+
+test "at its end" { expect_eq(leak(1), 1) }
+
+test "beyond it" { expect_eq(leak(0), 0) }

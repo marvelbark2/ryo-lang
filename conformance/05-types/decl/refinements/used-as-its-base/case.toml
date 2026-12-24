@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a refined value goes wherever its base type is wanted"
+rules = ["R-5.5-3", "R-5.5-5"]
+
+[expect]
+tests = "pass"

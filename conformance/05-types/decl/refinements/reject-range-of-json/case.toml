@@ -1,0 +1,8 @@
+# The mistake is at 1:24: the condition.
+kind = "reject"
+title = "a json value has no range"
+rules = ["R-5.5-P1"]
+issues = ["SFI-325"]
+
+[expect]
+rejected_by = ["R-5.5-P1"]

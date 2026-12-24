@@ -1,0 +1,8 @@
+# The mistake is at 1:6: the name of the declaration.
+kind = "reject"
+title = "a name for a record type cannot stand in it with a record of its type parameter"
+rules = ["R-5.9-5", "R-5.9-2"]
+issues = ["SFI-58", "SFI-341", "SFI-337"]
+
+[expect]
+rejected_by = ["R-5.9-5"]

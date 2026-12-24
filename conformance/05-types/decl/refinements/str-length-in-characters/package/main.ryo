@@ -1,0 +1,7 @@
+type Rung = str(2..3)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["ab", "abc", "\u{e9}\u{e9}\u{e9}", "\u{1f41f}\u{1f41f}"].every(fits)) }
+
+test "outside" { expect(!["", "a", "abcd", "\u{1f41f}"].any(fits)) }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an optional field may have a nullable type"
+rules = ["R-5.4-3", "R-5.2-2"]
+
+[expect]
+tests = "pass"

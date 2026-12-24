@@ -1,0 +1,7 @@
+type Point { x: int }
+
+type Mark { ...Point, y: int = 5 }
+
+type Flag { ...Mark, z: int }
+
+test "all three" { expect_eq(Flag(x: 1, z: 9).to_json().text(), '{"x":1,"y":5,"z":9}') }

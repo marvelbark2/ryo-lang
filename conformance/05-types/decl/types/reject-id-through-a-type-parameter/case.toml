@@ -1,0 +1,9 @@
+# The mistake is at 3:24: the type argument.
+# Nothing is wrong with Ref itself: Ref<Berth> would be right for a table
+# Berth.
+kind = "reject"
+title = "a type argument that is no table cannot have an id"
+rules = ["R-5.1-T1-10", "R-5.4-9"]
+
+[expect]
+rejected_by = ["R-5.1-T1-10"]

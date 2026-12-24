@@ -1,0 +1,13 @@
+type Bin<T> { one: T, many: [T], maybe: T?, by_name: map<str, T>, change: (T) -> T, pair: { a: T, b: T } }
+
+fn doubled(n: int) -> int { n * 2 }
+
+fn total(b: Bin<int>) -> int {
+  let change = b.change
+  b.one + b.many.sum() + (b.maybe ?? 0) + b.by_name.values().sum() + change(b.pair.a) + b.pair.b
+}
+
+test "six places" {
+  let bin: Bin<int> = { one: 1, many: [10, 20], maybe: 100, by_name: ["x": 1000], change: doubled, pair: { a: 5000, b: 20000 } }
+  expect_eq(total(bin), 31131)
+}

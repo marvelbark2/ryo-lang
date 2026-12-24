@@ -1,0 +1,6 @@
+kind = "accept"
+title = "what a field may lack is told by its declaration, field by field"
+rules = ["R-5.4-3", "R-5.4-4", "R-5.2-1"]
+
+[expect]
+tests = "pass"

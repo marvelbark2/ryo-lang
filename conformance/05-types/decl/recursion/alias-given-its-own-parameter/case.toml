@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a name for a record type may stand in it with its own type parameter"
+rules = ["R-5.9-5", "R-5.9-2"]
+issues = ["SFI-58", "SFI-341", "SFI-337"]

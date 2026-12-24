@@ -1,0 +1,7 @@
+kind = "accept"
+title = "parentheses tell a nullable function from one with a nullable result"
+rules = ["R-5.9-1", "R-5.2-1"]
+issues = ["SFI-118", "SFI-245"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,10 @@
+type Marks { items: [str], next: str? }
+
+fn marks(p: Page<str>) -> Marks { p }
+
+fn lists(ps: [Page<str>]) -> [Marks] { ps }
+
+test "with these two fields" {
+  expect_eq(marks({ items: ["a"], next: "b" }), Marks(items: ["a"], next: "b"))
+  expect_eq(lists([{ items: [], next: null }]).len(), 1)
+}

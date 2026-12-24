@@ -1,0 +1,1 @@
+type Draw { odds: int, require random.int(1, 6) <= odds else "bad luck" }

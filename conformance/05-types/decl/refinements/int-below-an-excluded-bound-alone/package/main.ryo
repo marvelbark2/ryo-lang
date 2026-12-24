@@ -1,0 +1,7 @@
+type Rung = int(..<3)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["2", "-3"].every(fits)) }
+
+test "outside" { expect(!["3", "4"].any(fits)) }

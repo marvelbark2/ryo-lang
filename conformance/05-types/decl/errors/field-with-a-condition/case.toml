@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a value outside the condition of an error's field is a fault"
+rules = ["R-5.7-1", "R-5.5-T2-3"]
+
+[expect.tests]
+"at its end" = "pass"
+"beyond it" = { fault = "refinement" }

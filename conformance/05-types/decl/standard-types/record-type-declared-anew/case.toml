@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a program may declare a record type with a standard name"
+rules = ["R-4.4-1", "R-5.14-T1-4"]
+
+[expect]
+warnings = ["R-4.4-1"]
+tests = "pass"

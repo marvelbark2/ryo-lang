@@ -1,0 +1,10 @@
+# The mistake is at 1:36: the type of the message.
+# Whoever reads the message of any error gets a text without asking for null
+# first.
+kind = "reject"
+title = "an error cannot declare a message that may be null"
+rules = ["R-5.7-2", "R-5.2-1"]
+issues = ["SFI-329"]
+
+[expect]
+rejected_by = ["R-5.7-2"]

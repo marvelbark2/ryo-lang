@@ -1,0 +1,6 @@
+kind = "accept"
+title = "FieldError is the record type of its three fields"
+rules = ["R-5.14-T1-1", "R-5.4-1"]
+
+[expect]
+tests = "pass"

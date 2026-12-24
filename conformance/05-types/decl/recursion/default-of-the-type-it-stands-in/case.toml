@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record type may hold itself or null, with a value of its own as the default"
+rules = ["R-5.4-4", "R-5.4-1", "R-5.2-1"]
+issues = ["SFI-58"]

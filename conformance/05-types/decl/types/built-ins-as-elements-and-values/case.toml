@@ -1,0 +1,4 @@
+kind = "accept"
+title = "lists hold elements and maps hold values of any built-in type"
+rules = ["R-5.1-T1-14", "R-5.1-T1-15", "R-5.3-1", "R-5.3-2"]
+needs = ["database"]

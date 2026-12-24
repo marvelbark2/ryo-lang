@@ -1,0 +1,3 @@
+table Berth { mark: str }
+
+type Plan { boats: int, require boats <= Berth.count() else "no room" }

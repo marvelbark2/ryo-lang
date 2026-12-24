@@ -1,0 +1,10 @@
+type Chain { ring: int, rest: Chain? }
+
+type Rope { ring: int, rest: Rope? }
+
+fn moved(chains: [Chain]) -> [Rope] { chains }
+
+test "a list of the one is a list of the other" {
+  let ropes = moved([{ ring: 1, rest: { ring: 2, rest: null } }])
+  expect_eq(ropes[0].rest?.ring, 2)
+}

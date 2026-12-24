@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a type argument that is a table may have an id"
+rules = ["R-5.1-T1-10", "R-5.4-9"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

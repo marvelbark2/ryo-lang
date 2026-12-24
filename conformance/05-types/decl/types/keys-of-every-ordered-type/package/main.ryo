@@ -1,0 +1,24 @@
+table Berth { mark: str }
+
+enum Side { port, starboard }
+
+type Rung = int(1..9)
+
+type Charts {
+  a: map<bool, int>
+  b: map<int, int>
+  c: map<decimal, int>
+  d: map<float, int>
+  e: map<str, int>
+  f: map<bytes, int>
+  g: map<time, int>
+  h: map<date, int>
+  i: map<duration, int>
+  j: map<id<Berth>, int>
+  k: map<Side, int>
+  l: map<Rung, int>
+  m: map<str(1..3), int>
+  n: map<[int], int>
+  o: map<str?, int>
+  p: map<[[date?]], int>
+}

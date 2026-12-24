@@ -1,0 +1,7 @@
+# The mistake is at 1:14: the type of the parameter.
+kind = "reject"
+title = "a function type cannot take void"
+rules = ["R-5.1-P3", "R-5.9-1"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

@@ -1,0 +1,21 @@
+table Buoy { mark: str }
+
+type Sheet {
+  lit: bool
+  count: int
+  depth: decimal
+  drift: float
+  mark: str
+  photo: bytes
+  seen: time
+  day: date
+  wait: duration
+  buoy: id<Buoy>
+  raw: json
+  card: html
+  key: secret
+  marks: [str]
+  tides: map<date, decimal>
+  feed: stream<int>
+  near: query<Buoy>
+}

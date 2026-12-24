@@ -1,0 +1,1 @@
+enum Mast { tall(metres: int), broken(at: int, type: int = 1) }

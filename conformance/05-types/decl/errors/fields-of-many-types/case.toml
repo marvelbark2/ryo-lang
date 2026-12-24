@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an error declares its fields as a function its parameters"
+rules = ["R-5.7-1", "R-5.7-5"]
+
+[expect]
+tests = "pass"

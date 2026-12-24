@@ -1,0 +1,8 @@
+# The mistake is at 1:23: the unknown name.
+# No member of the library has this name.
+kind = "reject"
+title = "the library's name does not make a type exist"
+rules = ["R-4.5-1", "R-5.14-P1"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

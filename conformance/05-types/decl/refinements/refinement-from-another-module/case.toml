@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a refined type of another module takes a further condition"
+rules = ["R-5.5-T1-8", "R-4.5-1"]
+
+[expect]
+tests = "pass"

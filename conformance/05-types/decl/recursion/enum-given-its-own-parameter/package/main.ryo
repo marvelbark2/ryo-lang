@@ -1,0 +1,3 @@
+enum Husk<T> { seed(of: T), shell(round: Husk<T>) }
+
+type Barn { first: Husk<int> }

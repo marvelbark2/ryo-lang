@@ -1,0 +1,7 @@
+type Bin<T> { one: T }
+
+type Rack<T> { bins: [Bin<[T]>] }
+
+fn count_all(r: Rack<int>) -> int { r.bins.map(b => b.one.sum()).sum() }
+
+test "each means its own" { expect_eq(count_all({ bins: [{ one: [1, 2] }, { one: [4] }] }), 7) }

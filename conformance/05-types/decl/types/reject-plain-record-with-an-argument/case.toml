@@ -1,0 +1,7 @@
+# The mistake is at 3:20: the name of the type.
+kind = "reject"
+title = "a record type without type parameters takes no argument"
+rules = ["R-5.9-2"]
+
+[expect]
+rejected_by = ["R-5.9-2"]

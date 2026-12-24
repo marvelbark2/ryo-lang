@@ -1,0 +1,19 @@
+enum Side { port, starboard }
+
+type Watch {
+  side: Side?
+  names: [str?]
+  relief: [str]?
+  hours: map<int, time?>
+  lamp: { lit: bool? }?
+  signal: (int?) -> str?
+}
+
+fn answer(n: int?) -> str? { if n != null { "{n}" } else { null } }
+
+test "null where it is allowed" {
+  let w = Watch(side: null, names: [null], relief: null, hours: [4: null], lamp: null, signal: answer)
+  expect(w.side == null && w.relief == null && w.lamp == null)
+  expect_eq(w.names, [null])
+  expect_eq(w.hours.values().len(), 1)
+}

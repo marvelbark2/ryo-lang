@@ -1,0 +1,7 @@
+# The mistake is at 1:12: the type parameter.
+kind = "reject"
+title = "a function cannot declare a type parameter that it never mentions"
+rules = ["R-5.9-3"]
+
+[expect]
+rejected_by = ["R-5.9-3"]

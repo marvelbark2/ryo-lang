@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a record type may have no field"
+rules = ["R-5.4-1"]
+
+[expect]
+tests = "pass"

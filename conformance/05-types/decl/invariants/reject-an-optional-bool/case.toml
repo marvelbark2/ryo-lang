@@ -1,0 +1,7 @@
+# The mistake is at 1:33: the condition.
+kind = "reject"
+title = "an optional bool is no condition by itself"
+rules = ["R-5.4-6", "R-5.4-3"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

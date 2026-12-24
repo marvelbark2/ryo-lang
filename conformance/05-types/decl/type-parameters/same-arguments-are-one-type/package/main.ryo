@@ -1,0 +1,9 @@
+type Bin<T> { one: T, label: str }
+
+type Coins { label: str, one: int }
+
+fn coins(bins: [Bin<int>]) -> [Coins] { bins }
+
+test "a list of the one is a list of the other" {
+  expect_eq(coins([{ one: 5, label: "a" }]), [Coins("a", 5)])
+}

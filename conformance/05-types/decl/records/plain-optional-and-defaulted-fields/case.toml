@@ -1,0 +1,6 @@
+kind = "accept"
+title = "plain, optional and defaulted fields stand side by side"
+rules = ["R-5.4-1", "R-5.4-3", "R-5.4-4"]
+
+[expect]
+tests = "pass"

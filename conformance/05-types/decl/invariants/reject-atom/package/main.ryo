@@ -1,0 +1,3 @@
+let limit = atom(3)
+
+type Load { kilos: int, require kilos <= limit.get() else "too heavy" }

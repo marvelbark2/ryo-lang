@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a record type may use the field names that an error may not"
+rules = ["R-5.4-1"]
+
+[expect]
+tests = "pass"

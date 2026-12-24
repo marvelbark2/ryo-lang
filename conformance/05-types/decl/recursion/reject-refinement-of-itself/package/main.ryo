@@ -1,0 +1,1 @@
+type Depth = Depth(1..5)

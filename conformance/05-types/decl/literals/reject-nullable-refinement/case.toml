@@ -1,0 +1,7 @@
+# The mistake is at 3:27: the default.
+kind = "reject"
+title = "a default of a nullable field is measured as well"
+rules = ["R-5.5-T2-1", "R-5.2-1"]
+
+[expect]
+rejected_by = ["R-5.5-T2-1"]

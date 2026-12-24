@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the name of the type.
+kind = "reject"
+title = "an id must say of which table"
+rules = ["R-5.1-T1-10"]
+
+[expect]
+rejected_by = ["R-5.1-T1-10"]

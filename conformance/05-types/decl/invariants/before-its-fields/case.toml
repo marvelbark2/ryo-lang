@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a condition may stand before the fields it names"
+rules = ["R-5.4-6"]
+
+[expect.tests]
+"right" = "pass"
+"wrong" = { fault = "refinement" }

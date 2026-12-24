@@ -1,0 +1,7 @@
+# The mistake is at 1:24: the name of the field.
+kind = "reject"
+title = "a payload field cannot be named type"
+rules = ["R-5.6-4"]
+
+[expect]
+rejected_by = ["R-5.6-4"]

@@ -1,0 +1,1 @@
+fn counted<K>(seen: map<K, Lantern>) -> int { 0 }

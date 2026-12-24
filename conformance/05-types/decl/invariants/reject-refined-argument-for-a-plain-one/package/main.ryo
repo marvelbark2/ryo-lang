@@ -1,0 +1,3 @@
+type Gap<T> { left: T, right: T, require left < right else "no gap" }
+
+fn plain(gaps: [Gap<int(0..60)>]) -> [Gap<int>] { gaps }

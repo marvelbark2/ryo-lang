@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a listed field keeps its default and stays optional"
+rules = ["R-5.8-T1-1"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+type Frame { wide: int, tall: int = 2, note: str }
+
+type Crate { ...Frame.{ tall, wide }, deep: int }
+
+test "only those" {
+  expect_eq(Crate(wide: 1, deep: 3).to_json().text(), '{"deep":3,"tall":2,"wide":1}')
+}

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "nullable, record, function and declared types stand beside the built-in ones"
+rules = ["R-5.1-P2"]
+needs = ["database"]

@@ -1,0 +1,7 @@
+type Tank { size: int, level: int = 5, require level <= size else "it spills" }
+
+fn filled(size: int) -> int { Tank(size: size).level }
+
+test "large enough" { expect_eq(filled(5), 5) }
+
+test "too small for the default" { expect_eq(filled(4), 5) }

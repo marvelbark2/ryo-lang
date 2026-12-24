@@ -1,0 +1,6 @@
+kind = "accept"
+title = "type arguments belong to the parameters in the order written"
+rules = ["R-5.4-9", "R-5.9-2"]
+
+[expect]
+tests = "pass"

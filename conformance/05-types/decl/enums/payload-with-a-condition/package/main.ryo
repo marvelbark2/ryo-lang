@@ -1,0 +1,9 @@
+enum Mast { none, tall(metres: int(5..40)) }
+
+fn height(m: Mast) -> int { match m { .none => 0, .tall(metres) => metres } }
+
+fn raised(n: int) -> int { height(.tall(n)) }
+
+test "both ends" { expect_eq([raised(5), raised(40)], [5, 40]) }
+
+test "too tall" { expect_eq(raised(41), 41) }

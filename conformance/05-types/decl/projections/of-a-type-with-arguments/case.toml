@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a projection may start from a record type with arguments"
+rules = ["R-5.8-P1", "R-5.4-9"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,7 @@
+type Rung { mark?: str(1..) }
+
+fn fits(given: str) -> bool { (parse_json(given).decode(Rung) catch _ => null) != null }
+
+test "inside" { expect(['{}', '{"mark":"a"}'].every(fits)) }
+
+test "outside" { expect(!['{"mark":""}'].any(fits)) }

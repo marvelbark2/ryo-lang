@@ -1,0 +1,7 @@
+type Frame { wide: int, tall: int = 2 }
+
+type Outline = Frame
+
+type Crate { ...Outline, deep: int }
+
+test "the same fields" { expect_eq(Crate(wide: 1, deep: 3).tall, 2) }

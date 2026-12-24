@@ -1,0 +1,9 @@
+type Spot { x: int, y: int = 0, note?: str }
+
+type Chart {
+  a: Spot = { x: 1 }
+  b: Spot = { note: "reef", x: 1 }
+  c: Spot = Spot(x: 4)
+  d: Spot = Spot(4, 5)
+  e: Spot? = Spot(4, 5, "reef")
+}

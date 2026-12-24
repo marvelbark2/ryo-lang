@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the type of the keys.
+kind = "reject"
+title = "a stream cannot be a key"
+rules = ["R-5.3-2"]
+
+[expect]
+rejected_by = ["R-5.3-2"]

@@ -1,0 +1,3 @@
+type Lane<T> = { stone: T, side: Lane<T?>? }
+
+type Town { high: Lane<int> }

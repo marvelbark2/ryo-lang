@@ -1,0 +1,12 @@
+type Ship { name: str, boats: [Dinghy] }
+
+type Dinghy { oars: int, tender: Ship? }
+
+fn oars_of(s: Ship) -> int { s.boats.map(b => b.oars).sum() }
+
+test "one inside the other" {
+  let small = Ship(name: "b", boats: [{ oars: 2, tender: null }])
+  let large = Ship(name: "a", boats: [{ oars: 4, tender: small }, { oars: 6, tender: null }])
+  expect_eq(oars_of(large), 10)
+  expect_eq(large.boats[0].tender?.name, "b")
+}

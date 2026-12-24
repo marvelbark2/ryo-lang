@@ -1,0 +1,9 @@
+type Plot { row: int, crop: str }
+
+type Bed { crop: str, row: int }
+
+fn moved(plots: [Plot]) -> [Bed] { plots }
+
+test "a list of the one is a list of the other" {
+  expect_eq(moved([Plot(2, "leek")]), [Bed("leek", 2)])
+}

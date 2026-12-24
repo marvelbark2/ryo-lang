@@ -1,0 +1,7 @@
+type Remark { message: str, field: str, code: str }
+
+fn remarks(xs: [FieldError]) -> [Remark] { xs }
+
+test "a list of the one is a list of the other" {
+  expect_eq(remarks([FieldError("mast", "range", "too tall")]), [Remark("too tall", "mast", "range")])
+}

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a status may be 400 and may be 599"
+rules = ["R-3.3-3", "R-5.7-1"]
+
+[expect]
+tests = "pass"

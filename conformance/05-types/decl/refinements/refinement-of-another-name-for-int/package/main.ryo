@@ -1,0 +1,9 @@
+type Depth = int
+
+type Rung = Depth(1..5)
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["1", "5"].every(fits)) }
+
+test "outside" { expect(!["0", "6"].any(fits)) }

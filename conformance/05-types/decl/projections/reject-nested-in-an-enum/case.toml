@@ -1,0 +1,8 @@
+# The mistake is at 5:20: the name of the field.
+kind = "reject"
+title = "a field that is an enum cannot be narrowed"
+rules = ["R-5.8-T1-3"]
+issues = ["SFI-334"]
+
+[expect]
+rejected_by = ["R-5.8-T1-3"]

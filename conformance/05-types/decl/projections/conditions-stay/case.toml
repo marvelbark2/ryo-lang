@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a listed field keeps its condition"
+rules = ["R-5.8-T1-1", "R-5.5-T2-2"]
+
+[expect]
+tests = "pass"

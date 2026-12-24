@@ -1,0 +1,7 @@
+# The mistake is at 3:21: the bound.
+kind = "reject"
+title = "a further bound is a literal of the base type too"
+rules = ["R-5.5-1", "R-5.5-T1-8"]
+
+[expect]
+rejected_by = ["R-5.5-1"]

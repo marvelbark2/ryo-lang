@@ -1,0 +1,7 @@
+# Seen as an Error the value keeps the text of its own field.
+kind = "accept"
+title = "a declared field message takes the place of the usual text"
+rules = ["R-5.7-2", "R-5.7-1"]
+
+[expect]
+tests = "pass"

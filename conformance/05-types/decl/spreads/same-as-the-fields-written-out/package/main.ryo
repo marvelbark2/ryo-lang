@@ -1,0 +1,11 @@
+type Frame { wide: int, tall?: int }
+
+type Crate { ...Frame, deep: int }
+
+type Written { deep: int, tall?: int, wide: int }
+
+fn same(crates: [Crate]) -> [Written] { crates }
+
+test "a list of the one is a list of the other" {
+  expect_eq(same([Crate(wide: 1, deep: 3)]), [Written(wide: 1, deep: 3)])
+}

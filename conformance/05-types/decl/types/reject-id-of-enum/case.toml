@@ -1,0 +1,7 @@
+# The mistake is at 3:18: the type argument.
+kind = "reject"
+title = "there is no id of an enum"
+rules = ["R-5.1-T1-10"]
+
+[expect]
+rejected_by = ["R-5.1-T1-10"]

@@ -1,0 +1,15 @@
+type Shelf<T> { top: T? }
+
+fn next(shelf: Shelf<int?>) -> int {
+  let top = shelf.top
+  if top != null { top + 1 } else { 0 }
+}
+
+fn plain(shelves: [Shelf<int?>]) -> [Shelf<int>] { shelves }
+
+test "a single test for null leaves an int" {
+  expect_eq(next({ top: 4 }), 5)
+  expect_eq(next({ top: null }), 0)
+}
+
+test "both arguments give one type" { expect_eq(plain([{ top: 1 }]).len(), 1) }

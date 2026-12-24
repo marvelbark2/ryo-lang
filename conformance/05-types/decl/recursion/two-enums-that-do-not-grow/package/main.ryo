@@ -1,0 +1,5 @@
+enum Gate<T> { shut(by: T), ajar(to: Yard<T?>) }
+
+enum Yard<T> { bare, walled(with: Gate<T>) }
+
+type Farm { front: Gate<str> }

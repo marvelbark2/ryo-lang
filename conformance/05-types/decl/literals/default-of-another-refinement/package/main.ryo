@@ -1,0 +1,5 @@
+type Digit = int(1..9)
+
+let few: Digit = 4
+
+type Rack { hooks: int(5..20) = few }

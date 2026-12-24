@@ -1,0 +1,8 @@
+# The mistake is at 1:6: the name of the declaration.
+kind = "reject"
+title = "a question mark does not stop a list of the type parameter from growing"
+rules = ["R-5.9-5", "R-5.2-2", "R-5.4-9"]
+issues = ["SFI-58", "SFI-341"]
+
+[expect]
+rejected_by = ["R-5.9-5"]

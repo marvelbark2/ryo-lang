@@ -1,0 +1,7 @@
+# The mistake is at 1:19: the pattern.
+kind = "reject"
+title = "a list has no pattern"
+rules = ["R-5.5-T1-4"]
+
+[expect]
+rejected_by = ["R-5.5-T1-4"]

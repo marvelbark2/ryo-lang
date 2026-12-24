@@ -1,0 +1,3 @@
+enum Gate<T> { shut(by: T), ajar(to: Yard<(T) -> bool>) }
+
+enum Yard<T> { bare, walled(with: Gate<T>) }

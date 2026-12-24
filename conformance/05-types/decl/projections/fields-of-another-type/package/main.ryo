@@ -1,0 +1,14 @@
+type Boat { hull: str, oars: int, mast: decimal, flag: str }
+
+type Hull { flag: str, hull: str }
+
+type Tag = Boat.{ mast, ...Hull }
+
+type Written { hull: str, mast: decimal, flag: str }
+
+fn written(tags: [Tag]) -> [Written] { tags }
+
+test "in its order" {
+  expect_eq(Tag(1.5, "blue", "oak").to_json().text(), '{"flag":"blue","hull":"oak","mast":"1.5"}')
+  expect_eq(written([Tag(1.5, "blue", "oak")]), [Written("oak", 1.5, "blue")])
+}

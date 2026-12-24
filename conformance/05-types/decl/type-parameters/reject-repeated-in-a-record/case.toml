@@ -1,0 +1,8 @@
+# The mistake is at 1:13: the second type parameter of that name.
+kind = "reject"
+title = "a record type cannot declare one type parameter twice"
+rules = ["R-4.2-3", "R-5.9-2"]
+issues = ["SFI-225"]
+
+[expect]
+rejected_by = ["R-4.2-3"]

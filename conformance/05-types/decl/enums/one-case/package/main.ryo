@@ -1,0 +1,3 @@
+enum Only { this }
+
+test "it is the whole enum" { expect_eq(Only.cases(), [Only.this]) }

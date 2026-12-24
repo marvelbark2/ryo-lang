@@ -1,0 +1,1 @@
+fn shut(at: { number: int, rest: void }) -> int { at.number }

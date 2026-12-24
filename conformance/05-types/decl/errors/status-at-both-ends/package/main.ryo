@@ -1,0 +1,7 @@
+error First -> 400
+
+error Last -> 599
+
+error Between -> 0x1a4
+
+test "as declared" { expect_eq([First().status, Last().status, Between().status], [400, 599, 420]) }

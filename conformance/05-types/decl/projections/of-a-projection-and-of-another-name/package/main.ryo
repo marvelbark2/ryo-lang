@@ -1,0 +1,9 @@
+type Boat { hull: str, oars: int = 2, mast: decimal }
+
+type Craft = Boat
+
+type Rig = Craft.{ oars, mast }
+
+type Pull = Rig.{ oars }
+
+test "the default came along" { expect_eq(Pull().to_json().text(), '{"oars":2}') }

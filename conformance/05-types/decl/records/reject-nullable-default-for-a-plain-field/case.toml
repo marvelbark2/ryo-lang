@@ -1,0 +1,8 @@
+# The mistake is at 3:38: the default.
+kind = "reject"
+title = "a default that may be null does not fit a field that may not"
+rules = ["R-5.11-P1", "R-5.2-3", "R-5.4-4"]
+issues = ["SFI-470"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

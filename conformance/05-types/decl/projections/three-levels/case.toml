@@ -1,0 +1,6 @@
+kind = "accept"
+title = "projections nest to any depth"
+rules = ["R-5.8-T1-3"]
+
+[expect]
+tests = "pass"

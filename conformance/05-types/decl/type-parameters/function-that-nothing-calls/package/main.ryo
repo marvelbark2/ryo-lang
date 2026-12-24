@@ -1,0 +1,5 @@
+type Tally<K> { counts: map<K, int> }
+
+fn counted<K>(tally: Tally<K>, seen: map<K, bool>) -> map<K, bool> { seen }
+
+fn same<R>(row: id<R>) -> id<R> { row }

@@ -1,0 +1,8 @@
+type Frame { wide: int, tall: int = 2 }
+
+type Crate { deep: int, ...Frame }
+
+test "by position" {
+  expect_eq(Crate(4, 5, 6).to_json().text(), '{"deep":4,"tall":6,"wide":5}')
+  expect_eq(Crate(4, 5).tall, 2)
+}

@@ -1,0 +1,5 @@
+type Crumb<T> { of: T }
+
+type Loaf<T> { slice: T, crumbs: [Crumb<[T]>], next: Loaf<T>? }
+
+type Bakery { rye: Loaf<int> }

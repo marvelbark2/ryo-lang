@@ -170,9 +170,17 @@ fn notes(checked: &Checked) -> Vec<String> {
         let ran: Vec<&str> = checked.stages().iter().map(|one| one.name()).collect();
         notes.push(format!(
             "this version checks {} only; it does not check {}, and writes no `ryo.surface`",
-            ran.join(" and "),
+            listed(&ran),
             missing.join(", ")
         ));
     }
     notes
+}
+
+/// Words as a sentence lists them: `a`, `a and b`, `a, b and c`.
+fn listed(words: &[&str]) -> String {
+    match words {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => words.concat(),
+    }
 }

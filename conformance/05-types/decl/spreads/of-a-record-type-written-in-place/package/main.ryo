@@ -1,0 +1,6 @@
+type Crate { ...{ wide: int, tall: int = 2 }, deep: int }
+
+test "as if written there" {
+  expect_eq(Crate(1, 4, 3).to_json().text(), '{"deep":3,"tall":4,"wide":1}')
+  expect_eq(Crate(wide: 1, deep: 3).tall, 2)
+}

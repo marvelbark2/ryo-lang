@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a default may be the last value that its type admits"
+rules = ["R-5.5-T2-1", "R-5.4-4"]
+
+[expect]
+tests = "pass"

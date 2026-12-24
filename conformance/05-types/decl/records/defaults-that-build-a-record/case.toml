@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a default may build a record by name, by position or as a literal"
+rules = ["R-5.4-7", "R-5.4-4"]

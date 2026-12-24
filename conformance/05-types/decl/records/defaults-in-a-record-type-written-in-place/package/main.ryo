@@ -1,0 +1,6 @@
+fn area(at: { wide: int, tall: int = 2, deep?: int }) -> int { at.wide * at.tall * (at.deep ?? 1) }
+
+test "filled in for a literal" {
+  expect_eq(area({ wide: 3 }), 6)
+  expect_eq(area({ wide: 3, tall: 5, deep: 2 }), 30)
+}

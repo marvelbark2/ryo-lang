@@ -1,0 +1,12 @@
+type Frame { wide: int, tall: int = 2, note?: str }
+
+type Crate { ...Frame, deep: int }
+
+test "with their defaults, and optional as they were" {
+  expect_eq(Crate(wide: 1, deep: 3).to_json().text(), '{"deep":3,"tall":2,"wide":1}')
+  expect(Crate(wide: 1, deep: 3).note == null)
+}
+
+test "by position" {
+  expect_eq(Crate(4, 5, "a", 6).to_json().text(), '{"deep":6,"note":"a","tall":5,"wide":4}')
+}

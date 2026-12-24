@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a record type with a condition is used as the one without it"
+rules = ["R-5.5-T1-7", "R-5.4-6", "R-5.5-3"]
+
+[expect.tests]
+"a list of shifts is a list of spans" = "pass"
+"a span may be a shift" = "pass"
+"or not" = { fault = "refinement" }

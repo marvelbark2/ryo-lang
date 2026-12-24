@@ -1,0 +1,7 @@
+kind = "accept"
+title = "an error may hold another of its kind or null"
+rules = ["R-5.7-1", "R-5.2-1"]
+issues = ["SFI-58"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "bounds may be negative"
+rules = ["R-5.5-T1-1", "R-5.5-1", "R-5.5-7"]
+
+[expect]
+tests = "pass"

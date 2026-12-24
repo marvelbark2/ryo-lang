@@ -1,0 +1,9 @@
+type Crew = [str](1..)
+
+type Rung = Crew(..2)
+
+fn fits(given: str) -> bool { (parse_json(given).decode(Rung) catch _ => null) != null }
+
+test "inside" { expect(['["a"]', '["a","b"]'].every(fits)) }
+
+test "outside" { expect(!['[]', '["a","b","c"]'].any(fits)) }

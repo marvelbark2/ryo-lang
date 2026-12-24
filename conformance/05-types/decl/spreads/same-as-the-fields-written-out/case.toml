@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a spread leaves no trace in the type"
+rules = ["R-5.4-5", "R-5.4-1"]
+
+[expect]
+tests = "pass"

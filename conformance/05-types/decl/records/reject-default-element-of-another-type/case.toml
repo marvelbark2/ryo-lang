@@ -1,0 +1,7 @@
+# The mistake is at 1:32: the second element.
+kind = "reject"
+title = "the elements of a default must have the type the field asks for"
+rules = ["R-5.11-P1", "R-5.4-4"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

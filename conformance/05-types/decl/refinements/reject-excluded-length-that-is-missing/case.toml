@@ -1,0 +1,8 @@
+# The mistake is at 1:17: the condition.
+kind = "reject"
+title = "a length cannot exclude a bound it does not have"
+rules = ["R-5.5-T1-3"]
+issues = ["SFI-242", "SFI-322"]
+
+[expect]
+rejected_by = ["R-5.5-T1-3"]

@@ -1,0 +1,3 @@
+type Rung = int(1..9)
+
+type Crate { ...Rung, deep: int }

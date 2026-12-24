@@ -1,0 +1,7 @@
+# The mistake is at 1:19: the type of the keys.
+kind = "reject"
+title = "the keys of a map that a function gives back need an order"
+rules = ["R-5.3-2"]
+
+[expect]
+rejected_by = ["R-5.3-2"]

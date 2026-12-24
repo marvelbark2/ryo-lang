@@ -1,0 +1,6 @@
+enum Weekday { workday, holiday }
+
+test "the name now means this one" {
+  expect_eq(Weekday.cases().len(), 2)
+  expect_eq(std.Weekday.cases().len(), 7)
+}

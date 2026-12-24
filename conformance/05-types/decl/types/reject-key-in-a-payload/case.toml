@@ -1,0 +1,7 @@
+# The mistake is at 1:41: the type of the keys.
+kind = "reject"
+title = "the keys of a map in a payload need an order too"
+rules = ["R-5.3-2"]
+
+[expect]
+rejected_by = ["R-5.3-2"]

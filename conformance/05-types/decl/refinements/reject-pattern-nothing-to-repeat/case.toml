@@ -1,0 +1,7 @@
+# The mistake is at 1:30: the pattern.
+kind = "reject"
+title = "a pattern of a field cannot begin with a repetition"
+rules = ["R-6.7-4", "R-5.5-T1-4"]
+
+[expect]
+rejected_by = ["R-6.7-4"]

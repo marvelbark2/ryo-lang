@@ -1,0 +1,7 @@
+# The mistake is at 3:23: the name of the type.
+kind = "reject"
+title = "the type of a route's parameter needs its argument"
+rules = ["R-5.9-2", "R-12.4-P1"]
+
+[expect]
+rejected_by = ["R-5.9-2"]

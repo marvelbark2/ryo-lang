@@ -1,0 +1,5 @@
+type Canopy<T> { leaf: T, bough: Bough<T>? }
+
+type Bough<T> { knots: int, canopies: [Canopy<T?>] }
+
+type Wood { oak: Canopy<int> }

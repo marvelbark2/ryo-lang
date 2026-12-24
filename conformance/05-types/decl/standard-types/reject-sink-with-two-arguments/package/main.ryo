@@ -1,0 +1,1 @@
+type Line { out: Sink<int, str> }

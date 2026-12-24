@@ -1,0 +1,1 @@
+type Kit { shape: Regex, ask: Sql, run: Sh, when: Cron, word: Password }

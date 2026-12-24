@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the name of the field.
+kind = "reject"
+title = "an error cannot declare a field instance"
+rules = ["R-5.7-3"]
+
+[expect]
+rejected_by = ["R-5.7-3"]

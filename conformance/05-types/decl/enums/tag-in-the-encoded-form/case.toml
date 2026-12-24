@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the case of an enum with payloads is written as its type"
+rules = ["R-5.6-4", "R-24.3-T1-8"]
+
+[expect]
+tests = "pass"

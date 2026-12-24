@@ -1,0 +1,6 @@
+kind = "accept"
+title = "fields that may be left out can stand before one that may not"
+rules = ["R-5.4-1", "R-5.4-3", "R-5.4-4"]
+
+[expect]
+tests = "pass"

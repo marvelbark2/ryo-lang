@@ -1,0 +1,12 @@
+enum Sum { number(n: int), plus(left: Sum, right: Sum) }
+
+fn value_of(s: Sum) -> int {
+  match s {
+    .number(n) => n
+    .plus(left, right) => value_of(left) + value_of(right)
+  }
+}
+
+test "worked out" {
+  expect_eq(value_of(.plus(.number(1), .plus(.number(20), .number(300)))), 321)
+}

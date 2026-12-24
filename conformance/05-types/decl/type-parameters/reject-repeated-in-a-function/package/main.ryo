@@ -1,0 +1,1 @@
+fn same<T, T>(one: T) -> T { one }

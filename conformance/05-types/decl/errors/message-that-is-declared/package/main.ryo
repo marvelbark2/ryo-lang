@@ -1,0 +1,9 @@
+error RopeWorn(metres: int, message: str = "splice it") -> 409
+
+fn seen(e: Error) -> str { "{e.status} {e.name} {e.message}" }
+
+test "its default and another value" {
+  expect_eq(RopeWorn(3).message, "splice it")
+  expect_eq(seen(RopeWorn(3)), "409 RopeWorn splice it")
+  expect_eq(seen(RopeWorn(metres: 3, message: "cut it")), "409 RopeWorn cut it")
+}

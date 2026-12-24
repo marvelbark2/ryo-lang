@@ -1,0 +1,9 @@
+type Shift { from: int, until: int, require from < until else "a shift takes time" }
+
+type Watch = Shift
+
+fn watch(from: int) -> int { Watch(from: from, until: 6).from }
+
+test "in order" { expect_eq(watch(5), 5) }
+
+test "not in order" { expect_eq(watch(6), 6) }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record type may hold itself under a name that makes the argument nullable"
+rules = ["R-5.9-5", "R-5.2-2", "R-5.9-2"]
+issues = ["SFI-58", "SFI-341"]

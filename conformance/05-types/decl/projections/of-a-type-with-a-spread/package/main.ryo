@@ -1,0 +1,7 @@
+type Frame { wide: int, tall: int = 2 }
+
+type Crate { ...Frame, deep: int }
+
+type Front = Crate.{ tall, deep }
+
+test "with its default" { expect_eq(Front(deep: 3).to_json().text(), '{"deep":3,"tall":2}') }

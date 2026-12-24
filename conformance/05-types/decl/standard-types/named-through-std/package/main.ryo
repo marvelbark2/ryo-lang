@@ -1,0 +1,9 @@
+type Log { wrong: [std.FieldError], sheet: std.Page<int> }
+
+fn plain(l: Log) -> [FieldError] { l.wrong }
+
+test "it is the same type" {
+  let log = Log(wrong: [{ field: "a", code: "b", message: "c" }], sheet: { items: [1], next: null })
+  expect_eq(plain(log), [FieldError("a", "b", "c")])
+  expect_eq(log.sheet.items, [1])
+}

@@ -1,0 +1,1 @@
+type Shift { from: int, until: int, require until - from else "takes time" }

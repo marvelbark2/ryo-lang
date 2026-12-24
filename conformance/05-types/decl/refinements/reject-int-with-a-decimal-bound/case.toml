@@ -1,0 +1,7 @@
+# The mistake is at 1:17: the bound.
+kind = "reject"
+title = "a bound of an int has no fraction"
+rules = ["R-5.5-1"]
+
+[expect]
+rejected_by = ["R-5.5-1"]

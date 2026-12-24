@@ -1,0 +1,6 @@
+# After two turns both are nullable, and from there on the same two types
+# follow each other.
+kind = "accept"
+title = "type parameters may change places, and one of them may become nullable"
+rules = ["R-5.9-5", "R-5.2-2", "R-5.4-9"]
+issues = ["SFI-58", "SFI-341"]

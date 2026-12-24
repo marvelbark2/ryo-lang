@@ -1,0 +1,17 @@
+type Tool { turn: (int) -> int, steps: [(int) -> int], named: map<str, (int, int) -> int> }
+
+fn twice(n: int) -> int { n * 2 }
+fn less(n: int) -> int { n - 1 }
+fn both(n: int, m: int) -> int { n * 10 + m }
+
+fn after(f: (int) -> int, g: (int) -> int) -> (int) -> int { n => g(f(n)) }
+
+test "each is called through its place" {
+  let tool = Tool(turn: twice, steps: [twice, less], named: ["both": both])
+  let turn = tool.turn
+  expect_eq(turn(4), 8)
+  expect_eq(tool.steps.map(f => f(5)), [10, 4])
+  expect_eq(tool.named.values().map(f => f(1, 2)), [12])
+  expect_eq(after(twice, less)(4), 7)
+  expect_eq(after(less, twice)(4), 6)
+}

@@ -1,0 +1,16 @@
+type Bin<T> { one: T }
+
+fn out<T>(b: Bin<T>) -> T { b.one }
+
+fn made<T>(f: () -> T) -> [T] { [f(), f()] }
+
+fn keys_of<K, V>(m: map<K, V>) -> [K] { m.keys() }
+
+fn four() -> int { 4 }
+
+test "each argument tells it" {
+  let bin: Bin<str> = { one: "a" }
+  expect_eq(out(bin), "a")
+  expect_eq(made(four), [4, 4])
+  expect_eq(keys_of(["b": 1, "a": 2]), ["a", "b"])
+}

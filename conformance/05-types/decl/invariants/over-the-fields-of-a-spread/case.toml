@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a condition may name the fields that a spread brings"
+rules = ["R-5.4-6", "R-5.4-5"]
+
+[expect.tests]
+"less rest than work" = "pass"
+"as much rest as work" = { fault = "refinement" }

@@ -1,0 +1,1 @@
+type Rung = int(0.5..9)

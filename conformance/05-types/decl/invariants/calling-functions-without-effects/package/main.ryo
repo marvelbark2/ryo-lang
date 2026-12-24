@@ -1,0 +1,11 @@
+fn even(n: int) -> bool { n % 2 == 0 }
+
+type Rail { posts: [int], require even(posts.len()) && posts.every(p => p > 0) else "bad posts" }
+
+fn rail(posts: [int]) -> int { Rail(posts: posts).posts.len() }
+
+test "two posts" { expect_eq(rail([3, 4]), 2) }
+
+test "three posts" { expect_eq(rail([3, 4, 5]), 3) }
+
+test "a post below the ground" { expect_eq(rail([3, 0]), 2) }

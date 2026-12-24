@@ -1,0 +1,8 @@
+fn plain(rows: [[int(1..9)](1..2)]) -> [[int](1..2)] { rows }
+
+fn bare(rows: [[int(1..9)](1..2)]) -> [[int]] { rows }
+
+test "the lists stay as they were" {
+  expect_eq(plain([[1, 9], [5]]), [[1, 9], [5]])
+  expect_eq(bare([[1, 9], [5]]), [[1, 9], [5]])
+}

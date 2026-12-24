@@ -1,0 +1,7 @@
+error Stuck(kind: str, code: int, titles: [str], errors: int, names: int, details: str) -> 409
+
+test "read like any field" {
+  let e = Stuck("mud", 1, ["a"], 2, 3, "b")
+  expect_eq(e.kind + e.details + e.titles[0], "mudba")
+  expect_eq(e.code + e.errors + e.names, 6)
+}

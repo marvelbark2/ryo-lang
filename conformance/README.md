@@ -60,9 +60,9 @@ execution is reported as `need-unavailable` in the same way.
 ## Cases that wait
 
 While stages of the implementation are missing, an answer can be worth
-nothing. If nobody looks at types, a program about types is accepted without
-having shown anything, and one that ought to be refused is not, which is no
-news. Such cases are entered in `not-yet.toml`, beside the task they wait for:
+nothing. If nobody looks at bodies, a program about statements is accepted
+without having shown anything, and one that ought to be refused is not, which is
+no news. Such cases are entered in `not-yet.toml`, beside the task they wait for:
 
 ```text
 "06-values/numbers" = "T-SE-04"

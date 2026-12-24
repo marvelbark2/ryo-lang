@@ -1,0 +1,7 @@
+type Digit = int(1..9)
+
+fn more(n: int) -> int { n + 1 }
+
+fn next(d: Digit) -> int { more(d) + d }
+
+test "and leaves its range there" { expect_eq(next(9), 19) }

@@ -1,0 +1,6 @@
+type Chain { ring: int, rest?: Chain }
+
+test "written without the field that is absent" {
+  expect_eq(Chain(ring: 1, rest: { ring: 2 }).to_json().text(), '{"rest":{"ring":2},"ring":1}')
+  expect_eq(parse_json('{"ring":1,"rest":{"ring":2}}').decode(Chain).rest?.ring, 2)
+}

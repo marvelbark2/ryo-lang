@@ -1,0 +1,14 @@
+type Pair<A, B> { left: A, right: B }
+
+enum Box<T> { empty, full(item: T) }
+
+type Rows<T> = [T]
+
+fn width(p: Pair<int, str>, b: Box<int>, r: Rows<int>) -> int {
+  let inside = match b { .empty => 0, .full(item) => item }
+  p.left + p.right.len() + inside + r.len()
+}
+
+test "each argument in its place" {
+  expect_eq(width({ left: 1, right: "ab" }, .full(item: 30), [7, 7, 7, 7]), 37)
+}

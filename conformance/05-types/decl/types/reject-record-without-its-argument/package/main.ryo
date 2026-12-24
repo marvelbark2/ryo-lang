@@ -1,0 +1,3 @@
+type Crate<T> { item: T }
+
+type Hold { first: Crate }

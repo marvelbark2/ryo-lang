@@ -1,0 +1,6 @@
+type Crate<T> { item: T }
+
+fn opened() -> int {
+  let open = (c: Crate) => 1
+  7
+}

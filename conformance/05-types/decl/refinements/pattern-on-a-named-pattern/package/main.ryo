@@ -1,0 +1,9 @@
+type Word = str(re"[a-z]+")
+
+type Rung = Word(re".*b.*")
+
+fn fits(given: str) -> bool { (Rung.parse(given) catch _ => null) != null }
+
+test "inside" { expect(["b", "abc"].every(fits)) }
+
+test "outside" { expect(!["ac", "B", "b1", ""].any(fits)) }

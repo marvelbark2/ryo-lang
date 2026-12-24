@@ -1,0 +1,7 @@
+type Parts = [Reef]
+
+type Reef { metres: int, parts: Parts }
+
+test "the name comes first" {
+  expect_eq(Reef(metres: 1, parts: [{ metres: 2, parts: [] }]).parts[0].metres, 2)
+}

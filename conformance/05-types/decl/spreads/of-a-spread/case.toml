@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a spread brings what the other type took from a spread"
+rules = ["R-5.4-5"]
+
+[expect]
+tests = "pass"

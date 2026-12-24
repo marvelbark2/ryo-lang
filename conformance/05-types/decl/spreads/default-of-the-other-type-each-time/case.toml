@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a default that a spread brings is worked out for each value"
+rules = ["R-5.4-5", "R-5.4-4"]
+
+[expect]
+tests = "pass"

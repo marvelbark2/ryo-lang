@@ -1,0 +1,13 @@
+type Slip { berth: id<Berth>, others: [id<Berth>], crane?: id<Crane> }
+
+table Berth { mark: str }
+
+table Crane { code: str(2..4) key }
+
+fn same(a: id<Crane>, b: id<Crane>) -> bool { a == b }
+
+test "ids of a table with a key of its own" {
+  let slip = Slip(berth: Berth.insert({ mark: "n1" }), others: [], crane: Crane.id("ab"))
+  expect(slip.crane == Crane.id("ab"))
+  expect(!same(Crane.id("ab"), Crane.id("abc")))
+}

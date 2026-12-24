@@ -1,0 +1,6 @@
+kind = "accept"
+title = "names that only resemble the reserved ones are free"
+rules = ["R-5.7-3"]
+
+[expect]
+tests = "pass"

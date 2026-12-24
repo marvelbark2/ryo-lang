@@ -1,0 +1,8 @@
+# The mistake is at 5:28: the type behind the dots.
+kind = "reject"
+title = "a record field with one inner field more has another type"
+rules = ["R-5.8-T1-4", "R-5.4-1"]
+issues = ["SFI-335"]
+
+[expect]
+rejected_by = ["R-5.8-T1-4"]

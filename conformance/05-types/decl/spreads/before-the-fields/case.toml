@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a spread before other fields puts its own first"
+rules = ["R-5.4-5"]
+
+[expect]
+tests = "pass"

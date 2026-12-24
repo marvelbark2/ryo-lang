@@ -1,0 +1,15 @@
+type Boat { hull: str, oars: int, mast: decimal }
+
+type Tag = Boat.{ mast, hull }
+
+type Written { hull: str, mast: decimal }
+
+fn written(tags: [Tag]) -> [Written] { tags }
+
+test "and no others" {
+  expect_eq(Tag(1.5, "oak").to_json().text(), '{"hull":"oak","mast":"1.5"}')
+}
+
+test "it is the record type with those fields" {
+  expect_eq(written([Tag(mast: 1.5, hull: "oak")]), [Written(hull: "oak", mast: 1.5)])
+}

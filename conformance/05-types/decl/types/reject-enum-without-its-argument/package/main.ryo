@@ -1,0 +1,3 @@
+enum Box<T> { empty, full(item: T) }
+
+type Hold { boxes: [Box] }

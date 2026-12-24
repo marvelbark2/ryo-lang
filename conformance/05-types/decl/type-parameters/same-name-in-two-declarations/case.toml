@@ -1,0 +1,6 @@
+kind = "accept"
+title = "two declarations may name their type parameters alike"
+rules = ["R-5.9-2"]
+
+[expect]
+tests = "pass"

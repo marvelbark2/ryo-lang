@@ -1,0 +1,20 @@
+type Gap<T> { left: T, right: T, require left < right else "no gap" }
+
+fn numbers(a: int, b: int) -> int {
+  let g: Gap<int> = { left: a, right: b }
+  g.right - g.left
+}
+
+fn texts(a: str, b: str) -> str {
+  let g: Gap<str> = { left: a, right: b }
+  g.left + g.right
+}
+
+test "9 is below 10, and 10 as a text below 9" {
+  expect_eq(numbers(9, 10), 1)
+  expect_eq(texts("10", "9"), "109")
+}
+
+test "numbers the wrong way round" { expect_eq(numbers(10, 9), -1) }
+
+test "texts the wrong way round" { expect_eq(texts("9", "10"), "910") }

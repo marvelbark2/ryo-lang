@@ -1,0 +1,8 @@
+# The mistake is at 3:23: the name of the column.
+kind = "reject"
+title = "a projection of a table cannot list a column that is not there"
+rules = ["R-5.8-T1-1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-5.8-T1-1"]

@@ -1,0 +1,15 @@
+type Hook { maybe: (() -> int)?, always: () -> int? }
+
+fn four() -> int { 4 }
+fn none() -> int? { null }
+
+fn pull(h: Hook) -> int {
+  let f = h.maybe
+  let g = h.always
+  if f != null { f() } else { g() ?? -1 }
+}
+
+test "one is absent, the other yields null" {
+  expect_eq(pull({ maybe: four, always: none }), 4)
+  expect_eq(pull({ maybe: null, always: none }), -1)
+}

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "sizes may bound an int at either end, with a sign too"
+rules = ["R-5.5-1", "R-5.5-T1-1", "R-2.6-5"]

@@ -1,0 +1,3 @@
+type Frame { wide: int, tall: int = 2, note?: str }
+
+type Crate { ...Frame, tall: int = 3 }

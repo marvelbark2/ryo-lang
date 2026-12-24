@@ -1,0 +1,10 @@
+# A record may hold functions and handles; it then is of their kind.
+kind = "accept"
+title = "a field may have any built-in type but void"
+rules = [
+  "R-5.1-P1", "R-5.1-T1-1", "R-5.1-T1-2", "R-5.1-T1-3", "R-5.1-T1-4",
+  "R-5.1-T1-5", "R-5.1-T1-6", "R-5.1-T1-7", "R-5.1-T1-8", "R-5.1-T1-9",
+  "R-5.1-T1-10", "R-5.1-T1-11", "R-5.1-T1-12", "R-5.1-T1-13", "R-5.1-T1-14",
+  "R-5.1-T1-15", "R-5.1-T1-16", "R-5.1-T1-17",
+]
+needs = ["database"]

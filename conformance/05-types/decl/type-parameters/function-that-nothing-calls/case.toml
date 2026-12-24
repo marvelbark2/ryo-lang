@@ -1,0 +1,5 @@
+# Nothing says that the one has an order or that the other is a table, and
+# nobody asks.
+kind = "accept"
+title = "types that fit some arguments only may stand in a generic function without a call"
+rules = ["R-5.9-4", "R-5.3-2", "R-5.1-T1-10"]
