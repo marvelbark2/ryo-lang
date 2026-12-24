@@ -1381,20 +1381,21 @@ fn random_programs_do_what_the_model_says() {
 /// The order in which ready tasks go decides nothing here.
 #[test]
 fn every_order_does_what_the_model_says() {
-    let programs = if cfg!(miri) { 3 } else { 2_000 };
+    // The third of them is the first in which there is a choice.
+    let (programs, choices) = if cfg!(miri) { (5, 3) } else { (2_000, 9) };
     let mut all = 0;
     for seed in 1..=programs {
         let case = case(seed ^ 0xabcd_0000, 10);
         let first = Orders::first();
         compare(case.clone(), &first);
         // Each choice is mostly one of two.
-        if first.taken().len() <= if cfg!(miri) { 2 } else { 9 } {
+        if first.taken().len() <= choices {
             all += every_order(20_000, |orders| {
                 compare(case.clone(), orders);
             });
         }
     }
-    assert!(all > programs as usize, "there were choices");
+    assert!(all >= 5 * programs as usize, "{all} orders");
 }
 
 /// Looks, as the last thing of a turn's body, whether anything is left in its

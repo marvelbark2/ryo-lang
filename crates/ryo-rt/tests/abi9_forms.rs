@@ -8,7 +8,7 @@ use ryo_rt::abi::testing::TestArena;
 use ryo_rt::abi::{
     Args, CallArg, CallTypes, Called, FormError, FormType, Moved, Native, NativeCx, NativeFn,
     NativeSig, NewObj, OpaqueType, Owned, Param, ParamForm, Pass, ResultForm, ResultShape, Results,
-    Status, TypeArg, Updated, Value, ValueOf, check_forms, entry,
+    Status, TypeArg, Updated, Value, ValueOf, check_forms,
 };
 use ryo_rt::abi::{CalledUpdating, testing::TestReply};
 use ryo_rt::desc::{
@@ -188,10 +188,11 @@ fn each_record_fits_the_forms_of_its_signature() {
             f.symbol()
         );
     }
-    // Records are plain constants: made in one, and compared by symbol.
+    // Records are plain constants: made in one, and compared by symbol. The
+    // address of an entry says nothing, for a function can have several;
+    // `abi9_entry.rs` calls entries through records.
     const ONE: NativeFn = NativeFn::new::<Push>("test.push");
     assert_eq!(ONE.symbol(), FUNCTIONS[3].symbol());
-    assert_eq!(ONE.entry() as usize, entry::<Push>() as usize);
     assert_eq!(ONE.sig().params, Push::SIG.params);
 }
 
