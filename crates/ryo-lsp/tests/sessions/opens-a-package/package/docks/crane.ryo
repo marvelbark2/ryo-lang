@@ -1,0 +1,3 @@
+fn lift(a: int) {
+    let a = 1
+}

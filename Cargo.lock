@@ -2261,7 +2261,13 @@ dependencies = [
 name = "ryo-lsp"
 version = "0.2.0-dev"
 dependencies = [
+ "proptest",
+ "ryo-base",
  "ryo-driver",
+ "ryo-syntax",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

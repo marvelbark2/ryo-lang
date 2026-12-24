@@ -1,0 +1,16 @@
+// Files come and go on the disk, and the editor says so.
+{"send":{"id":1,"method":"initialize","params":{"capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{}}}
+{"send":{"method":"initialized","params":{}}}
+{"notified":"client/registerCapability"}
+{"diagnostics":{"$ROOT/keel.ryo":["NAM0006 0:21-0:26"]}}
+{"write":{"chart.ryo":"let depth = 4\n","far off/buoy.ryo":"let light = lamp\n"}}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/chart.ryo","type":1},{"uri":"$ROOT/far%20off/buoy.ryo","type":1}]}}}
+{"diagnostics":{"$ROOT/far%20off/buoy.ryo":["NAM0001 0:0-0:0","NAM0006 0:12-0:16"]}}
+{"remove":"far off"}
+{"remove":"chart.ryo"}
+{"send":{"method":"textDocument/didSave","params":{"textDocument":{"uri":"$ROOT/keel.ryo"}}}}
+{"diagnostics":{"$ROOT/keel.ryo":["NAM0006 0:21-0:26"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"send":{"method":"exit"}}
+{"end":0}

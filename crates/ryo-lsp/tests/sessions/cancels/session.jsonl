@@ -1,0 +1,10 @@
+// Whether the cancel comes in time is chance. One answer there is in any case.
+{"send":{"id":1,"method":"initialize","params":{"capabilities":{}}}}
+{"send":{"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/main.ryo"}}}}
+{"send":{"method":"$/cancelRequest","params":{"id":2}}}
+{"send":{"id":3,"method":"shutdown"}}
+{"answer":{"id":3,"result":null}}
+{"send":{"id":4,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/main.ryo"}}}}
+{"answer":{"id":4,"error":-32600}}
+{"send":{"method":"exit"}}
+{"end":0}

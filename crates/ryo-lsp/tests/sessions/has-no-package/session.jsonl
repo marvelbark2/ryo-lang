@@ -1,0 +1,10 @@
+// There is no `ryo.toml` on the way up, until the editor has one open.
+{"send":{"id":1,"method":"initialize","params":{"capabilities":{},"rootUri":"$ROOT"}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/a.ryo","languageId":"ryo","version":1,"text":"fn a() -> Boat {}\n"}}}}
+{"diagnostics":{"$ROOT/ryo.toml":["CFG0009 0:0-0:0"]}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/ryo.toml","languageId":"toml","version":1,"text":"[package]\nname = \"harbour\"\nedition = \"1\"\nkind = \"lib\"\n"}}}}
+{"diagnostics":{"$ROOT/a.ryo":["NAM0006 0:10-0:14"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"send":{"method":"exit"}}
+{"end":0}
