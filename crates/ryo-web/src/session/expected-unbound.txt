@@ -1,0 +1,6 @@
+std_auth_sessions
+std_identity_current
+std_identity_login
+std_identity_logout
+std_identity_logout_all
+std_identity_types_sessions

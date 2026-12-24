@@ -49,12 +49,12 @@
 //! | `R-5.1-T1-8` | `date` | one word: days from 1970-01-01, sign-extended | 4 bytes, i32 | — |
 //! | `R-5.1-T1-9` | `duration` | one word: i64 µs | 8 bytes | — |
 //! | `R-5.1-T1-10` | `id<T>` | generated key: two words, the UUID's bytes as a big-endian u128; declared key: the key's slot | 16 bytes; or the key's | —; or the key's (a `str` key is a `str` object) |
-//! | `R-5.1-T1-11` | `json` | reference | 8 bytes | owner (T-SL-04, T-CD-01) |
+//! | `R-5.1-T1-11` | `json` | reference | 8 bytes | owner (T-CD-01) |
 //! | `R-5.1-T1-12` | `html` | reference | 8 bytes | owner (T-WR-04) |
 //! | `R-5.1-T1-13` | `secret` | reference | 8 bytes | bytes, as `str`; read only through [`crate::abi::Val::reveal`], which the `reveal` native (T-SL-04) uses; the `secret` module is T-TL-06's |
 //! | `R-5.1-T1-14` | `[T]` | reference | 8 bytes | list: `aux` = length, capacity, elements at `T`'s width, bitmap if `T` is a nullable scalar |
 //! | `R-5.1-T1-15` | `map<K, V>` | reference | 8 bytes | owner (T-RT-07): `aux` = entries; keys and values at their widths, iterated in key order (§5.3(2)) |
-//! | `R-5.1-T1-16` | `stream<T>` | reference | 8 bytes | owner (T-ST-01) |
+//! | `R-5.1-T1-16` | `stream<T>` | reference | 8 bytes | owner (T-RT-10) |
 //! | `R-5.1-T1-17` | `query<T>` | reference | 8 bytes | owner (the data runtime) |
 //! | `R-5.1-T1-18` | `void` | no words; a function result only | — | — |
 //!

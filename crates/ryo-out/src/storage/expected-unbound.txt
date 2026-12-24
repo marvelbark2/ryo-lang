@@ -1,0 +1,7 @@
+std_files_save
+std_files_stream
+std_storage_delete
+std_storage_exists
+std_storage_open
+std_storage_read
+std_storage_save

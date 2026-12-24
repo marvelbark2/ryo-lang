@@ -1,0 +1,4 @@
+std_client_auth_api_key
+std_client_auth_basic
+std_client_auth_bearer
+std_client_types_auth

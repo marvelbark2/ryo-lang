@@ -1,5 +1,7 @@
 //! Owned by T-TL-09 (Test doubles).
 
+pub mod natives;
+
 use crate::check::View;
 use ryo_base::Diagnostic;
 

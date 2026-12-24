@@ -1,5 +1,7 @@
 //! Owned by T-CF-04 (Request harness and the web suite).
 
+pub mod natives;
+
 use crate::check::View;
 use ryo_base::Diagnostic;
 

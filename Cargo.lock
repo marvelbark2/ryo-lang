@@ -2187,6 +2187,9 @@ dependencies = [
  "ryo-codec",
  "ryo-data",
  "ryo-ir",
+ "ryo-jobs",
+ "ryo-metrics",
+ "ryo-out",
  "ryo-pg",
  "ryo-plan",
  "ryo-rt",
@@ -2195,6 +2198,7 @@ dependencies = [
  "ryo-std",
  "ryo-syntax",
  "ryo-vm",
+ "ryo-web",
  "serde",
  "tempfile",
  "toml",
@@ -2254,7 +2258,10 @@ dependencies = [
 name = "ryo-jobs"
 version = "0.2.0-dev"
 dependencies = [
+ "ryo-codec",
  "ryo-data",
+ "ryo-plan",
+ "ryo-rt",
 ]
 
 [[package]]
@@ -2273,6 +2280,7 @@ name = "ryo-out"
 version = "0.2.0-dev"
 dependencies = [
  "ryo-codec",
+ "ryo-plan",
  "ryo-rt",
 ]
 

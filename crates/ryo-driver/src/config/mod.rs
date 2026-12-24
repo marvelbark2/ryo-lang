@@ -219,6 +219,7 @@ mod env;
 mod forms;
 mod literal;
 mod model;
+pub mod natives;
 mod need;
 mod node;
 mod reader;

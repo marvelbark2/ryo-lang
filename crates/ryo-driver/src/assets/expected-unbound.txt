@@ -1,0 +1,2 @@
+std_asset_types_path
+std_assets_asset

@@ -13,3 +13,4 @@ workspace = true
 [dependencies]
 ryo-rt = { workspace = true }
 ryo-codec = { workspace = true }
+ryo-plan = { workspace = true }

@@ -2,4 +2,5 @@
 
 pub mod db;
 pub mod doubles;
+pub mod natives;
 pub mod request;

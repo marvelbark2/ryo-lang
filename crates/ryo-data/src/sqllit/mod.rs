@@ -1,5 +1,7 @@
 //! Owned by T-DA-08 (`sql` literals and other databases).
 
+pub mod natives;
+
 use crate::check::DatabaseCheck;
 use ryo_pg::api::Database;
 

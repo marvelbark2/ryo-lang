@@ -1,0 +1,10 @@
+std_jobs_run_all
+std_jobs_waiting
+std_mail_sent
+std_request_connect
+std_test_doubles_stub
+std_test_socket_close
+std_test_socket_received
+std_test_socket_send
+std_test_socket_status
+std_test_socket_test_socket

@@ -1,0 +1,11 @@
+std_request_delete
+std_request_get
+std_request_patch
+std_request_post
+std_request_put
+std_test_response_body
+std_test_response_headers
+std_test_response_json
+std_test_response_status
+std_test_response_test_response
+std_test_response_text

@@ -1,0 +1,7 @@
+std_socket_types_socket
+std_sockets_close
+std_sockets_each
+std_sockets_fold
+std_sockets_forward
+std_sockets_send
+std_sockets_wait

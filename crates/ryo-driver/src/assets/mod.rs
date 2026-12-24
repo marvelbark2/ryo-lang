@@ -1,5 +1,7 @@
 //! Owned by T-HT-05 (Assets).
 
+pub mod natives;
+
 use crate::check::View;
 use ryo_base::Diagnostic;
 
