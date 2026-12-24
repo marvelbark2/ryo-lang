@@ -1,0 +1,29 @@
+# Only the last capital of a row begins a word, because a small letter follows
+# it.
+kind = "vectors"
+title = "the prefix for a table called PDFFile is pdf_file"
+rules = ["R-17.4-2"]
+needs = ["database"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the prefix"
+input = { text = "pdf_file_01jajc05z3fdesy8bch384w6hq" }
+returns = { json = '"pdf_file_01jajc05z3fdesy8bch384w6hq"' }
+
+[[vector]]
+name = "not p_d_f_file"
+input = { text = "p_d_f_file_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "not pdffile"
+input = { text = "pdffile_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "not pdff_ile"
+input = { text = "pdff_ile_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"

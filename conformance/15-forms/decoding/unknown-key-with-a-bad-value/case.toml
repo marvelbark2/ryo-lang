@@ -1,0 +1,7 @@
+kind = "script"
+title = "a value that would not fit any field is no problem under an unknown key"
+rules = ["R-15.4-6", "R-15.4-8"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "5"], ["weight", "x y"], ["gram", ""], ["lids.0", "none"]] } }
+expect = { status = 200, body = { json = '{"grams":5,"label":null,"lids":1}' } }

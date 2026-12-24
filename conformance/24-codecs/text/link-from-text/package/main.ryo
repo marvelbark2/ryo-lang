@@ -1,0 +1,1 @@
+fn Link(to: str) -> html { <a href={to}>there</a> }

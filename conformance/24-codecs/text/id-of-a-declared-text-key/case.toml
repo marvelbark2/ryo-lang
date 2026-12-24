@@ -1,0 +1,24 @@
+kind = "script"
+title = "a row with a declared text key is found by that text in the path"
+rules = ["R-24.2-T1-10", "R-17.4-3", "R-12.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/seed" }
+expect = { status = 204 }
+
+[[step]]
+request = { target = "/quays/N%204" }
+expect = { status = 200, body = { json = "80" } }
+
+[[step]]
+request = { target = "/quays/n%204" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/quays/quay_N%204" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/quays/N+4" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

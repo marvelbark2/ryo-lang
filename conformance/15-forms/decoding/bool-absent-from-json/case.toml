@@ -1,0 +1,16 @@
+kind = "script"
+title = "JSON has no rule for boxes: an absent bool is missing, or has its default"
+rules = ["R-24.4-1", "R-15.4-4", "R-15.1-2"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":true}' } }
+expect = { status = 200, body = { json = '{"flown":true,"mended":true}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = "{}" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"required","message":"{{*}}"}]}' } }
+
+# The same two fields left out of a form.
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["other", "1"]] } }
+expect = { status = 200, body = { json = '{"flown":false,"mended":false}' } }

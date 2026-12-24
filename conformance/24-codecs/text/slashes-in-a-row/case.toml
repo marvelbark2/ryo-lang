@@ -1,0 +1,23 @@
+kind = "script"
+title = "an empty segment is found nowhere"
+rules = ["R-12.2-5", "R-12.2-6"]
+
+[[step]]
+request = { target = "//at" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "//at/x" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at//x" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at//" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/x" }
+expect = { status = 200, body = { json = '"x"' } }

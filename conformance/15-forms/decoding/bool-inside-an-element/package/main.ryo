@@ -1,0 +1,4 @@
+type Crate { kind: str, sealed: bool = true }
+type Load { crates: [Crate] }
+
+post "/loads" (input: Load) with { public: true } { input }

@@ -1,0 +1,8 @@
+kind = "script"
+title = "the problems of a list's elements stand in the order of their indices"
+rules = ["R-24.6-4", "R-15.4-1"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.10.kind", "figs"], ["crates.10.count", "x"], ["crates.9.count", "y"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates.9.kind","code":"required","message":"{{*}}"},{"field":"crates.9.count","code":"type","message":"{{*}}"},{"field":"crates.10.count","code":"type","message":"{{*}}"},{"field":"van","code":"required","message":"{{*}}"}]}' } }

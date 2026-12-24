@@ -1,0 +1,11 @@
+kind = "script"
+title = "a key that no field has is passed over in a form and refused in JSON"
+rules = ["R-15.4-6", "R-24.4-3", "R-24.6-T1-6"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "5"], ["colour", "red"]] } }
+expect = { status = 200, body = { json = '{"grams":5,"label":null,"lids":1}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"grams":5,"colour":"red"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"colour","code":"unknown","message":"{{*}}"}]}' } }

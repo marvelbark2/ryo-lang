@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a generated id is the name of its table in small letters and 26 signs of base 32"
+rules = ["R-24.2-T1-10", "R-17.4-2"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

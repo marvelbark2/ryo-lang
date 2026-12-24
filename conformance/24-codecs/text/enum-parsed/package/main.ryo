@@ -1,0 +1,3 @@
+enum Board { none, half_board, full }
+
+pub fn parsed(text: str) -> Board { Board.parse(text) }

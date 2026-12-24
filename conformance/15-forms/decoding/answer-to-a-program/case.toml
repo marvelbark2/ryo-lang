@@ -1,0 +1,18 @@
+kind = "script"
+title = "the same mistakes are answered with a problem document where no page is asked for"
+rules = ["R-13.6-T1-5", "R-13.6-T2-6", "R-24.6-4", "R-15.3-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["accept", "application/json"]], body = { form = [["mark", "C444"], ["metres", "4x"], ["pin", "9876"]] } }
+expect = { status = 422, headers_include = [["content-type", "application/problem+json"]], body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"length","message":"{{*}}"},{"field":"metres","code":"type","message":"{{*}}"}]}' } }
+
+# No Accept header at all.
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C444"], ["metres", "4x"], ["pin", "9876"]] } }
+expect = { status = 422, headers_include = [["content-type", "application/problem+json"]], body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"length","message":"{{*}}"},{"field":"metres","code":"type","message":"{{*}}"}]}' } }
+
+# A wildcard names no page.
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["accept", "*/*"]], body = { form = [["mark", "C444"], ["metres", "4x"], ["pin", "9876"]] } }
+expect = { status = 422, headers_include = [["content-type", "application/problem+json"]], body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"length","message":"{{*}}"},{"field":"metres","code":"type","message":"{{*}}"}]}' } }

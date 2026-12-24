@@ -1,0 +1,7 @@
+kind = "accept"
+title = "with a scale of zero there is no point either"
+rules = ["R-24.2-T1-3"]
+issues = ["SFI-153"]
+
+[expect]
+tests = "pass"

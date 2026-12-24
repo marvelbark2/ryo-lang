@@ -1,0 +1,11 @@
+# No row has this key, and the handler is told nothing about that. The version
+# bits of the key are zero, which reading does not mind (SFI-380).
+kind = "script"
+title = "no id is looked up where everybody may read the table"
+rules = ["R-12.4-9", "R-21.3-2"]
+issues = ["SFI-380"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["berth", "berth_00000000000000000000000001"]] } }
+expect = { status = 200, body = { json = '{"berth":"berth_00000000000000000000000001"}' } }

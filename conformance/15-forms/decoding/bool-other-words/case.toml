@@ -1,0 +1,32 @@
+kind = "script"
+title = "any other word for a bool is refused, capitals included"
+rules = ["R-15.4-4", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "TRUE"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "On"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "yes"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "checked"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "2"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "00"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "-0"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }

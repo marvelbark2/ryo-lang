@@ -1,0 +1,40 @@
+# Nothing is resolved: `/x/../at/x` is not `/at/x`.
+kind = "script"
+title = "a dot or two dots as a segment are found nowhere, escaped or not"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/at/." }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/.." }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/%2E" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/%2e%2E" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/./at/x" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/x/../at/x" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/..." }
+expect = { status = 200, body = { json = '"..."' } }
+
+[[step]]
+request = { target = "/at/.a" }
+expect = { status = 200, body = { json = '".a"' } }
+
+[[step]]
+request = { target = "/at/a.." }
+expect = { status = 200, body = { json = '"a.."' } }

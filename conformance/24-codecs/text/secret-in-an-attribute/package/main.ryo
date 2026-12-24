@@ -1,0 +1,1 @@
+fn Box(pin: secret) -> html { <b title={pin}>pin</b> }

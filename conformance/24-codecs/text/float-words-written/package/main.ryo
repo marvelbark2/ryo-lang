@@ -1,0 +1,11 @@
+fn shown(x: float) -> str { "{x}" }
+
+test "three words" {
+  expect_eq(shown(1f / 0f), "Infinity")
+  expect_eq(shown(-1f / 0f), "-Infinity")
+  expect_eq(shown(0f / 0f), "NaN")
+}
+
+test "the zero below" {
+  expect_eq(shown(-1f / (1f / 0f)), "0")
+}

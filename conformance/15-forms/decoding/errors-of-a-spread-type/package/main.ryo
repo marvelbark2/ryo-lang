@@ -1,0 +1,4 @@
+type Sized { width: int, height: int }
+type Crate { kind: int, ...Sized, count: int }
+
+post "/crates" (input: Crate) with { public: true } { input }

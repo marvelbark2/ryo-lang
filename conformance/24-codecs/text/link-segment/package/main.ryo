@@ -1,0 +1,11 @@
+get "/at/{v}" (v: str) with { public: true } { v }
+
+fn link(v: str) -> Path { "/at/{v}" }
+
+test "signs of the syntax" {
+  expect_eq(str(link("a/b")), "/at/a%2Fb")
+  expect_eq(str(link("a?b=1#c")), "/at/a%3Fb%3D1%23c")
+  expect_eq(str(link("50%")), "/at/50%25")
+  expect_eq(str(link("%2F")), "/at/%252F")
+  expect_eq(str(link("a\\b")), "/at/a%5Cb")
+}

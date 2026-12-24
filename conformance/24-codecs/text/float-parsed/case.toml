@@ -1,0 +1,61 @@
+kind = "vectors"
+title = "float.parse takes the numbers of JSON and drops no blanks"
+rules = ["R-24.2-T1-4", "R-5.13-4"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "a fraction"
+input = { text = "0.5" }
+returns = { json = "0.5" }
+
+[[vector]]
+name = "an exponent"
+input = { text = "25e-1" }
+returns = { json = "2.5" }
+
+[[vector]]
+name = "a sign"
+input = { text = "-3" }
+returns = { json = "-3" }
+
+[[vector]]
+name = "a space in front"
+input = { text = " 0.5" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space behind"
+input = { text = "0.5 " }
+throws = "Invalid"
+
+[[vector]]
+name = "no digit before the point"
+input = { text = ".5" }
+throws = "Invalid"
+
+[[vector]]
+name = "no digit after the point"
+input = { text = "5." }
+throws = "Invalid"
+
+[[vector]]
+name = "a plus sign"
+input = { text = "+5" }
+throws = "Invalid"
+
+[[vector]]
+name = "a zero in front"
+input = { text = "05" }
+throws = "Invalid"
+
+[[vector]]
+name = "the letter of a literal"
+input = { text = "0.5f" }
+throws = "Invalid"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"

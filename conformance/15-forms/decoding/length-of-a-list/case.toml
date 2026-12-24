@@ -1,0 +1,12 @@
+# An index of 5 does not make a list of six.
+kind = "script"
+title = "a list with too few or too many elements is refused at its key"
+rules = ["R-15.4-9", "R-5.5-T1-6", "R-24.6-T1-4"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["labels", "a"], ["labels", "b"], ["crates.5.kind", "figs"]] } }
+expect = { status = 200, body = { json = '{"labels":["a","b"],"crates":[{"kind":"figs"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["labels", "a"], ["crates.0.kind", "figs"], ["crates.1.kind", "pears"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"labels","code":"length","message":"{{*}}"},{"field":"crates","code":"length","message":"{{*}}"}]}' } }

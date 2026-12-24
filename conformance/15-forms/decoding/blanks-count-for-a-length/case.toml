@@ -1,0 +1,13 @@
+# A type with a length is still a text, so nothing is dropped before it is
+# measured.
+kind = "script"
+title = "the white space around a text counts for its length"
+rules = ["R-15.4-2", "R-15.4-9", "R-24.6-T1-4"]
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["code", " ab "]] } }
+expect = { status = 200, body = { json = '{"code":" ab "}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["code", " abc "]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"code","code":"length","message":"{{*}}"}]}' } }

@@ -1,0 +1,25 @@
+kind = "script"
+title = "a query value that is no id of its table is of the wrong type"
+rules = ["R-24.2-T1-10", "R-24.6-T1-2", "R-17.4-2"]
+issues = ["SF-19", "SFI-365"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/read?v=tea_pot_01jajc05z3fdesy8bch384w6hq" }
+expect = { status = 200, body = { json = '"tea_pot_01jajc05z3fdesy8bch384w6hq"' } }
+
+[[step]]
+request = { target = "/read?v=+tea_pot_01jajc05z3fdesy8bch384w6hq+" }
+expect = { status = 200, body = { json = '"tea_pot_01jajc05z3fdesy8bch384w6hq"' } }
+
+[[step]]
+request = { target = "/read?v=cup_01jajc05z3fdesy8bch384w6hq" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=tea_pot_01JAJC05Z3FDESY8BCH384W6HQ" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=1" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }

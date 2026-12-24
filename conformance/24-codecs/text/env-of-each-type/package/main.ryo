@@ -1,0 +1,30 @@
+enum Tide { ebb, flood }
+
+type Station {
+  lit: bool
+  berths: int
+  depth: decimal
+  drift: float
+  name: str
+  crossing: duration
+  opened: date
+  home: Url
+  tide: Tide
+}
+
+let lit: bool = env("LIT")
+let berths: int(0..40) = env("BERTHS")
+let depth: decimal = env("DEPTH")
+let drift: float = env("DRIFT")
+let name: str = env("STATION")
+let crossing: duration = env("CROSSING")
+let opened: date = env("OPENED")
+let home: Url = env("HOME_PAGE")
+let tide: Tide = env("TIDE")
+
+get "/" with { public: true } {
+  let station: Station = {
+    lit: lit, berths: berths, depth: depth, drift: drift, name: name, crossing: crossing, opened: opened, home: home, tide: tide
+  }
+  station
+}

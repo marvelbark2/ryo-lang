@@ -1,0 +1,12 @@
+# `Tail` is the name of no field, and an unknown key does nothing.
+kind = "script"
+title = "a key in other letters than the field's does not fill it"
+rules = ["R-15.4-1", "R-15.4-6"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["Tail", "red"]] } }
+expect = { status = 200, body = { json = '{"tail":null}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["tail", "red"], ["TAIL", "blue"]] } }
+expect = { status = 200, body = { json = '{"tail":"red"}' } }

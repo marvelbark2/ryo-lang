@@ -1,0 +1,5 @@
+type Valve { turns: int, maker: str }
+type Tank { litres: int, valve: Valve }
+type Boiler { name: str, tank: Tank }
+
+post "/boilers" (input: Boiler) with { public: true } { input }

@@ -1,0 +1,1 @@
+get "/read" (v: Url) with { public: true } { str(v) }

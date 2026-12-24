@@ -1,0 +1,16 @@
+kind = "script"
+title = "a time that its offset moves out of the calendar is of the wrong type"
+rules = ["R-24.2-T1-8", "R-6.8-1", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/read?v=9999-12-31T23:30:00Z" }
+expect = { status = 200, body = { json = '"9999-12-31T23:30:00.000000Z"' } }
+
+[[step]]
+request = { target = "/read?v=9999-12-31T23:30:00-01:00" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=0001-01-01T00:30:00%2B01:00" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }

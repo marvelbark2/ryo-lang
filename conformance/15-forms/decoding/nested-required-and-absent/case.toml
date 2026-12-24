@@ -1,0 +1,10 @@
+# The record is read as if each of its fields had been left out (SFI-371), so
+# there is no problem at `tank` itself.
+kind = "script"
+title = "a required record that no key mentions is missing field by field"
+rules = ["R-15.4-1", "R-12.4-7", "R-24.6-T1-1"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["name", "north"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tank.litres","code":"required","message":"{{*}}"},{"field":"tank.maker","code":"required","message":"{{*}}"}]}' } }

@@ -1,0 +1,1 @@
+fn Lamp(lit: bool) -> html { <p>{lit}</p> }

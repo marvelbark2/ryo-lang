@@ -1,0 +1,5 @@
+type Filter { port: str }
+
+get "/tides" (q: Filter) with { public: true } { q }
+
+get "/ports" (port: str) with { public: true } { port }

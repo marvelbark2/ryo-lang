@@ -1,0 +1,4 @@
+type Small = int(1..9)
+type Few = Small(..3)
+
+get "/read" (v: Few) with { public: true } { v }

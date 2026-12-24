@@ -1,0 +1,16 @@
+type Tank { litres: int, maker: str }
+type Boiler { name: str, tank: Tank }
+
+fn shown(form: Form<Boiler>, name: str) -> str { form.value(name) }
+
+fn Again(form: Form<Boiler>) -> html {
+  <main>
+    <b>{form.value("tank.maker")}</b>
+    <b>{shown(form, "tank.litres")}</b>
+    <b>{shown(form, "tank.colour")}</b>
+    <b>{shown(form, "colour")}</b>
+    <b>{shown(form, "maker")}</b>
+  </main>
+}
+
+post "/boilers" (input: Boiler) with { public: true, invalid: Again } { input }

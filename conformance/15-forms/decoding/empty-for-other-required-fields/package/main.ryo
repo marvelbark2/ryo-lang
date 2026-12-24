@@ -1,0 +1,5 @@
+enum Tide { ebb, flood }
+
+type Log { visits: int, height: decimal, drift: float, on: date, at: time, lasted: duration, tide: Tide }
+
+post "/logs" (input: Log) with { public: true } { input }

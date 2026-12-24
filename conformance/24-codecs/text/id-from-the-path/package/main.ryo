@@ -1,0 +1,3 @@
+table TeaPot { label: str }
+
+get "/pots/{pot}" (pot: id<TeaPot>) with { public: true } { pot }

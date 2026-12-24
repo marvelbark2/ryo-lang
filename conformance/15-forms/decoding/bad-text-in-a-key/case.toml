@@ -1,0 +1,18 @@
+# An unknown key does nothing, but the text as a whole has to be sound
+# (SFI-369).
+kind = "script"
+title = "bad text is refused in a key, and in a value that nothing reads"
+rules = ["R-15.4-P1", "R-15.4-6"]
+issues = ["SFI-369"]
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=a&%FF=1" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=a&other=%FF" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/labels?text=a&other=%FF" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

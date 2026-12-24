@@ -1,0 +1,8 @@
+type Span {
+  first: int
+  last: int
+  require first <= last else "the first day lies behind the last"
+}
+type Stay { days: Span, guest: str(1..), beds: int }
+
+post "/stays" (input: Stay) with { public: true } { input }

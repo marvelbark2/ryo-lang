@@ -1,0 +1,8 @@
+# `Path.parse(to)` would make an address of it, or throw.
+# Refused at package/main.ryo:1:37, `to`.
+kind = "reject"
+title = "a text cannot be the address of a link"
+rules = ["R-14.3-1"]
+
+[expect]
+rejected_by = ["R-14.3-1"]

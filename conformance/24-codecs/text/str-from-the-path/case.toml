@@ -1,0 +1,24 @@
+# Blanks at the ends stay, and a plus sign means a space in a query only.
+kind = "script"
+title = "a text in the path is every character of its segment"
+rules = ["R-24.2-T1-5", "R-12.4-T1-1", "R-12.2-4"]
+
+[[step]]
+request = { target = "/at/%20a%20" }
+expect = { status = 200, body = { json = '" a "' } }
+
+[[step]]
+request = { target = "/at/a+b" }
+expect = { status = 200, body = { json = '"a+b"' } }
+
+[[step]]
+request = { target = "/at/a%3Fb%23c" }
+expect = { status = 200, body = { json = '"a?b#c"' } }
+
+[[step]]
+request = { target = "/at/%E2%82%AC" }
+expect = { status = 200, body = { json = '"€"' } }
+
+[[step]]
+request = { target = "/at/a=b&c;d" }
+expect = { status = 200, body = { json = '"a=b&c;d"' } }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "an invariant broken inside a list has no field either"
+rules = ["R-15.4-9", "R-24.6-T1-9"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.0.count", "4"], ["crates.1.count", "2"], ["crates.1.broken", "3"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"more broken than there are"}]}' } }

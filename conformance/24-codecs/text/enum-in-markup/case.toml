@@ -1,0 +1,7 @@
+kind = "script"
+title = "a plain enum stands in markup by the name of its case"
+rules = ["R-24.2-T1-11", "R-14.3-T1-2", "R-14.3-T2-4"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 200, body = { html = '<ul><li id="board-none" data-board="none">none</li><li id="board-half_board" data-board="half_board">half_board</li><li id="board-full" data-board="full">full</li></ul>' } }

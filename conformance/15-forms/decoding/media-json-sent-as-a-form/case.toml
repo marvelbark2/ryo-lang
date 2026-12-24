@@ -1,0 +1,10 @@
+# Text without an equals sign is a key with an empty value (SFI-369), and here
+# no field has it.
+kind = "script"
+title = "JSON under the media type of a form is one long key"
+rules = ["R-12.4-5", "R-15.4-6", "R-24.6-T1-1"]
+issues = ["SFI-369"]
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = '{"mark":"C4","metres":12}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"required","message":"{{*}}"},{"field":"metres","code":"required","message":"{{*}}"}]}' } }

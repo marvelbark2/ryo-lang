@@ -1,0 +1,24 @@
+kind = "script"
+title = "a percent sign with no hexadecimal digits after it spoils a segment"
+rules = ["R-12.2-4", "R-13.6-T1-5"]
+issues = ["SFI-366"]
+
+[[step]]
+request = { target = "/at/100%" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/%4" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/%zz" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/%2" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/%%41" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

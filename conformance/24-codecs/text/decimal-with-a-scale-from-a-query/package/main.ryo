@@ -1,0 +1,3 @@
+type Fare = decimal(scale: 2, 0..100)
+
+get "/read" (v: Fare) with { public: true } { v }

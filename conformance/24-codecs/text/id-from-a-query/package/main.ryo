@@ -1,0 +1,5 @@
+table TeaPot { label: str }
+
+table Cup { label: str }
+
+get "/read" (v: id<TeaPot>) with { public: true } { v }

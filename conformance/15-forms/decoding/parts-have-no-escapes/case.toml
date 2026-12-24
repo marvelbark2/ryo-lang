@@ -1,0 +1,12 @@
+# Escapes belong to the other encoding of forms.
+kind = "script"
+title = "plus and percent signs are themselves in a multipart body"
+rules = ["R-15.4-P1", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\na+b%20c&d=e\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '{"text":"a+b%20c&d=e"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=a+b%20c" } }
+expect = { status = 200, body = { json = '{"text":"a b c"}' } }

@@ -1,0 +1,16 @@
+kind = "script"
+title = "a number beyond the greatest float is refused and does not become infinite"
+rules = ["R-24.2-T1-4", "R-24.6-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/read?v=1.7976931348623157e308" }
+expect = { status = 200, body = { json = '"1.7976931348623157e+308"' } }
+
+[[step]]
+request = { target = "/read?v=1e309" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=-1e400" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }

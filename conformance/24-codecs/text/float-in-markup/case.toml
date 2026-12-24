@@ -1,0 +1,15 @@
+kind = "script"
+title = "a float stands in markup by its shortest text, the three words included"
+rules = ["R-24.2-T1-4", "R-14.3-T1-2", "R-14.3-T2-4"]
+
+[[step]]
+request = { target = "/?v=0.10" }
+expect = { status = 200, body = { html = '<b data-v="0.1">0.1</b>' } }
+
+[[step]]
+request = { target = "/?v=1e21" }
+expect = { status = 200, body = { html = '<b data-v="1e+21">1e+21</b>' } }
+
+[[step]]
+request = { target = "/?v=NaN" }
+expect = { status = 200, body = { html = '<b data-v="NaN">NaN</b>' } }

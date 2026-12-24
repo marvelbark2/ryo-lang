@@ -1,0 +1,31 @@
+kind = "script"
+title = "control characters that no source file may have are a bad request"
+rules = ["R-12.2-4", "R-2.1-3"]
+
+[[step]]
+request = { target = "/at/a%00" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%01" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%0B" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%0C" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%1B" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%1F" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%7F" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

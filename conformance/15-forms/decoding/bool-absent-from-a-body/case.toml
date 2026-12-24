@@ -1,0 +1,7 @@
+kind = "script"
+title = "a box that sent nothing is false, even where the default says true"
+rules = ["R-15.4-4"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["name", "Red"]] } }
+expect = { status = 200, body = { json = '{"name":"Red","flown":false,"mended":false}' } }

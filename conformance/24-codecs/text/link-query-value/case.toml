@@ -1,0 +1,9 @@
+# A space is not written as a plus sign, though a query would be read that way
+# too.
+kind = "accept"
+title = "a value in the query of a link adds no further value"
+rules = ["R-13.5-2"]
+issues = ["SFI-367"]
+
+[expect]
+tests = "pass"

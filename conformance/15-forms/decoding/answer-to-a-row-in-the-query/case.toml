@@ -1,0 +1,21 @@
+# A row named by the path would be answered with 404.
+kind = "script"
+title = "a query that names no row, or an unknown one, is Invalid"
+rules = ["R-12.4-4"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/seed" }
+expect = { status = 204 }
+
+[[step]]
+request = { target = "/stays?berth=C4" }
+expect = { status = 200, body = { json = '"C4"' } }
+
+[[step]]
+request = { target = "/stays" }
+expect = { status = 422, headers_include = [["content-type", "application/problem+json"]] }
+
+[[step]]
+request = { target = "/stays?berth=C9" }
+expect = { status = 422, headers_include = [["content-type", "application/problem+json"]] }

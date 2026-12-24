@@ -1,0 +1,9 @@
+# That a checkbox inside would be false when absent does not call the record
+# into being.
+kind = "script"
+title = "a nullable or optional record that no key mentions is not there"
+rules = ["R-15.4-1", "R-12.4-7"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["name", "north"]] } }
+expect = { status = 200, body = { json = '{"name":"north","spare":null}' } }

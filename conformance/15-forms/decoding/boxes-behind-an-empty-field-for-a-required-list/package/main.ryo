@@ -1,0 +1,5 @@
+enum Day { mon, tue, sun }
+
+type Week { open: [Day] }
+
+post "/weeks" (input: Week) with { public: true } { input }

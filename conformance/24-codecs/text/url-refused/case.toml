@@ -1,0 +1,46 @@
+kind = "vectors"
+title = "an address with another scheme or with none is no Url"
+rules = ["R-24.2-T1-12", "R-13.5-1", "R-13.5-5"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"
+
+[[vector]]
+name = "a path"
+input = { text = "/quays" }
+throws = "Invalid"
+
+[[vector]]
+name = "a host alone"
+input = { text = "harbour.test/a" }
+throws = "Invalid"
+
+[[vector]]
+name = "no scheme"
+input = { text = "//harbour.test/a" }
+throws = "Invalid"
+
+[[vector]]
+name = "ftp"
+input = { text = "ftp://harbour.test/a" }
+throws = "Invalid"
+
+[[vector]]
+name = "a script"
+input = { text = "javascript:alert(1)" }
+throws = "Invalid"
+
+[[vector]]
+name = "data"
+input = { text = "data:text/html,x" }
+throws = "Invalid"
+
+[[vector]]
+name = "a longer scheme"
+input = { text = "httpsx://harbour.test/" }
+throws = "Invalid"

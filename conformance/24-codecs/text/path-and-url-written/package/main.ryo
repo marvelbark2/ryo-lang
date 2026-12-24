@@ -1,0 +1,6 @@
+test "in a string" {
+  let p = Path.parse("/quays/N%204?x=%26")
+  let u = Url.parse("mailto:ann@harbour.test")
+  expect_eq("{p} or {u}", "/quays/N%204?x=%26 or mailto:ann@harbour.test")
+  expect_eq(str(p), "/quays/N%204?x=%26")
+}

@@ -1,0 +1,18 @@
+type Stay { guest: str, nights: int, from: date?, pin: secret }
+
+fn prefilled(part: Stay.{ nights, guest }) -> Form<Stay> { Form.of(Stay, part) }
+
+test "fields in another order" {
+  let part = { pin: secret("4711"), nights: 3, guest: " Mia " }
+  let f = Form.of(Stay, part)
+  expect_eq(f.value("guest"), " Mia ")
+  expect_eq(f.value("nights"), "3")
+  expect_eq([f.value("from"), f.value("pin")], ["", ""])
+  expect(!f.has_errors())
+}
+
+test "fields in the order of a projection" {
+  let f = prefilled({ guest: "Ole", nights: 2 })
+  expect_eq(f.value("guest"), "Ole")
+  expect_eq(f.value("nights"), "2")
+}

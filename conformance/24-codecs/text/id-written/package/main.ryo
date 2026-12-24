@@ -1,0 +1,8 @@
+table TeaPot { label: str }
+
+test "the form" {
+  let a = TeaPot.insert({ label: "blue" })
+  let b = TeaPot.insert({ label: "green" })
+  expect(str(a.id).matches(re"tea_pot_[0-7][0-9a-hjkmnp-tv-z]{25}"), "{a.id}")
+  expect(str(a.id) != str(b.id))
+}

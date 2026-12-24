@@ -1,0 +1,9 @@
+# In this encoding %6e is only another way to send the letter n, and %2E one
+# to send a dot.
+kind = "script"
+title = "a key is unescaped before it is looked up, its dots included"
+rules = ["R-15.4-1", "R-15.4-P1"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "%6eame=north&tank%2Elitres=80" } }
+expect = { status = 200, body = { json = '{"name":"north","tank":{"litres":80}}' } }

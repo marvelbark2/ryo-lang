@@ -1,0 +1,15 @@
+kind = "script"
+title = "a refinement of a named one asks for both conditions"
+rules = ["R-5.5-T1-8", "R-5.5-T2-2", "R-24.6-T1-3"]
+
+[[step]]
+request = { target = "/read?v=3" }
+expect = { status = 200, body = { json = "3" } }
+
+[[step]]
+request = { target = "/read?v=4" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=0" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }

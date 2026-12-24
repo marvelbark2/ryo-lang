@@ -1,0 +1,8 @@
+kind = "script"
+title = "the address of a redirect holds the value of its hole in one segment"
+rules = ["R-13.5-2", "R-13.2-T1-4"]
+issues = ["SFI-367"]
+
+[[step]]
+request = { method = "POST", target = "/go?to=..%2F%2Fharbour.test%3Fx" }
+expect = { status = 303, headers_include = [["location", "/at/..%2F%2Fharbour.test%3Fx"]] }

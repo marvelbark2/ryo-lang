@@ -1,0 +1,7 @@
+kind = "script"
+title = "a box that is `on` in a form is no bool in the environment"
+rules = ["R-24.2-T1-1", "R-25.3-3"]
+
+[setup]
+env = { LIT = "on" }
+start_fails = true

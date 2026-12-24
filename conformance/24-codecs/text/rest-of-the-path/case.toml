@@ -1,0 +1,31 @@
+kind = "script"
+title = "a rest parameter joins the segments that are left after unescaping each"
+rules = ["R-12.2-2", "R-12.2-4", "R-12.2-5"]
+
+[[step]]
+request = { target = "/files/a" }
+expect = { status = 200, body = { json = '"a"' } }
+
+[[step]]
+request = { target = "/files/a/b%20c/d%3Fe" }
+expect = { status = 200, body = { json = '"a/b c/d?e"' } }
+
+[[step]]
+request = { target = "/files/a%2Fb" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/files/a//b" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/files/a/../b" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/files/a/%FF" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/files/a/b/" }
+expect = { status = 308, headers_include = [["location", "/files/a/b"]] }

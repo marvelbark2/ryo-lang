@@ -1,0 +1,5 @@
+type Label { text: str, second: str = "none" }
+
+post "/labels" (input: Label) with { public: true } { input }
+
+get "/labels" (q: Label) with { public: true } { q }

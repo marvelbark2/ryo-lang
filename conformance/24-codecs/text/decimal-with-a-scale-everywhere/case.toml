@@ -1,0 +1,11 @@
+kind = "script"
+title = "markup, a link and JSON keep the places of a fixed scale"
+rules = ["R-24.2-T1-3", "R-14.3-T1-2", "R-24.3-T1-3", "R-13.5-2"]
+
+[[step]]
+request = { target = "/ticket" }
+expect = { status = 200, body = { json = '{"fare":"4.50","link":"/ticket?fare=4.50"}' } }
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, body = { html = '<a href="/ticket?fare=4.50" data-fare="4.50">4.50</a>' } }

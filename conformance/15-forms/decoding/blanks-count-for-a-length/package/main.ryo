@@ -1,0 +1,3 @@
+type Label { code: str(..4) }
+
+post "/labels" (input: Label) with { public: true } { input }

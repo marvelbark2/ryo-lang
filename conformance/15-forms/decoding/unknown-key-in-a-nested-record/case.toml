@@ -1,0 +1,7 @@
+kind = "script"
+title = "an unknown key inside a nested record is passed over too"
+rules = ["R-15.4-6", "R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["tank.litres", "80"], ["tank.colour", "red"], ["tank.litres.unit", "l"], ["pump.litres", "3"]] } }
+expect = { status = 200, body = { json = '{"tank":{"litres":80}}' } }

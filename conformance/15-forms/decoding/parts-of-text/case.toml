@@ -1,0 +1,12 @@
+kind = "script"
+title = "the text parts of a multipart body follow the rules of any form"
+rules = ["R-15.4-P1", "R-12.4-5", "R-15.4-1", "R-15.4-3", "R-15.4-4"]
+issues = ["SFI-365", "SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/hives", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"tags\"\r\n\r\nb\r\n--edge\r\nContent-Disposition: form-data; name=\"frames\"\r\n\r\n\r\n--edge\r\nContent-Disposition: form-data; name=\"keeper.name\"\r\n\r\n Ines \r\n--edge\r\nContent-Disposition: form-data; name=\"tags\"\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\nx\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '{"keeper":{"name":" Ines "},"frames":8,"tags":["b","a"],"painted":false}' } }
+
+[[step]]
+request = { method = "POST", target = "/hives", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"frames\"\r\n\r\nmany\r\n--edge\r\nContent-Disposition: form-data; name=\"keeper.name\"\r\n\r\nInes\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"frames","code":"type","message":"{{*}}"},{"field":"tags","code":"required","message":"{{*}}"}]}' } }

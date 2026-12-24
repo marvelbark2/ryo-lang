@@ -1,0 +1,10 @@
+# A problem without a field stands behind those that have one, though the
+# record comes first.
+kind = "script"
+title = "a sound inner record is held to its invariant whatever is wrong outside"
+rules = ["R-15.4-9", "R-24.6-4"]
+issues = ["SFI-365", "SFI-373"]
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["days.first", "5"], ["days.last", "4"], ["guest", ""], ["beds", "two"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"guest","code":"length","message":"{{*}}"},{"field":"beds","code":"type","message":"{{*}}"},{"field":"","code":"require","message":"the first day lies behind the last"}]}' } }

@@ -1,0 +1,8 @@
+kind = "script"
+title = "the problems of a query are listed together as those of a form are"
+rules = ["R-15.4-8", "R-12.4-6", "R-24.1-T1-1"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/tides?limit=51&day=may&port=V" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"port","code":"length","message":"{{*}}"},{"field":"day","code":"type","message":"{{*}}"},{"field":"limit","code":"range","message":"{{*}}"}]}' } }

@@ -1,0 +1,8 @@
+# Far below any limit on depth.
+kind = "script"
+title = "a key may lead through many records"
+rules = ["R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/nests", body = { form = [["inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.name", "egg"]] } }
+expect = { status = 200, body = { json = "21" } }

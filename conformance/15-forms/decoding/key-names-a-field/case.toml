@@ -1,0 +1,8 @@
+# The answer has the order of the type, whatever the order of the keys was.
+kind = "script"
+title = "each key of a form fills the field it names, in any order"
+rules = ["R-15.4-1", "R-15.4-P1", "R-12.4-T1-5"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["metres", "12"], ["covered", "true"], ["mark", "C4"]] } }
+expect = { status = 200, body = { json = '{"mark":"C4","metres":12,"covered":true}' } }

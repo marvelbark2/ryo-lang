@@ -1,0 +1,37 @@
+kind = "script"
+title = "the id for an int key has the text form of an int and is a string in JSON"
+rules = ["R-24.2-T1-10", "R-24.2-T1-2", "R-17.4-3", "R-24.3-T1-7", "R-12.2-10"]
+issues = ["SFI-365"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/shelves/12" }
+expect = { status = 200, body = { json = '"12"' } }
+
+[[step]]
+request = { target = "/shelves/-3" }
+expect = { status = 200, body = { json = '"-3"' } }
+
+[[step]]
+request = { target = "/shelves/012" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/shelves/%2B12" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/shelves/shelf_12" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/shelves/twelve" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/shelves?shelf=12" }
+expect = { status = 200, body = { json = '"12"' } }
+
+[[step]]
+request = { target = "/shelves?shelf=012" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"shelf","code":"type","message":"{{*}}"}]}' } }

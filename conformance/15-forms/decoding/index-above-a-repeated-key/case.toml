@@ -1,0 +1,7 @@
+kind = "script"
+title = "a repeated key below an index fills that element's list alone"
+rules = ["R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/halls", body = { form = [["rows.0.seats", "3"], ["rows.1.seats", "7"], ["rows.0.seats", "1"]] } }
+expect = { status = 200, body = { json = '{"rows":[{"seats":[3,1]},{"seats":[7]}]}' } }

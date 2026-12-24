@@ -1,0 +1,4 @@
+type Row { seat: int }
+type Plan { colours: [str] = [], rows: [Row] = [], stage: Row? }
+
+post "/plans" (input: Plan) with { public: true } { input }

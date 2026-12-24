@@ -1,0 +1,15 @@
+kind = "script"
+title = "an empty query value is read by the kind of its parameter"
+rules = ["R-15.4-3", "R-12.4-T1-8"]
+
+[[step]]
+request = { target = "/text?port=" }
+expect = { status = 200, body = { json = '""' } }
+
+[[step]]
+request = { target = "/number?dock=" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"dock","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/others?port=&dock=&limit=&mark=" }
+expect = { status = 200, body = { json = '{"port":null,"dock":null,"limit":20,"mark":"none"}' } }

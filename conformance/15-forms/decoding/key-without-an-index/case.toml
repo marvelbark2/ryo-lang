@@ -1,0 +1,12 @@
+kind = "script"
+title = "a key that names a field of the elements but no element fills nothing"
+rules = ["R-15.4-1", "R-15.4-6", "R-12.4-7"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.kind", "pears"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.0.kind", "figs"], ["crates.kind", "pears"]] } }
+expect = { status = 200, body = { json = '{"crates":[{"kind":"figs"}]}' } }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "each element of a list loses the white space around it, unless it is text"
+rules = ["R-15.4-2", "R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", " 3"], ["marks", "4 "], ["names", " x"], ["names", "y "]] } }
+expect = { status = 200, body = { json = '{"marks":[3,4],"names":[" x","y "]}' } }

@@ -1,0 +1,8 @@
+kind = "script"
+title = "a required list that no key gives is missing, not empty"
+rules = ["R-15.4-1", "R-12.4-7", "R-24.6-T1-1"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["other", "1"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"labels","code":"required","message":"{{*}}"},{"field":"crates","code":"required","message":"{{*}}"}]}' } }

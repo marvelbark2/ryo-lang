@@ -1,0 +1,7 @@
+kind = "script"
+title = "a blank before a number in the environment is not dropped and stops the start"
+rules = ["R-24.2-T1-2", "R-25.3-3"]
+
+[setup]
+env = { BERTHS = " 12" }
+start_fails = true

@@ -1,0 +1,15 @@
+table Berth {
+  mark: str
+  hidden: bool
+
+  policy read = !it.hidden
+}
+
+type Stay {
+  berth: id<Berth>
+  nights: int(1..30)
+  beds: int
+  require beds <= nights else "fewer nights than beds"
+}
+
+post "/stays" (input: Stay, ahead: int = 0) with { public: true } { { input, ahead } }

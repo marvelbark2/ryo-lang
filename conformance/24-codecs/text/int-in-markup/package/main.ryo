@@ -1,0 +1,4 @@
+get "/" with { public: true } {
+  let below = -40
+  <td data-value={below} title="{below} degrees">{below}</td>
+}

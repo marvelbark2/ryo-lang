@@ -1,0 +1,15 @@
+kind = "script"
+title = "three words leave a box unticked: false, off and 0"
+rules = ["R-15.4-4"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "false"]] } }
+expect = { status = 200, body = { json = '{"flown":false}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "off"]] } }
+expect = { status = 200, body = { json = '{"flown":false}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "0"]] } }
+expect = { status = 200, body = { json = '{"flown":false}' } }

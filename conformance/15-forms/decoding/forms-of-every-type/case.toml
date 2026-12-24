@@ -1,0 +1,9 @@
+# The answer shows the values: a decimal without its last zero, one with a
+# fixed scale padded, the time in UTC.
+kind = "script"
+title = "a form gives each scalar type by its text form"
+rules = ["R-15.4-2", "R-24.2-P1", "R-24.1-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/logs", body = { form = [["keeper", "Jürgen"], ["visits", "-3"], ["height", "1.50"], ["level", "7.1"], ["drift", "2.5e-1"], ["on", "2024-02-29"], ["at", "2026-05-01T08:30:00.25+02:30"], ["lasted", "PT1H30M"], ["tide", "ebb"], ["calm", "false"]] } }
+expect = { status = 200, body = { json = '{"keeper":"Jürgen","visits":-3,"height":"1.5","level":"7.10","drift":0.25,"on":"2024-02-29","at":"2026-05-01T06:00:00.250000Z","lasted":"PT1H30M","tide":"ebb","calm":false}' } }

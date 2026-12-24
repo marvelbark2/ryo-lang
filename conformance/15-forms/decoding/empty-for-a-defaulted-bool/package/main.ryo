@@ -1,0 +1,5 @@
+type Kite { flown: bool = true }
+
+post "/kites" (input: Kite) with { public: true } { input }
+
+get "/kites" (q: Kite) with { public: true } { q }

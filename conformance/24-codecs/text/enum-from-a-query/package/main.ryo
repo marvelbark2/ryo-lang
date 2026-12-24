@@ -1,0 +1,3 @@
+enum Board { none, half_board, full }
+
+get "/read" (v: Board) with { public: true } { str(v) }

@@ -1,0 +1,3 @@
+table PDFFile { label: str }
+
+pub fn parsed(text: str) -> str { str(PDFFile.id(text)) }

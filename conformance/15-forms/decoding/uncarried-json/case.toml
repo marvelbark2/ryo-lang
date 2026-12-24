@@ -1,0 +1,12 @@
+kind = "script"
+title = "a json value is absent from every form"
+rules = ["R-15.4-7", "R-24.4-T1-13"]
+
+[[step]]
+request = { method = "POST", target = "/reports", body = { form = [["name", "May"], ["extra", '{"rain":3}']] } }
+expect = { status = 200, body = { json = '{"name":"May","extra":null}' } }
+
+# JSON carries it.
+[[step]]
+request = { method = "POST", target = "/reports", body = { json = '{"name":"May","extra":{"rain":3}}' } }
+expect = { status = 200, body = { json = '{"name":"May","extra":{"rain":3}}' } }

@@ -1,0 +1,11 @@
+type Berth { mark: str, metres: int }
+
+fn Again(form: Form<Berth>) -> html {
+  <ul>{for e in form.field_errors() { <li>{e.field}|{e.code}|{e.message}</li> }}</ul>
+}
+
+post "/berths" (input: Berth) with { public: true, invalid: Again } {
+  if input.mark == "X" { throw invalid("X is not in use", "mark") }
+  require input.metres < 40 else "no berth is that long"
+  input
+}

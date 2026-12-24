@@ -1,0 +1,8 @@
+table Quay { mark: str(1..6) key, metres: int }
+
+post "/seed" with { public: true } {
+  Quay.insert({ mark: "N 4", metres: 80 })
+  no_content()
+}
+
+get "/quays/{quay}" (quay: Quay) with { public: true } { quay.metres }

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "absolute puts the origin of the application in front and changes nothing else"
+rules = ["R-13.5-6"]
+issues = ["SFI-367"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,16 @@
+kind = "script"
+title = "a file for a text field and a text for a file are of the wrong type"
+rules = ["R-15.5-1", "R-24.6-T1-2"]
+issues = ["SFI-372"]
+
+[[step]]
+request = { method = "POST", target = "/scans", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"data\"; filename=\"a.txt\"\r\n\r\n12345\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"a 5"' } }
+
+[[step]]
+request = { method = "POST", target = "/scans", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"; filename=\"a.txt\"\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"data\"; filename=\"b.txt\"\r\n\r\n12345\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"name","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/scans", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n12345\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"data","code":"type","message":"{{*}}"}]}' } }

@@ -1,0 +1,8 @@
+# The hexadecimal digits are capitals.
+kind = "accept"
+title = "in a link only letters, digits and four signs stand for themselves"
+rules = ["R-13.5-2"]
+issues = ["SFI-367"]
+
+[expect]
+tests = "pass"

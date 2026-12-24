@@ -1,0 +1,10 @@
+# Written into the call of `value` itself, the last three names would be refused.
+# Two of them came with the form all the same.
+kind = "script"
+title = "a name that the program puts together finds a nested field, and nothing where the type has no field"
+rules = ["R-15.2-T1-3", "R-15.2-P2", "R-15.4-1", "R-15.4-6"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", headers = [["accept", "text/html"]], body = { form = [["name", "north"], ["tank.litres", "many"], ["tank.maker", "Orr"], ["tank.colour", "red"], ["colour", "blue"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><b>Orr</b><b>many</b><b></b><b></b><b></b></main>" } }

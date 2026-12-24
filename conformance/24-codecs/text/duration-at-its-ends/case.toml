@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "the longest durations are read and written, and nothing beyond them"
+rules = ["R-24.2-T1-9", "R-6.8-3", "R-5.13-4"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the longest"
+input = { text = "PT2562047788H54.775807S" }
+returns = { json = '"PT2562047788H54.775807S"' }
+
+[[vector]]
+name = "the longest below zero"
+input = { text = "-PT2562047788H54.775808S" }
+returns = { json = '"-PT2562047788H54.775808S"' }
+
+[[vector]]
+name = "a microsecond more"
+input = { text = "PT2562047788H54.775808S" }
+throws = "Invalid"
+
+[[vector]]
+name = "a microsecond less"
+input = { text = "-PT2562047788H54.775809S" }
+throws = "Invalid"
+
+[[vector]]
+name = "far more"
+input = { text = "PT99999999999999999999H" }
+throws = "Invalid"

@@ -1,0 +1,14 @@
+enum Tide { ebb, flood }
+
+get "/tides" with { public: true } { "tides" }
+
+fn numbers(n: int, x: float) -> Path { "/tides?n={n}&x={x}" }
+fn moments(on: date, at: time, lasted: duration) -> Path { "/tides?on={on}&at={at}&for={lasted}" }
+fn words(tide: Tide, calm: bool) -> Path { "/tides?tide={tide}&calm={calm}" }
+
+test "links" {
+  expect_eq(str(numbers(-5, 1e21f)), "/tides?n=-5&x=1e%2B21")
+  expect_eq(str(moments(make_date(2026, 5, 1), time.parse("2026-05-01T06:00:00Z"), 90m)),
+    "/tides?on=2026-05-01&at=2026-05-01T06%3A00%3A00.000000Z&for=PT1H30M")
+  expect_eq(str(words(.ebb, true)), "/tides?tide=ebb&calm=true")
+}

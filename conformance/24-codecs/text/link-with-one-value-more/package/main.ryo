@@ -1,0 +1,9 @@
+get "/search" with { public: true } { "found" }
+
+test "one after another" {
+  let p: Path = "/search"
+  let one = p.with_query("q", "a b")
+  expect_eq(str(one), "/search?q=a%20b")
+  expect_eq(str(one.with_query("r[]", "&=")), "/search?q=a%20b&r%5B%5D=%26%3D")
+  expect_eq(str(one.with_query("q", "")), "/search?q=a%20b&q=")
+}

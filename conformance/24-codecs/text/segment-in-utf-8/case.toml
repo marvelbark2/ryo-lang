@@ -1,0 +1,20 @@
+# U+0085 is a control character, though not among those that are refused.
+kind = "script"
+title = "a segment holds any characters that its escapes give in UTF-8"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/at/%C3%A9" }
+expect = { status = 200, body = { json = '"é"' } }
+
+[[step]]
+request = { target = "/at/%e2%82%ac" }
+expect = { status = 200, body = { json = '"€"' } }
+
+[[step]]
+request = { target = "/at/%F0%9F%98%80" }
+expect = { status = 200, body = { json = '"😀"' } }
+
+[[step]]
+request = { target = "/at/%C2%85" }
+expect = { status = 200, body = { json = "\"\u0085\"" } }

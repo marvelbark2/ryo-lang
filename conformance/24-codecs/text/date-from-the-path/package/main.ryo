@@ -1,0 +1,1 @@
+get "/at/{v}" (v: date) with { public: true } { v }

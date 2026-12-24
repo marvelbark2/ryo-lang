@@ -1,0 +1,19 @@
+kind = "script"
+title = "more places than a scale has room for are a problem of range"
+rules = ["R-24.2-T1-3", "R-5.5-T1-2", "R-24.6-T1-3"]
+
+[[step]]
+request = { target = "/read?v=7" }
+expect = { status = 200, body = { json = '"7.00"' } }
+
+[[step]]
+request = { target = "/read?v=99.99" }
+expect = { status = 200, body = { json = '"99.99"' } }
+
+[[step]]
+request = { target = "/read?v=100.01" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=1.005" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }

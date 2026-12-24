@@ -1,0 +1,16 @@
+kind = "script"
+title = "a value that is taken is a conflict, and in a form an error of its field"
+rules = ["R-15.3-2", "R-24.6-T1-8", "R-17.6-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C4"]] } }
+expect = { status = 200, body = { json = '{"mark":"C4"}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["accept", "text/html"]], body = { form = [["mark", "C4"]] } }
+expect = { status = 409, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<ul><li>mark unique</li></ul>" } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C4"]] } }
+expect = { status = 409, headers_include = [["content-type", "application/problem+json"]], body = { json = '{"type":"urn:ryo:error:conflict","title":"conflict","status":409,{{*}}"instance":"urn:ryo:request:{{*}}","field":"mark"}' } }

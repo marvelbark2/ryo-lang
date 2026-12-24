@@ -1,0 +1,8 @@
+kind = "script"
+title = "the problems of a nested record stand where the record is declared"
+rules = ["R-24.6-4", "R-15.4-8"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["age", "old"], ["tank.turns", "x"], ["tank.litres", "y"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"name","code":"required","message":"{{*}}"},{"field":"tank.litres","code":"type","message":"{{*}}"},{"field":"tank.turns","code":"type","message":"{{*}}"},{"field":"age","code":"type","message":"{{*}}"}]}' } }

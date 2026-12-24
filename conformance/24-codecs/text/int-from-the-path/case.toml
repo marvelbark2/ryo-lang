@@ -1,0 +1,49 @@
+# White space is dropped in a form and a query only, and a plus sign in a path
+# is a plus sign.
+kind = "script"
+title = "an int in the path has to be in the form in which it is written"
+rules = ["R-24.2-T1-2", "R-12.4-T1-1", "R-12.2-10", "R-24.1-T1-1"]
+
+[[step]]
+request = { target = "/at/0" }
+expect = { status = 200, body = { json = '"0"' } }
+
+[[step]]
+request = { target = "/at/-5" }
+expect = { status = 200, body = { json = '"-5"' } }
+
+[[step]]
+request = { target = "/at/9223372036854775807" }
+expect = { status = 200, body = { json = '"9223372036854775807"' } }
+
+[[step]]
+request = { target = "/at/%35" }
+expect = { status = 200, body = { json = '"5"' } }
+
+[[step]]
+request = { target = "/at/007" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/+7" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/7.0" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/9223372036854775808" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/%207" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/7%20" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/at/seven" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

@@ -1,0 +1,11 @@
+table Berth { mark: str unique }
+
+type Entry { mark: str }
+
+fn Again(form: Form<Entry>) -> html {
+  <ul>{for e in form.field_errors() { <li>{e.field} {e.code}</li> }}</ul>
+}
+
+post "/berths" (input: Entry) with { public: true, invalid: Again } {
+  Berth.insert(input).{ mark }
+}

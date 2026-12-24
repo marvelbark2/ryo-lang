@@ -1,0 +1,15 @@
+kind = "script"
+title = "one route takes the same record as a form and as JSON"
+rules = ["R-15.1-2", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C4"], ["metres", "12"]] } }
+expect = { status = 200, body = { json = '{"mark":"C4","metres":12}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { json = '{"mark":"C4","metres":12}' } }
+expect = { status = 200, body = { json = '{"mark":"C4","metres":12}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["content-type", "application/vnd.harbour+json"]], body = { text = '{"mark":"C4","metres":12}' } }
+expect = { status = 200, body = { json = '{"mark":"C4","metres":12}' } }

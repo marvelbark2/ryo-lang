@@ -1,0 +1,14 @@
+test "date" {
+  for x in [make_date(1, 1, 1), make_date(2024, 2, 29), make_date(9999, 12, 31)] { expect_eq(date.parse(str(x)), x) }
+}
+
+test "time" {
+  for text in ["0001-01-01T00:00:00Z", "1969-12-31T23:59:59.999999Z", "2026-05-01T08:00:00.1+02:00"] {
+    let x = time.parse(text)
+    expect_eq(time.parse(str(x)), x)
+  }
+}
+
+test "duration" {
+  for x in [0s, 1ms, -90m, 49h + 1s, -1ms] { expect_eq(duration.parse(str(x)), x) }
+}

@@ -1,0 +1,9 @@
+# A path segment with one is refused; what fills a parameter from a query need
+# only be UTF-8.
+kind = "script"
+title = "a NUL in a query value is a character of the text"
+rules = ["R-15.4-P1", "R-24.2-T1-5"]
+
+[[step]]
+request = { target = "/length?text=a%00b" }
+expect = { status = 200, body = { json = "3" } }

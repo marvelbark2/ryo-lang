@@ -1,0 +1,7 @@
+kind = "script"
+title = "a path and a Url are escaped in markup like any text"
+rules = ["R-24.2-T1-12", "R-14.3-T1-2", "R-14.3-T2-1", "R-14.8-10"]
+
+[[step]]
+request = { target = "/?p=/q%3Fa%3D1%26b%3D2&u=https://harbour.test/%3Fc%3D3%26d%3D4" }
+expect = { status = 200, body = { html = '<p><a href="/q?a=1&amp;b=2">/q?a=1&amp;b=2</a><a href="https://harbour.test/?c=3&amp;d=4">https://harbour.test/?c=3&amp;d=4</a></p>' } }

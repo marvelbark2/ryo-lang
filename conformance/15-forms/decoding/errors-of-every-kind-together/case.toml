@@ -1,0 +1,8 @@
+kind = "script"
+title = "a missing field hides no wrong one, and a wrong one no missing one"
+rules = ["R-15.4-8", "R-24.6-T1-1", "R-24.6-T1-2", "R-24.6-T1-3", "R-24.6-T1-4", "R-24.6-T1-5"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "c4"], ["metres", "41"], ["notes", "a"], ["notes", "b"], ["notes", "c"], ["depth", "2,5"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"},{"field":"metres","code":"range","message":"{{*}}"},{"field":"keeper","code":"required","message":"{{*}}"},{"field":"notes","code":"length","message":"{{*}}"},{"field":"depth","code":"type","message":"{{*}}"}]}' } }

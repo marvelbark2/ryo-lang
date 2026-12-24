@@ -1,0 +1,15 @@
+kind = "script"
+title = "the words of a ticked box are no JSON bool"
+rules = ["R-24.4-T1-1", "R-15.4-4"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":"on"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":1}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "on"]] } }
+expect = { status = 200, body = { json = '{"flown":true}' } }

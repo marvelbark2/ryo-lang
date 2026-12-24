@@ -1,0 +1,68 @@
+kind = "script"
+title = "a text that is nearly a duration is of the wrong type"
+rules = ["R-24.2-T1-9", "R-24.6-T1-2"]
+issues = ["SFI-94", "SFI-365"]
+
+[[step]]
+request = { target = "/read?v=90" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=90s" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=1h30m" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=P" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=PT" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=P1DT" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=P1H" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=1H" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=PT1.5H" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=PT5M1H" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=P1W" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=P1M" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=P1Y" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=pt1h" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=PT-1H" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=01:30:00" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }

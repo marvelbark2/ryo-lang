@@ -1,0 +1,12 @@
+kind = "script"
+title = "white space inside a number makes it no number"
+rules = ["R-15.4-2", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "1 000"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "- 5"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"type","message":"{{*}}"}]}' } }

@@ -1,0 +1,12 @@
+# Only the type `str` takes an empty value as a value.
+kind = "script"
+title = "a required secret is missing when its value is empty"
+rules = ["R-15.4-3", "R-24.6-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/entries", body = { form = [["pin", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"pin","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/entries", body = { form = [["pin", "0"]] } }
+expect = { status = 200, body = { json = "1" } }

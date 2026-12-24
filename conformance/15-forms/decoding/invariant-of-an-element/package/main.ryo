@@ -1,0 +1,8 @@
+type Crate {
+  count: int
+  broken: int = 0
+  require broken <= count else "more broken than there are"
+}
+type Load { crates: [Crate] }
+
+post "/loads" (input: Load) with { public: true } { input }

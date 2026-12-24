@@ -1,0 +1,6 @@
+type Stay { guest: str, nights: int, paid: bool }
+
+post "/stays" (input: Stay.{ guest, nights }) with { public: true } {
+  let stay: Stay = { ...input, paid: false }
+  stay
+}

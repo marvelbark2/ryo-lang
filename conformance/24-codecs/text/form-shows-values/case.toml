@@ -1,0 +1,7 @@
+# All but the secret, which no form gives back.
+kind = "accept"
+title = "a form that is filled from a record shows the text form of each value"
+rules = ["R-15.2-T1-2", "R-15.2-T1-3", "R-24.2-T1-3", "R-24.2-T1-6", "R-24.2-T1-7"]
+
+[expect]
+tests = "pass"

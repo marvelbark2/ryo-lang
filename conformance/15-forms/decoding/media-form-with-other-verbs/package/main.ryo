@@ -1,0 +1,7 @@
+type Berth { mark: str, covered: bool }
+
+put "/berths" (input: Berth) with { public: true } { input }
+
+patch "/berths" (input: Berth) with { public: true } { input }
+
+delete "/berths" (input: Berth) with { public: true } { input }

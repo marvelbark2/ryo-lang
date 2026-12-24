@@ -1,0 +1,17 @@
+# A path would have been answered with 404.
+kind = "script"
+title = "a query value that is no value of its type is Invalid and never NotFound"
+rules = ["R-24.1-T1-1", "R-24.6-T1-2", "R-12.4-T1-8"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/number?dock=three" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"dock","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/day?day=2026-02-30" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/tide?tide=Ebb" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tide","code":"type","message":"{{*}}"}]}' } }

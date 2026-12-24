@@ -1,0 +1,9 @@
+# It has a text form, but the path takes six kinds of type and this is none of
+# them.
+# Refused at package/main.ryo:1:22, `time`.
+kind = "reject"
+title = "a path parameter cannot be a time"
+rules = ["R-12.4-1"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

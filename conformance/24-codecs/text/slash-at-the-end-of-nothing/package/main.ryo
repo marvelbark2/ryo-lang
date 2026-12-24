@@ -1,0 +1,1 @@
+get "/quays" with { public: true } { "quays" }

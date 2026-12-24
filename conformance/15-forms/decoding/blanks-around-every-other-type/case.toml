@@ -1,0 +1,7 @@
+kind = "script"
+title = "white space around a value is dropped for every kind of scalar but text"
+rules = ["R-15.4-2"]
+
+[[step]]
+request = { method = "POST", target = "/logs", body = { form = [["on", " 2026-05-01 "], ["at", " 2026-05-01T06:00:00Z "], ["lasted", " PT5M "], ["height", " 1.25 "], ["drift", " 0.5 "], ["tide", " flood "], ["calm", " on "]] } }
+expect = { status = 200, body = { json = '{"on":"2026-05-01","at":"2026-05-01T06:00:00.000000Z","lasted":"PT5M","height":"1.25","drift":0.5,"tide":"flood","calm":true}' } }

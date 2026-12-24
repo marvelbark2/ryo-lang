@@ -1,0 +1,7 @@
+# ECMAScript writes both zeros alike.
+kind = "accept"
+title = "the floats that are no numbers have words, and a zero has no sign"
+rules = ["R-24.2-T1-4"]
+
+[expect]
+tests = "pass"

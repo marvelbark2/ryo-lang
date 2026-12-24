@@ -1,0 +1,9 @@
+# The rule names neither, and the interim reading adds both to it (SFI-372).
+kind = "script"
+title = "bytes and lists of lists are absent from a form"
+rules = ["R-15.4-7"]
+issues = ["SFI-372"]
+
+[[step]]
+request = { method = "POST", target = "/scans", body = { form = [["name", "a"], ["data", "AAEC"], ["rows", "7"], ["rows.0", "8"]] } }
+expect = { status = 200, body = { json = '{"name":"a","data":null,"rows":[[1],[2,3]]}' } }

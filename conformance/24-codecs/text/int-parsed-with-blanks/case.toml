@@ -1,0 +1,38 @@
+# A form drops blanks before it reads a number. That is a rule of forms and
+# not of numbers.
+kind = "vectors"
+title = "int.parse takes a number with nothing around it"
+rules = ["R-24.2-T1-2", "R-5.13-4"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "bare"
+input = { text = "12" }
+returns = { json = "12" }
+
+[[vector]]
+name = "a space in front"
+input = { text = " 12" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space behind"
+input = { text = "12 " }
+throws = "Invalid"
+
+[[vector]]
+name = "a tab in front"
+input = { text = "\t12" }
+throws = "Invalid"
+
+[[vector]]
+name = "a line end behind"
+input = { text = "12\n" }
+throws = "Invalid"
+
+[[vector]]
+name = "a blank alone"
+input = { text = " " }
+throws = "Invalid"

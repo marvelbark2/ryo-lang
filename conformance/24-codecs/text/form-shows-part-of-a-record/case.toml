@@ -1,0 +1,7 @@
+# Read by position, the guest would be a number.
+kind = "accept"
+title = "a form filled from some of its fields finds each by its name, wherever it stands"
+rules = ["R-15.2-T1-2", "R-15.2-T1-3", "R-5.4-1"]
+
+[expect]
+tests = "pass"

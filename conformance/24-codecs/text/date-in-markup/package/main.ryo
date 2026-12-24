@@ -1,0 +1,1 @@
+get "/{day}" (day: date) with { public: true } { <p data-day={day}>{day}</p> }

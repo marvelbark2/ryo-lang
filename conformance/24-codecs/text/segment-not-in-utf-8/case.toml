@@ -1,0 +1,24 @@
+# %C0%AF is a slash in too many bytes, and no way round the rule for slashes.
+kind = "script"
+title = "a segment that is no UTF-8 is a bad request"
+rules = ["R-12.2-4", "R-13.6-T1-5"]
+
+[[step]]
+request = { target = "/at/a%FF" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%C3" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%C0%AF" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%ED%A0%80" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%F4%90%80%80" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

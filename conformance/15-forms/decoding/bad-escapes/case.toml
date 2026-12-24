@@ -1,0 +1,36 @@
+kind = "script"
+title = "a percent sign without two hexadecimal digits is a bad request"
+rules = ["R-15.4-P1", "R-13.6-T1-5"]
+issues = ["SFI-366"]
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=100%" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=%4" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=%zz" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=%+1" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=%u00e9" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/labels?text=100%" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/labels?text=%4" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/labels?text=%zz" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

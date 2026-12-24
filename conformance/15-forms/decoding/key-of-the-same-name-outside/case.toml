@@ -1,0 +1,7 @@
+kind = "script"
+title = "two fields of one name keep apart when only one of them is nested"
+rules = ["R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/hives", body = { form = [["keeper.name", "Ines"], ["name", "South wall"]] } }
+expect = { status = 200, body = { json = '{"name":"South wall","keeper":{"name":"Ines"}}' } }

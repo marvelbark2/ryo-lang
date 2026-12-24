@@ -1,0 +1,12 @@
+type Scan { name: str(1..3), pin: secret, data: Upload }
+
+fn Again(form: Form<Scan>) -> html {
+  <main>
+    <b>{form.value("name")}</b>
+    <b>{form.value("pin")}</b>
+    <b>{form.value("data")}</b>
+    {for e in form.field_errors() { <i>{e.field} {e.code}</i> }}
+  </main>
+}
+
+post "/scans" (input: Scan) with { public: true, invalid: Again } { input.name }

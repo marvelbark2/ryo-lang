@@ -1,0 +1,3 @@
+type Kite { flown: bool?, mended?: bool, tail: bool }
+
+post "/kites" (input: Kite) with { public: true } { input }

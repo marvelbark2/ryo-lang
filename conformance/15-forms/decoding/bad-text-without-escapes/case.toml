@@ -1,0 +1,13 @@
+kind = "script"
+title = "raw bytes of a form that are not UTF-8 are a bad request"
+rules = ["R-15.4-P1", "R-12.4-5"]
+
+# `text=caf` and the byte E9, an accented e in Latin-1.
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { hex = "746578743d636166e9" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+# The same letter in UTF-8.
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { hex = "746578743d636166c3a9" } }
+expect = { status = 200, body = { json = '{"text":"café","second":"none"}' } }

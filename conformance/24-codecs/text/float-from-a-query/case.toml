@@ -1,0 +1,68 @@
+kind = "script"
+title = "a float is read by the grammar of JSON numbers"
+rules = ["R-24.2-T1-4", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/read?v=0.5" }
+expect = { status = 200, body = { json = '"0.5"' } }
+
+[[step]]
+request = { target = "/read?v=-2" }
+expect = { status = 200, body = { json = '"-2"' } }
+
+[[step]]
+request = { target = "/read?v=-0" }
+expect = { status = 200, body = { json = '"0"' } }
+
+[[step]]
+request = { target = "/read?v=1e3" }
+expect = { status = 200, body = { json = '"1000"' } }
+
+[[step]]
+request = { target = "/read?v=1E-7" }
+expect = { status = 200, body = { json = '"1e-7"' } }
+
+[[step]]
+request = { target = "/read?v=25e%2B1" }
+expect = { status = 200, body = { json = '"250"' } }
+
+[[step]]
+request = { target = "/read?v=5e-324" }
+expect = { status = 200, body = { json = '"5e-324"' } }
+
+[[step]]
+request = { target = "/read?v=0.10000000000000000555" }
+expect = { status = 200, body = { json = '"0.1"' } }
+
+[[step]]
+request = { target = "/read?v=.5" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=5." }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=05" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=%2B5" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=0x10" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=1f" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=1e" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=1,5" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }

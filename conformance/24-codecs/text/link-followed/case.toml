@@ -1,0 +1,39 @@
+kind = "script"
+title = "a value that went into a link comes out of the request that follows it"
+rules = ["R-13.5-2", "R-12.2-4", "R-15.4-P1"]
+
+[[step]]
+request = { target = "/links?v=1%2B1%3D2%20%26%20100%25" }
+expect = { status = 200, body = { json = '{"segment":"/{{?s0}}","value":"/{{?q0}}"}' } }
+
+[[step]]
+request = { target = "/{{s0}}" }
+expect = { status = 200, body = { json = '"1+1=2 & 100%"' } }
+
+[[step]]
+request = { target = "/{{q0}}" }
+expect = { status = 200, body = { json = '"1+1=2 & 100%"' } }
+
+[[step]]
+request = { target = "/links?v=%C3%A9%F0%9F%98%80%3F%23" }
+expect = { status = 200, body = { json = '{"segment":"/{{?s1}}","value":"/{{?q1}}"}' } }
+
+[[step]]
+request = { target = "/{{s1}}" }
+expect = { status = 200, body = { json = '"é😀?#"' } }
+
+[[step]]
+request = { target = "/{{q1}}" }
+expect = { status = 200, body = { json = '"é😀?#"' } }
+
+[[step]]
+request = { target = "/links?v=%2541%3B%22%27" }
+expect = { status = 200, body = { json = '{"segment":"/{{?s2}}","value":"/{{?q2}}"}' } }
+
+[[step]]
+request = { target = "/{{s2}}" }
+expect = { status = 200, body = { json = "\"%41;\\\"'\"" } }
+
+[[step]]
+request = { target = "/{{q2}}" }
+expect = { status = 200, body = { json = "\"%41;\\\"'\"" } }

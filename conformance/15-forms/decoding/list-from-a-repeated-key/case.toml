@@ -1,0 +1,8 @@
+# Neither sorted nor rid of repetitions, and other keys may stand between.
+kind = "script"
+title = "a key sent several times is a list in the order received"
+rules = ["R-15.4-1", "R-15.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/songs", body = { form = [["singers", "Zoe"], ["title", "Tide"], ["singers", "Abe"], ["singers", "Zoe"]] } }
+expect = { status = 200, body = { json = '{"title":"Tide","singers":["Zoe","Abe","Zoe"]}' } }

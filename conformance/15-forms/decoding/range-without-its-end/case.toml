@@ -1,0 +1,12 @@
+kind = "script"
+title = "a range may leave its upper end out of itself"
+rules = ["R-15.4-9", "R-5.5-T1-1", "R-24.6-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/mixes", body = { form = [["share", "0.999999999999999999"], ["wait", "PT2H"]] } }
+expect = { status = 200, body = { json = '{"share":"0.999999999999999999","wait":"PT2H"}' } }
+
+[[step]]
+request = { method = "POST", target = "/mixes", body = { form = [["share", "1"], ["wait", "PT59S"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"share","code":"range","message":"{{*}}"},{"field":"wait","code":"range","message":"{{*}}"}]}' } }

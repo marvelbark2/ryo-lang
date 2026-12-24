@@ -1,0 +1,37 @@
+# Zero may have a minus sign here, and loses it (SFI-92).
+kind = "script"
+title = "a decimal needs a digit on both sides of its point and none too many in front"
+rules = ["R-24.2-T1-3", "R-24.6-T1-2"]
+issues = ["SFI-92", "SFI-365"]
+
+[[step]]
+request = { target = "/read?v=.5" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=5." }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=-.5" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=05" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=00.5" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=0.5" }
+expect = { status = 200, body = { json = '"0.5"' } }
+
+[[step]]
+request = { target = "/read?v=-0" }
+expect = { status = 200, body = { json = '"0"' } }
+
+[[step]]
+request = { target = "/read?v=-0.0" }
+expect = { status = 200, body = { json = '"0"' } }

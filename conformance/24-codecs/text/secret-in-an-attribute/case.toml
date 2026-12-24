@@ -1,0 +1,7 @@
+# Refused at package/main.ryo:1:41, `pin`.
+kind = "reject"
+title = "a secret cannot fill an attribute"
+rules = ["R-6.9-3", "R-24.2-T1-6"]
+
+[expect]
+rejected_by = ["R-6.9-3"]

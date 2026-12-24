@@ -1,0 +1,3 @@
+type Filter { flown: bool, mended: bool = true, tail: bool = false, lost: bool? }
+
+get "/kites" (q: Filter) with { public: true } { q }

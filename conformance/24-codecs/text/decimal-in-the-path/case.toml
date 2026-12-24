@@ -1,0 +1,7 @@
+# Refused at package/main.ryo:1:32, `decimal`.
+kind = "reject"
+title = "a path parameter cannot be a decimal"
+rules = ["R-12.4-1"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

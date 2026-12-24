@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "a Url has one of four schemes and keeps its text"
+rules = ["R-24.2-T1-12", "R-13.5-1", "R-13.5-5", "R-13.5-7"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "https"
+input = { text = "https://harbour.test/quays/4?x=1&y=%20#top" }
+returns = { json = '"https://harbour.test/quays/4?x=1&y=%20#top"' }
+
+[[vector]]
+name = "http and a port"
+input = { text = "http://harbour.test:8080/" }
+returns = { json = '"http://harbour.test:8080/"' }
+
+[[vector]]
+name = "no path"
+input = { text = "https://harbour.test" }
+returns = { json = '"https://harbour.test"' }
+
+[[vector]]
+name = "mail"
+input = { text = "mailto:ann@harbour.test" }
+returns = { json = '"mailto:ann@harbour.test"' }
+
+[[vector]]
+name = "a telephone"
+input = { text = "tel:+34981000000" }
+returns = { json = '"tel:+34981000000"' }

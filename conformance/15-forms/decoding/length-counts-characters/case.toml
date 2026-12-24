@@ -1,0 +1,12 @@
+# The first text has three characters and nine bytes.
+kind = "script"
+title = "the length of a text counts characters and not bytes"
+rules = ["R-15.4-9", "R-5.5-T1-3", "R-24.6-T1-4"]
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["text", "é€😀"]] } }
+expect = { status = 200, body = { json = '{"text":"é€😀"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["text", "four"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"text","code":"length","message":"{{*}}"}]}' } }

@@ -1,0 +1,5 @@
+test "zeros in front" {
+  expect_eq("{make_date(2026, 5, 1)}", "2026-05-01")
+  expect_eq(str(make_date(7, 11, 30)), "0007-11-30")
+  expect_eq(str(make_date(9999, 12, 31)), "9999-12-31")
+}

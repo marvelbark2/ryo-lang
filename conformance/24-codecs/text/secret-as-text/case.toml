@@ -1,0 +1,8 @@
+# `pin.reveal()` is the way to its text.
+# Refused at package/main.ryo:1:36, `pin`.
+kind = "reject"
+title = "str does not take a secret"
+rules = ["R-5.13-T2-4", "R-24.2-T1-6"]
+
+[expect]
+rejected_by = ["R-5.13-T2-4"]

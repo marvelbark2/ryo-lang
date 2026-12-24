@@ -1,0 +1,4 @@
+type Crate { kind: str }
+type Load { crates: [Crate] }
+
+fn Again(form: Form<Load>) -> html { <p>{form.value("crates.kind")}</p> }

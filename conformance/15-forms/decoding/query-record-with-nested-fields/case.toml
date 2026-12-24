@@ -1,0 +1,11 @@
+kind = "script"
+title = "dots and indices work in a query as in a form"
+rules = ["R-12.4-6", "R-15.4-1"]
+
+[[step]]
+request = { target = "/trips?stops.4.port=Vigo&area.south=41.5&stops.2.port=Brest&area.north=48&stops.2.nights=3" }
+expect = { status = 200, body = { json = '{"area":{"north":"48","south":"41.5"},"stops":[{"port":"Brest","nights":3},{"port":"Vigo","nights":1}]}' } }
+
+[[step]]
+request = { target = "/trips" }
+expect = { status = 200, body = { json = '{"area":null,"stops":[]}' } }

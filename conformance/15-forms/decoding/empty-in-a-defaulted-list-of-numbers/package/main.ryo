@@ -1,0 +1,3 @@
+type Tally { marks: [int] = [7] }
+
+post "/tallies" (input: Tally) with { public: true } { input }

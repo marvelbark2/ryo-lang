@@ -1,0 +1,3 @@
+get "/quays" with { public: true } { "quays" }
+
+get "/quays/{number}" (number: int) with { public: true } { number }

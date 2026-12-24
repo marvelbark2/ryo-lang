@@ -1,0 +1,1 @@
+get "/" (v: str) with { public: true } { <p title={v}>{v}</p> }

@@ -1,0 +1,17 @@
+# The minus sign belongs to numbers below zero. A decimal is read more freely.
+kind = "script"
+title = "a zero with a minus sign is not the text of any int"
+rules = ["R-24.2-T1-2", "R-24.6-T1-2", "R-12.2-10"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/read?v=-0" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/at/-0" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/read?v=0" }
+expect = { status = 200, body = { json = "0" } }

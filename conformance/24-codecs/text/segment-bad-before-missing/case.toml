@@ -1,0 +1,16 @@
+kind = "script"
+title = "one bad segment makes a bad request of a path that would not be found"
+rules = ["R-12.2-4", "R-12.2-9"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/at/a%2Fb/%FF" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/nowhere/%FF" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/nowhere/%2F" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

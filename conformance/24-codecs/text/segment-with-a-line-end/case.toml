@@ -1,0 +1,24 @@
+kind = "script"
+title = "tabs and line ends may stand in a segment, but no carriage return alone"
+rules = ["R-12.2-4", "R-2.1-3"]
+issues = ["SFI-368"]
+
+[[step]]
+request = { target = "/at/a%09b" }
+expect = { status = 200, body = { json = '"a\tb"' } }
+
+[[step]]
+request = { target = "/at/a%0Ab" }
+expect = { status = 200, body = { json = '"a\nb"' } }
+
+[[step]]
+request = { target = "/at/a%0D%0Ab" }
+expect = { status = 200, body = { json = '"a\r\nb"' } }
+
+[[step]]
+request = { target = "/at/a%0Db" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/at/a%0D" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

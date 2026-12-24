@@ -1,0 +1,10 @@
+# The bound of 64 records and lists is an interim one (SFI-370). This key is
+# well past it, so the case does not depend on what counts as the first level.
+kind = "script"
+title = "a key that leads through more records than are admitted refuses the form"
+rules = ["R-15.4-1", "R-13.6-T1-5"]
+issues = ["SFI-370"]
+
+[[step]]
+request = { method = "POST", target = "/nests", body = { form = [["inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.name", "egg"]] } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

@@ -1,0 +1,17 @@
+# A page sends the hidden field always, and a box only if it is ticked.
+kind = "script"
+title = "an empty hidden field before several boxes is no element where the list can do without any"
+rules = ["R-15.4-3", "R-15.4-1", "R-15.4-4"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/weeks", body = { form = [["open", ""], ["closed", ""], ["lit", ""]] } }
+expect = { status = 200, body = { json = '{"open":null,"closed":["sun"],"lit":null}' } }
+
+[[step]]
+request = { method = "POST", target = "/weeks", body = { form = [["open", ""], ["open", "tue"], ["closed", ""], ["closed", "mon"], ["lit", ""], ["lit", "on"]] } }
+expect = { status = 200, body = { json = '{"open":["tue"],"closed":["mon"],"lit":[true]}' } }
+
+[[step]]
+request = { method = "POST", target = "/weeks", body = { form = [["open", ""], ["open", "mon"], ["open", "sun"], ["closed", ""], ["closed", "mon"], ["closed", "tue"], ["lit", ""], ["lit", "on"], ["lit", "on"]] } }
+expect = { status = 200, body = { json = '{"open":["mon","sun"],"closed":["mon","tue"],"lit":[true,true]}' } }

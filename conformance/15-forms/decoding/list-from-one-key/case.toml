@@ -1,0 +1,8 @@
+# A comma in the value parts nothing.
+kind = "script"
+title = "a key sent once is a list of one element"
+rules = ["R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/songs", body = { form = [["singers", "Abe, Zoe"], ["bars", "16"]] } }
+expect = { status = 200, body = { json = '{"singers":["Abe, Zoe"],"bars":[16]}' } }

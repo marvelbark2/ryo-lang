@@ -1,0 +1,11 @@
+enum Tide { ebb, flood }
+
+get "/a" (n: int) with { public: true } { n }
+get "/b" (n: decimal) with { public: true } { n }
+get "/c" (n: float) with { public: true } { n }
+get "/d" (n: date) with { public: true } { n }
+get "/e" (n: time) with { public: true } { n }
+get "/f" (n: duration) with { public: true } { n }
+get "/g" (n: Tide) with { public: true } { n }
+get "/h" (n: bool) with { public: true } { n }
+get "/i" (n: str) with { public: true } { n }

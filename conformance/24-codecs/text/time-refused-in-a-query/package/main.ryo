@@ -1,0 +1,1 @@
+get "/read" (v: time) with { public: true } { str(v) }

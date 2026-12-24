@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a float is written with as few digits as tell it from its neighbours"
+rules = ["R-24.2-T1-4", "R-7.11-1", "R-5.13-T2-4"]
+
+[expect]
+tests = "pass"

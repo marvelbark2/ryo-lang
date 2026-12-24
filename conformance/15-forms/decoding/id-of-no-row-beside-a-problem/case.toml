@@ -1,0 +1,23 @@
+# The table is empty, so the last answer is what the id gets when it is looked up.
+# Its version bits are zero, which reading does not mind (SFI-380).
+kind = "script"
+title = "an id that leads to no row is no problem as long as another input has one"
+rules = ["R-12.5-7", "R-12.4-9", "R-24.6-T1-7"]
+issues = ["SFI-365", "SFI-373", "SFI-380"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["berth", "berth_00000000000000000000000001"], ["nights", "40"], ["beds", "1"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"nights","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/stays?ahead=soon", body = { form = [["berth", "berth_00000000000000000000000001"], ["nights", "2"], ["beds", "1"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"ahead","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["berth", "berth_00000000000000000000000001"], ["nights", "2"], ["beds", "3"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"fewer nights than beds"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["berth", "berth_00000000000000000000000001"], ["nights", "2"], ["beds", "1"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"berth","code":"not_found","message":"{{*}}"}]}' } }

@@ -1,0 +1,8 @@
+# The same index twice is one element, not two.
+kind = "script"
+title = "the last value counts inside a nested record and inside an element"
+rules = ["R-15.4-5", "R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.2.kind", "a"], ["first.kind", "b"], ["crates.2.kind", "c"], ["first.kind", "d"]] } }
+expect = { status = 200, body = { json = '{"first":{"kind":"d"},"crates":[{"kind":"c"}]}' } }

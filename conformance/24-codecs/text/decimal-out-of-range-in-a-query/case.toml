@@ -1,0 +1,24 @@
+kind = "script"
+title = "the greatest and the least decimal are read, and their neighbours are a problem of range"
+rules = ["R-24.2-T1-3", "R-6.5-1", "R-24.6-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/read?v=170141183460469231731.687303715884105727" }
+expect = { status = 200, body = { json = '"170141183460469231731.687303715884105727"' } }
+
+[[step]]
+request = { target = "/read?v=-170141183460469231731.687303715884105728" }
+expect = { status = 200, body = { json = '"-170141183460469231731.687303715884105728"' } }
+
+[[step]]
+request = { target = "/read?v=170141183460469231731.687303715884105728" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=-170141183460469231731.687303715884105729" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=1000000000000000000000000000000000000000000000000000000000000" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }

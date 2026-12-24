@@ -1,0 +1,17 @@
+# A box that was left out altogether would be false. One whose hidden field came
+# has a value, and that is empty.
+kind = "script"
+title = "a ticked box counts and the empty hidden field before it does not; alone it is no answer to a plain box"
+rules = ["R-15.4-3", "R-15.4-4", "R-15.4-5", "R-24.6-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", ""], ["flown", "on"], ["mended", ""], ["mended", "on"], ["seen", ""], ["seen", "on"]] } }
+expect = { status = 200, body = { json = '{"flown":true,"mended":true,"seen":true}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", ""], ["mended", ""], ["seen", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/repairs", body = { form = [["mended", ""], ["seen", ""]] } }
+expect = { status = 200, body = { json = '{"mended":false,"seen":null}' } }

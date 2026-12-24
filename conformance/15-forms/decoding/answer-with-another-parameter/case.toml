@@ -1,0 +1,12 @@
+# There is no day to give to the page.
+kind = "script"
+title = "the page for a rejected form is not made when a parameter beside the form is bad"
+rules = ["R-15.3-4", "R-15.3-1", "R-13.6-T1-3"]
+
+[[step]]
+request = { method = "POST", target = "/berths?day=2026-05-01", headers = [["accept", "text/html"]], body = { form = [["mark", "C44"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>C44 2026-05-01</p>" } }
+
+[[step]]
+request = { method = "POST", target = "/berths?day=soon", headers = [["accept", "text/html"]], body = { form = [["mark", "C44"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>Invalid</p>" } }

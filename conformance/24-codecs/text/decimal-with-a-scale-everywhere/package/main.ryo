@@ -1,0 +1,11 @@
+type Fare = decimal(scale: 2)
+type Ticket { fare: Fare, link: Path }
+
+fn made(fare: Fare) -> Ticket { { fare, link: "/ticket?fare={fare}" } }
+
+get "/ticket" with { public: true } { made(4.5) }
+
+get "/page" with { public: true } {
+  let t = made(4.5)
+  <a href={t.link} data-fare={t.fare}>{t.fare}</a>
+}

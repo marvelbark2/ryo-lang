@@ -1,0 +1,4 @@
+type Keeper { name: str }
+type Hive { name: str, keeper: Keeper }
+
+post "/hives" (input: Hive) with { public: true } { input }

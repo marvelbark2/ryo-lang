@@ -1,0 +1,7 @@
+kind = "script"
+title = "the name of the button that sent a form does no harm"
+rules = ["R-15.4-6"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "5"], ["save", "Save this jar"], ["", "x"]] } }
+expect = { status = 200, body = { json = '{"grams":5,"label":null,"lids":1}' } }

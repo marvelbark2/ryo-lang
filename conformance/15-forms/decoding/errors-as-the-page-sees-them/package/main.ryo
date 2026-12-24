@@ -1,0 +1,19 @@
+type Span {
+  first: int
+  last: int
+  require first <= last else "the first day lies behind the last"
+}
+
+fn Again(form: Form<Span>) -> html {
+  <main>
+    {if form.has_errors() { <h1>Again</h1> }}
+    <b>{form.errors("first").len()}</b>
+    <b>{form.errors("last").len()}</b>
+    <b>{form.errors("")}</b>
+    <b>{form.field_errors().len()}</b>
+  </main>
+}
+
+post "/spans" (input: Span) with { public: true, invalid: Again } { input }
+
+get "/spans" with { public: true } { Again(Form.empty(Span)) }

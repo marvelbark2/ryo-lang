@@ -1,0 +1,3 @@
+table TeaPot { label: str }
+
+pub fn parsed(text: str) -> str { str(TeaPot.id(text)) }

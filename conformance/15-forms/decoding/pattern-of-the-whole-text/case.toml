@@ -1,0 +1,15 @@
+kind = "script"
+title = "a pattern has to match the whole value"
+rules = ["R-15.4-9", "R-5.5-T1-4", "R-24.6-T1-5"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C4"]] } }
+expect = { status = 200, body = { json = '{"mark":"C4"}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C44"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C4\n"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }

@@ -1,0 +1,24 @@
+kind = "script"
+title = "an id that a response gave out finds its row through the path and the query"
+rules = ["R-24.2-T1-10", "R-17.4-2", "R-12.4-T1-2", "R-12.4-2", "R-12.4-4", "R-24.3-T1-7"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/pots?label=blue" }
+expect = { status = 200, body = { json = '"{{?blue}}"' } }
+
+[[step]]
+request = { method = "POST", target = "/pots?label=green" }
+expect = { status = 200, body = { json = '"{{?green}}"' } }
+
+[[step]]
+request = { target = "/pots/{{blue}}" }
+expect = { status = 200, body = { json = '"blue"' } }
+
+[[step]]
+request = { target = "/pots?pot={{green}}" }
+expect = { status = 200, body = { json = '"green"' } }
+
+[[step]]
+request = { target = "/pots/tea_pot_00000000000000000000000000" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

@@ -1,0 +1,27 @@
+kind = "script"
+title = "a segment that breaks the condition of its type is not found"
+rules = ["R-12.4-1", "R-12.2-10", "R-5.5-T1-1", "R-5.5-T1-4"]
+
+[[step]]
+request = { target = "/quays/9" }
+expect = { status = 200, body = { json = "9" } }
+
+[[step]]
+request = { target = "/quays/10" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/quays/0" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/marks/abc" }
+expect = { status = 200, body = { json = '"abc"' } }
+
+[[step]]
+request = { target = "/marks/abcd" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/marks/aB" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

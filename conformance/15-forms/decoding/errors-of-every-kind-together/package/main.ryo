@@ -1,0 +1,3 @@
+type Berth { mark: str(re"[A-Z][0-9]"), metres: int(1..40), keeper: str, notes: [str](..2), depth: decimal }
+
+post "/berths" (input: Berth) with { public: true } { input }

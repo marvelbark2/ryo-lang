@@ -1,0 +1,41 @@
+# A duration with a day part is read as one (SFI-94).
+kind = "script"
+title = "a query gives a parameter of each type by its text form"
+rules = ["R-12.4-T1-8", "R-24.2-P1", "R-24.1-T1-1"]
+issues = ["SFI-94"]
+
+[[step]]
+request = { target = "/a?n=-12" }
+expect = { status = 200, body = { json = "-12" } }
+
+[[step]]
+request = { target = "/b?n=-0.50" }
+expect = { status = 200, body = { json = '"-0.5"' } }
+
+[[step]]
+request = { target = "/c?n=1e2" }
+expect = { status = 200, body = { json = "100" } }
+
+[[step]]
+request = { target = "/d?n=2024-02-29" }
+expect = { status = 200, body = { json = '"2024-02-29"' } }
+
+[[step]]
+request = { target = "/e?n=2026-05-01T06%3A00%3A00Z" }
+expect = { status = 200, body = { json = '"2026-05-01T06:00:00.000000Z"' } }
+
+[[step]]
+request = { target = "/f?n=P1DT1S" }
+expect = { status = 200, body = { json = '"PT24H1S"' } }
+
+[[step]]
+request = { target = "/g?n=ebb" }
+expect = { status = 200, body = { json = '"ebb"' } }
+
+[[step]]
+request = { target = "/h?n=off" }
+expect = { status = 200, body = { json = "false" } }
+
+[[step]]
+request = { target = "/i?n=ebb" }
+expect = { status = 200, body = { json = '"ebb"' } }

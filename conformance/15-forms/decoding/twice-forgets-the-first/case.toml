@@ -1,0 +1,12 @@
+kind = "script"
+title = "what was wrong with an earlier value does not matter"
+rules = ["R-15.4-5"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "many"], ["grams", "3"]] } }
+expect = { status = 200, body = { json = '{"grams":3,"label":null,"lids":1}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "3"], ["grams", "many"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"type","message":"{{*}}"}]}' } }

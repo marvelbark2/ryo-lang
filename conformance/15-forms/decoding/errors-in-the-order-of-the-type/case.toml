@@ -1,0 +1,8 @@
+kind = "script"
+title = "every problem is told, and the type's order goes before that of the keys"
+rules = ["R-15.4-8", "R-24.6-4"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["free", "soon"], ["depth", "deep"], ["metres", "long"], ["mark", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"length","message":"{{*}}"},{"field":"metres","code":"type","message":"{{*}}"},{"field":"depth","code":"type","message":"{{*}}"},{"field":"free","code":"type","message":"{{*}}"}]}' } }

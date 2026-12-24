@@ -1,0 +1,13 @@
+test "parts" {
+  expect_eq("{1h + 30m}", "PT1H30M")
+  expect_eq("{1h + 5s}", "PT1H5S")
+  expect_eq("{50h}", "PT50H")
+  expect_eq("{90s}", "PT1M30S")
+  expect_eq("{0s}", "PT0S")
+}
+
+test "fractions and signs" {
+  expect_eq(str(1500ms), "PT1.5S")
+  expect_eq(str(20ms), "PT0.02S")
+  expect_eq(str(-90m), "-PT1H30M")
+}

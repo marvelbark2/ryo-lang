@@ -1,0 +1,5 @@
+enum Tide { ebb, flood }
+
+get "/tides" (port: str?, dock: int?, tide: Tide = .flood, limit: int(1..50) = 20) with { public: true } {
+  { port, dock, tide, limit }
+}

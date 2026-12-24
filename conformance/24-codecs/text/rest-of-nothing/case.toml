@@ -1,0 +1,16 @@
+kind = "script"
+title = "a rest parameter needs a segment"
+rules = ["R-12.2-2", "R-12.2-6"]
+issues = ["SFI-378"]
+
+[[step]]
+request = { target = "/files" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/files/" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/files/x" }
+expect = { status = 200, body = { json = '"x"' } }

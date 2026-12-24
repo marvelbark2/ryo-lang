@@ -1,0 +1,1 @@
+get "/" (p: Path, u: Url) with { public: true } { <p><a href={p}>{p}</a><a href={u}>{u}</a></p> }

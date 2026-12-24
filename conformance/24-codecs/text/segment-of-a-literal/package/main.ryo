@@ -1,0 +1,1 @@
+get "/quays/north" with { public: true } { "north" }

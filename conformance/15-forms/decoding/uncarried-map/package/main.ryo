@@ -1,0 +1,3 @@
+type Stock { shelf: str, counts: map<str, int> = ["none": 0] }
+
+post "/stocks" (input: Stock) with { public: true } { input }

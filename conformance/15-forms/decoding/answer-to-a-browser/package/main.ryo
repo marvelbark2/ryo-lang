@@ -1,0 +1,12 @@
+type Berth { mark: str(1..3), metres: int(1..40), pin: secret }
+
+fn Again(form: Form<Berth>) -> html {
+  <main>
+    <b>{form.value("mark")}</b>
+    <b>{form.value("metres")}</b>
+    <b>{form.value("pin")}</b>
+    {for e in form.field_errors() { <i>{e.field} {e.code}</i> }}
+  </main>
+}
+
+post "/berths" (input: Berth) with { public: true, invalid: Again } { input.mark }

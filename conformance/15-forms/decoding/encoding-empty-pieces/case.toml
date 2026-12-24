@@ -1,0 +1,12 @@
+kind = "script"
+title = "ampersands with nothing between them add nothing"
+rules = ["R-15.4-P1"]
+issues = ["SFI-369"]
+
+[[step]]
+request = { target = "/labels?&&text=a&&&second=b&" }
+expect = { status = 200, body = { json = '{"text":"a","second":"b"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "&&text=a&&&second=b&" } }
+expect = { status = 200, body = { json = '{"text":"a","second":"b"}' } }

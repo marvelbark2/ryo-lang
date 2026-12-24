@@ -1,0 +1,8 @@
+# A form names an element by the index it sent, which may be another number.
+kind = "script"
+title = "in JSON the path of a problem counts the elements from zero"
+rules = ["R-24.6-1", "R-24.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":[{"kind":"pears","count":4},{"kind":"figs","count":"x"},{"kind":5,"count":1}]}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates.1.count","code":"type","message":"{{*}}"},{"field":"crates.2.kind","code":"type","message":"{{*}}"}]}' } }

@@ -1,0 +1,5 @@
+enum Tide { ebb, flood }
+
+type Log { keeper: str = "nobody", visits: int = 1, tide: Tide = .flood, height: decimal(scale: 1) = 0.5 }
+
+post "/logs" (input: Log) with { public: true } { input }

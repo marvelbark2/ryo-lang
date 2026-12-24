@@ -1,0 +1,3 @@
+table A4Sheet { label: str }
+
+pub fn parsed(text: str) -> str { str(A4Sheet.id(text)) }

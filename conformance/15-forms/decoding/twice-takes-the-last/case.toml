@@ -1,0 +1,8 @@
+# Not the first, not the greatest, and never both.
+kind = "script"
+title = "of two values for one field the last counts"
+rules = ["R-15.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "5"], ["label", "plum"], ["label", "fig"], ["grams", "3"]] } }
+expect = { status = 200, body = { json = '{"grams":3,"label":"fig","lids":1}' } }

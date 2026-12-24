@@ -1,0 +1,5 @@
+get "/by-text" (port: str) with { public: true } { port }
+
+get "/by-number" (dock: int) with { public: true } { dock }
+
+get "/by-day" (day: date) with { public: true } { day }

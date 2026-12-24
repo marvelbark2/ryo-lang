@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a link holds a value of any type by its text form, escaped"
+rules = ["R-13.5-2", "R-24.2-P1", "R-24.2-T1-1", "R-24.2-T1-4", "R-24.2-T1-8", "R-24.2-T1-9", "R-24.2-T1-11"]
+issues = ["SFI-367"]
+
+[expect]
+tests = "pass"

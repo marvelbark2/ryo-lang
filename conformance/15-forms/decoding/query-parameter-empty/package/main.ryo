@@ -1,0 +1,7 @@
+get "/text" (port: str) with { public: true } { port }
+
+get "/number" (dock: int) with { public: true } { dock }
+
+get "/others" (port: str?, dock: int?, limit: int = 20, mark: str = "none") with { public: true } {
+  { port, dock, limit, mark }
+}

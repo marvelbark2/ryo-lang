@@ -1,0 +1,11 @@
+kind = "script"
+title = "a broken invariant is a problem with the program's message and no field"
+rules = ["R-15.4-9", "R-5.5-T1-7", "R-5.5-6", "R-24.6-T1-9", "R-24.6-3", "R-24.6-1"]
+
+[[step]]
+request = { method = "POST", target = "/spans", body = { form = [["first", "4"], ["last", "4"]] } }
+expect = { status = 200, body = { json = '{"first":4,"last":4}' } }
+
+[[step]]
+request = { method = "POST", target = "/spans", body = { form = [["first", "5"], ["last", "4"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"the first day lies behind the last"}]}' } }

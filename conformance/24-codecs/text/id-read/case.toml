@@ -1,0 +1,30 @@
+# The version bits of the last two are not those of version 7, and reading
+# does not mind (SFI-380).
+kind = "vectors"
+title = "an id is read back from the text that was written for it"
+rules = ["R-24.2-T1-10", "R-17.4-2", "R-17.4-4"]
+issues = ["SFI-380"]
+needs = ["database"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "a key"
+input = { text = "tea_pot_01jajc05z3fdesy8bch384w6hq" }
+returns = { json = '"tea_pot_01jajc05z3fdesy8bch384w6hq"' }
+
+[[vector]]
+name = "its neighbour"
+input = { text = "tea_pot_01jajc05z3fdesy8bch384w6hr" }
+returns = { json = '"tea_pot_01jajc05z3fdesy8bch384w6hr"' }
+
+[[vector]]
+name = "the greatest key"
+input = { text = "tea_pot_7zzzzzzzzzzzzzzzzzzzzzzzzz" }
+returns = { json = '"tea_pot_7zzzzzzzzzzzzzzzzzzzzzzzzz"' }
+
+[[vector]]
+name = "all zeros"
+input = { text = "tea_pot_00000000000000000000000000" }
+returns = { json = '"tea_pot_00000000000000000000000000"' }

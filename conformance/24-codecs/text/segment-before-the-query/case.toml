@@ -1,0 +1,16 @@
+kind = "script"
+title = "a path that cannot be read hides what is wrong with the query"
+rules = ["R-12.5-7", "R-12.2-10", "R-24.1-T1-1"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/quays/x?day=soon" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/quays/4?day=soon" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/quays/4?day=2026-05-01" }
+expect = { status = 200, body = { json = '"4 2026-05-01"' } }

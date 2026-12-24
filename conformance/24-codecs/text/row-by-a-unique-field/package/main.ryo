@@ -1,0 +1,8 @@
+table Lamp { number: int unique, place: str }
+
+post "/seed" with { public: true } {
+  Lamp.insert({ number: 7, place: "north" })
+  no_content()
+}
+
+get "/lamps/{lamp.number}" (lamp: Lamp) with { public: true } { lamp.place }

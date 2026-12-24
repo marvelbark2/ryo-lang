@@ -1,0 +1,8 @@
+# A name that is there already is added once more and replaces nothing.
+kind = "accept"
+title = "with_query adds a value behind those that a path has"
+rules = ["R-13.5-6", "R-13.5-2"]
+issues = ["SFI-367"]
+
+[expect]
+tests = "pass"

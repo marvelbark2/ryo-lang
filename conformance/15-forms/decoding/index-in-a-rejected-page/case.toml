@@ -1,0 +1,8 @@
+# At 1, where the element ends up in the list, the form holds nothing.
+kind = "script"
+title = "the page that shows a form again finds values and messages under the indices sent"
+rules = ["R-15.4-1", "R-15.2-T1-3", "R-15.3-2"]
+
+[[step]]
+request = { method = "POST", target = "/loads", headers = [["accept", "text/html"]], body = { form = [["crates.4.kind", "pears"], ["crates.4.count", "4"], ["crates.12.kind", "figs"], ["crates.12.count", "many"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<ul><li>figs</li><li>many</li><li>1</li><li></li><li>0</li></ul>" } }

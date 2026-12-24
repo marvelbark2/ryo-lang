@@ -1,0 +1,8 @@
+# Here it stands in an element of a list.
+kind = "script"
+title = "an optional field that no form can carry stays absent"
+rules = ["R-15.4-7", "R-24.3-T1-9"]
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { form = [["legs.0.to", "Vigo"], ["legs.0.fare", "free"], ["legs.0.extra", "1"]] } }
+expect = { status = 200, body = { json = '{"legs":[{"to":"Vigo"}]}' } }

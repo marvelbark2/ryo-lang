@@ -1,0 +1,14 @@
+table Berth {
+  mark: str
+  hidden: bool
+
+  policy read = !it.hidden
+}
+
+type Entry { berth: id<Berth>, nights: int }
+
+fn seed(mark: str, hidden: bool) -> id<Berth> { sudo { Berth.insert({ mark, hidden }).id } }
+
+post "/seed" with { public: true } { [seed("C4", false), seed("C5", true)] }
+
+post "/stays" (input: Entry) with { public: true } { input }

@@ -1,0 +1,16 @@
+kind = "script"
+title = "a required list refuses the empty hidden field whether or not a box was ticked"
+rules = ["R-15.4-3", "R-15.4-1", "R-24.6-T1-1"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/weeks", body = { form = [["open", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"open","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/weeks", body = { form = [["open", ""], ["open", "tue"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"open","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/weeks", body = { form = [["open", "tue"]] } }
+expect = { status = 200, body = { json = '{"open":["tue"]}' } }

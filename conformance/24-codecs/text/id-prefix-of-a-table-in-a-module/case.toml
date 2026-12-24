@@ -1,0 +1,22 @@
+kind = "vectors"
+title = "the module of a table is no part of the prefix of its ids"
+rules = ["R-17.4-2"]
+needs = ["database"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the name alone"
+input = { text = "crane_01jajc05z3fdesy8bch384w6hq" }
+returns = { json = '"crane_01jajc05z3fdesy8bch384w6hq"' }
+
+[[vector]]
+name = "the module too"
+input = { text = "yard_crane_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "the name in full"
+input = { text = "yard.crane_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"

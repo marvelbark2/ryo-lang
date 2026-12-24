@@ -1,0 +1,12 @@
+kind = "script"
+title = "a record and a parameter beside it both read the query"
+rules = ["R-12.4-T1-5", "R-12.4-T1-8", "R-12.4-6"]
+
+[[step]]
+request = { target = "/tides?limit=5&port=Vigo" }
+expect = { status = 200, body = { json = '{"q":{"port":"Vigo","day":null},"limit":5}' } }
+
+# The name of the record is no part of a key.
+[[step]]
+request = { target = "/tides?q.port=Vigo" }
+expect = { status = 200, body = { json = '{"q":{"port":null,"day":null},"limit":20}' } }

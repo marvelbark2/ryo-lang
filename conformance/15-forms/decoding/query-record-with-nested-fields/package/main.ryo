@@ -1,0 +1,5 @@
+type Area { north: decimal, south: decimal }
+type Stop { port: str, nights: int = 1 }
+type Search { area: Area?, stops: [Stop] = [] }
+
+get "/trips" (q: Search) with { public: true } { q }

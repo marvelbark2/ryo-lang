@@ -1,0 +1,5 @@
+enum Day { mon, tue, sun }
+
+type Week { open: [Day]?, closed: [Day] = [.sun], lit: [bool]? }
+
+post "/weeks" (input: Week) with { public: true } { input }

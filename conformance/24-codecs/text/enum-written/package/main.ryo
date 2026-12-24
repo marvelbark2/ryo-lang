@@ -1,0 +1,7 @@
+enum Board { none, half_board, full }
+
+test "each case" {
+  let b: Board = .half_board
+  expect_eq("{b}", "half_board")
+  expect_eq(Board.cases().map(c => str(c)), ["none", "half_board", "full"])
+}

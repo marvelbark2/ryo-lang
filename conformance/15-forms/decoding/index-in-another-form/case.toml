@@ -1,0 +1,10 @@
+# A sign, a letter, nothing at all, a space, a prefix, a separator, and a
+# digit of another script. None of these keys begins an element (SFI-371).
+kind = "script"
+title = "an index that is not plain digits makes the key unknown"
+rules = ["R-15.4-1", "R-15.4-6"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.5.kind", "pears"], ["crates.5.count", "4"], ["crates.-1.kind", "a"], ["crates.+6.kind", "b"], ["crates.x.kind", "c"], ["crates..kind", "d"], ["crates.7 .kind", "e"], ["crates.0x8.kind", "f"], ["crates.9_0.kind", "g"], ["crates.٩.kind", "h"]] } }
+expect = { status = 200, body = { json = '{"crates":[{"kind":"pears","count":4}]}' } }

@@ -1,0 +1,14 @@
+kind = "script"
+title = "a space outside ASCII is not dropped"
+rules = ["R-15.4-2", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+# U+00A0, the space that does not break.
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "\u00A0250"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"type","message":"{{*}}"}]}' } }
+
+# U+2003, the wide space.
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "250\u2003"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"type","message":"{{*}}"}]}' } }

@@ -1,0 +1,8 @@
+kind = "script"
+title = "a required record whose fields may all be left out needs no key"
+rules = ["R-15.4-1", "R-12.4-7", "R-15.4-4"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["guest", "Mia"]] } }
+expect = { status = 200, body = { json = '{"guest":"Mia","extras":{"towel":false,"note":null,"beds":2}}' } }

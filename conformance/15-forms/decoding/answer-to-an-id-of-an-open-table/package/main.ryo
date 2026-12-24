@@ -1,0 +1,5 @@
+table Berth { mark: str }
+
+type Entry { berth: id<Berth> }
+
+post "/stays" (input: Entry) with { public: true } { input }

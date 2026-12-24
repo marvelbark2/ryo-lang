@@ -1,0 +1,11 @@
+kind = "script"
+title = "one key inside a nullable record asks for the rest of it"
+rules = ["R-15.4-1", "R-12.4-7", "R-24.6-1"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["name", "north"], ["spare.litres", "40"], ["spare.maker", "Orr"]] } }
+expect = { status = 200, body = { json = '{"name":"north","spare":{"litres":40,"maker":"Orr"}}' } }
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["name", "north"], ["spare.litres", "40"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"spare.maker","code":"required","message":"{{*}}"}]}' } }

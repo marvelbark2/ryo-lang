@@ -1,0 +1,5 @@
+type Label { text: str }
+
+post "/labels" (input: Label) with { public: true } { input }
+
+get "/labels" (text: str) with { public: true } { text }

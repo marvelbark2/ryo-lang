@@ -1,0 +1,7 @@
+type Entry { pin: secret }
+
+fn seen(pin: secret) -> str { pin.reveal() }
+
+post "/entries" (input: Entry) with { public: true } { seen(input.pin) }
+
+get "/entries" (pin: secret) with { public: true } { seen(pin) }

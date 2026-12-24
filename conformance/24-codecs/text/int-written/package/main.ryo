@@ -1,0 +1,7 @@
+let greatest = 9223372036854775807
+
+test "the ends and the middle" {
+  expect_eq(str(greatest), "9223372036854775807")
+  expect_eq(str(-greatest - 1), "-9223372036854775808")
+  expect_eq("{0} {-0} {-12} {1000000}", "0 0 -12 1000000")
+}

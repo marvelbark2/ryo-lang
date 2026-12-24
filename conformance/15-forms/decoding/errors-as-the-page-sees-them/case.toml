@@ -1,0 +1,15 @@
+kind = "script"
+title = "a page can ask for the messages of one field, of none, and whether there are any"
+rules = ["R-15.2-T1-4", "R-15.2-T1-5", "R-15.2-T1-6", "R-15.2-T1-7", "R-15.3-1"]
+
+[[step]]
+request = { target = "/spans" }
+expect = { status = 200, body = { html = "<main><b>0</b><b>0</b><b></b><b>0</b></main>" } }
+
+[[step]]
+request = { method = "POST", target = "/spans", headers = [["accept", "text/html"]], body = { form = [["first", "x"], ["last", "4"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><h1>Again</h1><b>1</b><b>0</b><b></b><b>1</b></main>" } }
+
+[[step]]
+request = { method = "POST", target = "/spans", headers = [["accept", "text/html"]], body = { form = [["first", "5"], ["last", "4"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><h1>Again</h1><b>0</b><b>0</b><b>the first day lies behind the last</b><b>1</b></main>" } }

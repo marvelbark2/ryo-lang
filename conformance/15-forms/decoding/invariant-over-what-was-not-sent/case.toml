@@ -1,0 +1,15 @@
+kind = "script"
+title = "an invariant sees defaults, nulls and unticked boxes"
+rules = ["R-15.4-9", "R-15.4-4", "R-12.4-7"]
+
+[[step]]
+request = { method = "POST", target = "/parcels", body = { form = [["weight", "10"]] } }
+expect = { status = 200, body = { json = '{"weight":10,"most":10,"gift":false,"card":null}' } }
+
+[[step]]
+request = { method = "POST", target = "/parcels", body = { form = [["weight", "11"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"too heavy"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/parcels", body = { form = [["weight", "9"], ["gift", "on"], ["card", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"a gift needs a card"}]}' } }

@@ -1,0 +1,8 @@
+# An absent field is not written at all, where a null would be.
+kind = "script"
+title = "an empty value for an optional field leaves the field absent"
+rules = ["R-15.4-3", "R-24.3-T1-9"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["span", ""], ["tail", ""]] } }
+expect = { status = 200, body = { json = '{"flown":false}' } }

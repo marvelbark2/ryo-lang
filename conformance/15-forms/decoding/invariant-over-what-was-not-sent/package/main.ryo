@@ -1,0 +1,10 @@
+type Parcel {
+  weight: int
+  most: int = 10
+  gift: bool
+  card: str?
+  require weight <= most else "too heavy"
+  require !gift || card != null else "a gift needs a card"
+}
+
+post "/parcels" (input: Parcel) with { public: true } { input }

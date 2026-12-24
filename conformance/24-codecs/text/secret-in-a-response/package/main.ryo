@@ -1,0 +1,1 @@
+get "/pin" (pin: secret) with { public: true } { pin }

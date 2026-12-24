@@ -1,0 +1,12 @@
+kind = "script"
+title = "a key without an equals sign has the empty value"
+rules = ["R-15.4-P1", "R-15.4-3"]
+issues = ["SFI-369"]
+
+[[step]]
+request = { target = "/labels?count&text" }
+expect = { status = 200, body = { json = '{"text":"","count":null}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text&count" } }
+expect = { status = 200, body = { json = '{"text":"","count":null}' } }

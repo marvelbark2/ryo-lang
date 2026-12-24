@@ -1,0 +1,7 @@
+kind = "script"
+title = "a date stands in markup and in an attribute by its text form"
+rules = ["R-24.2-T1-7", "R-14.3-T1-2", "R-14.3-T2-4"]
+
+[[step]]
+request = { target = "/2026-05-01" }
+expect = { status = 200, body = { html = '<p data-day="2026-05-01">2026-05-01</p>' } }

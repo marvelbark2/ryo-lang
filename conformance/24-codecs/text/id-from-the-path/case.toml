@@ -1,0 +1,30 @@
+# No row has the key. The table can be read by everybody, so nobody looks.
+kind = "script"
+title = "a segment for an id has to be the text of an id of that table"
+rules = ["R-24.2-T1-10", "R-12.4-1", "R-12.2-10", "R-17.4-2"]
+issues = ["SF-19"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/pots/tea_pot_01jajc05z3fdesy8bch384w6hq" }
+expect = { status = 200, body = { json = '"tea_pot_01jajc05z3fdesy8bch384w6hq"' } }
+
+[[step]]
+request = { target = "/pots/%74ea%5Fpot_01jajc05z3fdesy8bch384w6hq" }
+expect = { status = 200, body = { json = '"tea_pot_01jajc05z3fdesy8bch384w6hq"' } }
+
+[[step]]
+request = { target = "/pots/tea_pot_01JAJC05Z3FDESY8BCH384W6HQ" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/pots/cup_01jajc05z3fdesy8bch384w6hq" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/pots/01jajc05z3fdesy8bch384w6hq" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/pots/tea_pot_1jajc05z3fdesy8bch384w6hq" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

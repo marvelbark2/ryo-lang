@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a value in a link fills one segment, whatever signs it has"
+rules = ["R-13.5-2", "R-24.2-P1"]
+issues = ["SFI-367"]
+
+[expect]
+tests = "pass"

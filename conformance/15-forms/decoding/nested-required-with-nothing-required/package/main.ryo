@@ -1,0 +1,4 @@
+type Extras { towel: bool, note: str?, beds: int = 2 }
+type Stay { guest: str, extras: Extras }
+
+post "/stays" (input: Stay) with { public: true } { input }

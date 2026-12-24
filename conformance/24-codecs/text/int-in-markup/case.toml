@@ -1,0 +1,7 @@
+kind = "script"
+title = "an int stands in the content and in an attribute of an element by its text form"
+rules = ["R-24.2-T1-2", "R-14.3-T1-2", "R-14.3-T2-4"]
+
+[[step]]
+request = { target = "/" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<td data-value="-40" title="-40 degrees">-40</td>' } }

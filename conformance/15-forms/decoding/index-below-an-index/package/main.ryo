@@ -1,0 +1,5 @@
+type Cabin { beds: int }
+type Deck { name: str, cabins: [Cabin] }
+type Ferry { decks: [Deck] }
+
+post "/ferries" (input: Ferry) with { public: true } { input }

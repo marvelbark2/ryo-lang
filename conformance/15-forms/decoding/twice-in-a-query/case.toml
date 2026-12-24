@@ -1,0 +1,7 @@
+kind = "script"
+title = "of two values for one query parameter the last counts"
+rules = ["R-15.4-5", "R-12.4-T1-8"]
+
+[[step]]
+request = { target = "/tides?port=Brest&port=Vigo&day=4&day=9" }
+expect = { status = 200, body = { json = '"Vigo 9"' } }

@@ -1,0 +1,1 @@
+fn packed(pin: secret) -> json { to_json(pin) }

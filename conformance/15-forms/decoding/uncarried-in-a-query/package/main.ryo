@@ -1,0 +1,5 @@
+enum Fare { free, pass(number: str) }
+
+type Filter { fare: Fare?, counts: map<str, int> = [:], to: str }
+
+get "/trips" (q: Filter) with { public: true } { q }

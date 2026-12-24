@@ -1,0 +1,13 @@
+# Read as the header says, the first text would have two characters after
+# `caf`.
+kind = "script"
+title = "a form that names another charset is still read as UTF-8"
+rules = ["R-15.4-P1", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded; charset=iso-8859-1"]], body = { text = "text=caf%C3%A9" } }
+expect = { status = 200, body = { json = '{"text":"café","second":"none"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded; charset=iso-8859-1"]], body = { text = "text=caf%E9" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

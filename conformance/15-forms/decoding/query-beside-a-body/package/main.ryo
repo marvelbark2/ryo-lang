@@ -1,0 +1,3 @@
+type Berth { mark: str, metres: int = 1 }
+
+post "/berths" (input: Berth, notify: bool = true) with { public: true } { { input, notify } }

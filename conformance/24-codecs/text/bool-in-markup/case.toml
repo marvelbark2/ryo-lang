@@ -1,0 +1,8 @@
+# A string with a hole takes one, so `{"{lit}"}` would do.
+# Refused at package/main.ryo:1:34, `lit`.
+kind = "reject"
+title = "a bool cannot be shown in the content of an element"
+rules = ["R-14.3-P3"]
+
+[expect]
+rejected_by = ["R-14.3-P3"]

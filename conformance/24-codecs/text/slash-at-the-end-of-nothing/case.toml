@@ -1,0 +1,19 @@
+kind = "script"
+title = "a slash at the end is not forgiven where the path without it has no route of the method"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/nowhere/" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/quays//" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { method = "POST", target = "/quays/" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/quays" }
+expect = { status = 200, body = { json = '"quays"' } }

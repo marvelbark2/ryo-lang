@@ -1,0 +1,1 @@
+pub fn parsed(text: str) -> Path { Path.parse(text) }

@@ -1,0 +1,14 @@
+get "/at/{v}" (v: str) with { public: true } { v }
+
+fn link(v: str) -> Path { "/at/{v}" }
+
+test "kept" {
+  expect_eq(str(link("AZaz09-._~")), "/at/AZaz09-._~")
+}
+
+test "encoded" {
+  expect_eq(str(link("a b+c")), "/at/a%20b%2Bc")
+  expect_eq(str(link("!$&'()*,;:@")), "/at/%21%24%26%27%28%29%2A%2C%3B%3A%40")
+  expect_eq(str(link("café €")), "/at/caf%C3%A9%20%E2%82%AC")
+  expect_eq(str(link("\n")), "/at/%0A")
+}

@@ -1,0 +1,1 @@
+get "/" (v: float) with { public: true } { <b data-v={v}>{v}</b> }

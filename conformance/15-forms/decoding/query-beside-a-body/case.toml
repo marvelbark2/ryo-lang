@@ -1,0 +1,12 @@
+# Neither looks into the other's place.
+kind = "script"
+title = "on an unsafe route the record comes from the body and the rest from the query"
+rules = ["R-12.4-T1-5", "R-12.4-T1-8"]
+
+[[step]]
+request = { method = "POST", target = "/berths?notify=off&metres=9", body = { form = [["mark", "C4"], ["notify", "on"]] } }
+expect = { status = 200, body = { json = '{"input":{"mark":"C4","metres":1},"notify":false}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths?mark=C4", body = { form = [["metres", "9"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"required","message":"{{*}}"}]}' } }

@@ -1,0 +1,12 @@
+kind = "script"
+title = "an empty value for a defaulted bool counts as absent, which in a body is false"
+rules = ["R-15.4-3", "R-15.4-4"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", ""]] } }
+expect = { status = 200, body = { json = '{"flown":false}' } }
+
+# A query keeps the default.
+[[step]]
+request = { target = "/kites?flown=" }
+expect = { status = 200, body = { json = '{"flown":true}' } }

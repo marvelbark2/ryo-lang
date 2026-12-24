@@ -1,0 +1,8 @@
+# The code is not the one for unreadable text.
+kind = "script"
+title = "a required field that is no text is missing when its value is empty"
+rules = ["R-15.4-3", "R-24.6-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/logs", body = { form = [["visits", ""], ["height", ""], ["drift", ""], ["on", ""], ["at", ""], ["lasted", ""], ["tide", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"visits","code":"required","message":"{{*}}"},{"field":"height","code":"required","message":"{{*}}"},{"field":"drift","code":"required","message":"{{*}}"},{"field":"on","code":"required","message":"{{*}}"},{"field":"at","code":"required","message":"{{*}}"},{"field":"lasted","code":"required","message":"{{*}}"},{"field":"tide","code":"required","message":"{{*}}"}]}' } }

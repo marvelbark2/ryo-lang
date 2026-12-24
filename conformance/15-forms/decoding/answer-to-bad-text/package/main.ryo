@@ -1,0 +1,9 @@
+type Berth { mark: str }
+
+fn Again(form: Form<Berth>) -> html { <p>again</p> }
+
+fn Sorry(error: Error) -> html { <p>{error.name} {error.status}</p> }
+
+group "/harbour" with { error_page: Sorry } {
+  post "/berths" (input: Berth) with { public: true, invalid: Again } { input }
+}

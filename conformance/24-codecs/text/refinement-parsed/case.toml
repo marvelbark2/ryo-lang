@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "the parse function of a named refinement reads the text and then holds it to the condition"
+rules = ["R-5.13-4", "R-5.13-T1-2", "R-5.5-7"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "sound"
+input = { text = "C42" }
+returns = { json = '"C42"' }
+
+[[vector]]
+name = "too long"
+input = { text = "C421" }
+throws = "Invalid"
+
+[[vector]]
+name = "another pattern"
+input = { text = "c4" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space behind"
+input = { text = "C4 " }
+throws = "Invalid"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"

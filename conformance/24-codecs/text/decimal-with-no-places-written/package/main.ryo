@@ -1,0 +1,8 @@
+type Whole = decimal(scale: 0)
+
+fn shown(x: Whole) -> str { str(x) }
+
+test "no point" {
+  expect_eq(shown(7), "7")
+  expect_eq(shown(-120), "-120")
+}

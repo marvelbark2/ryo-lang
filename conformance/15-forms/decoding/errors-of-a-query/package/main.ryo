@@ -1,0 +1,3 @@
+type Filter { port: str(2..), day: date, limit: int(1..50) = 20 }
+
+get "/tides" (q: Filter) with { public: true } { q }

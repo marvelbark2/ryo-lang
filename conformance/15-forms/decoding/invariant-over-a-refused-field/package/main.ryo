@@ -1,0 +1,7 @@
+type Span {
+  first: int(0..)
+  last: int
+  require first <= last else "the first day lies behind the last"
+}
+
+post "/spans" (input: Span) with { public: true } { input }

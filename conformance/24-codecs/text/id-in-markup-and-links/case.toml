@@ -1,0 +1,8 @@
+kind = "script"
+title = "an id stands in markup and in a link by its text form"
+rules = ["R-24.2-T1-10", "R-14.3-T1-2", "R-13.5-2"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/pots/tea_pot_01jajc05z3fdesy8bch384w6hq" }
+expect = { status = 200, body = { html = '<a id="tea_pot_01jajc05z3fdesy8bch384w6hq" href="/pots/tea_pot_01jajc05z3fdesy8bch384w6hq">tea_pot_01jajc05z3fdesy8bch384w6hq</a>' } }

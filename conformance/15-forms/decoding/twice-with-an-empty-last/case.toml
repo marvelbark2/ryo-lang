@@ -1,0 +1,11 @@
+kind = "script"
+title = "an empty last value is the value, whatever came before"
+rules = ["R-15.4-5", "R-15.4-3"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "5"], ["label", "plum"], ["lids", "4"], ["label", ""], ["lids", ""]] } }
+expect = { status = 200, body = { json = '{"grams":5,"label":null,"lids":1}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "5"], ["grams", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"required","message":"{{*}}"}]}' } }

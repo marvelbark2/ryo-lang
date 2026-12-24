@@ -1,0 +1,7 @@
+kind = "script"
+title = "a repeated key fills a list of a nested record"
+rules = ["R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { form = [["crew.names", "Ola"], ["names", "Tern"], ["crew.names", "Per"]] } }
+expect = { status = 200, body = { json = '{"crew":{"names":["Ola","Per"]},"names":["Tern"]}' } }

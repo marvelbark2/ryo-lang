@@ -1,0 +1,9 @@
+# Texts too: the field `keeper` is null and not the empty text, and the length
+# of `code` is not looked at.
+kind = "script"
+title = "an empty value for a nullable field of any type is null"
+rules = ["R-15.4-3"]
+
+[[step]]
+request = { method = "POST", target = "/logs", body = { form = [["keeper", ""], ["code", ""], ["visits", ""], ["height", ""], ["drift", ""], ["on", ""], ["at", ""], ["lasted", ""], ["tide", ""], ["calm", ""]] } }
+expect = { status = 200, body = { json = '{"keeper":null,"code":null,"visits":null,"height":null,"drift":null,"on":null,"at":null,"lasted":null,"tide":null,"calm":null}' } }

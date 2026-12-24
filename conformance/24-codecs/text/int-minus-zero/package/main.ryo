@@ -1,0 +1,3 @@
+get "/read" (v: int) with { public: true } { v }
+
+get "/at/{v}" (v: int) with { public: true } { v }

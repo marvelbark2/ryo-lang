@@ -1,0 +1,7 @@
+kind = "script"
+title = "a field with a default takes it when its value is empty"
+rules = ["R-15.4-3", "R-5.4-4"]
+
+[[step]]
+request = { method = "POST", target = "/logs", body = { form = [["keeper", ""], ["visits", ""], ["tide", ""], ["height", ""]] } }
+expect = { status = 200, body = { json = '{"keeper":"nobody","visits":1,"tide":"flood","height":"0.5"}' } }

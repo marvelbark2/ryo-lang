@@ -1,0 +1,15 @@
+kind = "script"
+title = "put, patch and delete read a form body as post does"
+rules = ["R-12.4-T1-5", "R-15.4-P1"]
+
+[[step]]
+request = { method = "PUT", target = "/berths", body = { form = [["mark", "C4"]] } }
+expect = { status = 200, body = { json = '{"mark":"C4","covered":false}' } }
+
+[[step]]
+request = { method = "PATCH", target = "/berths", body = { form = [["mark", "C4"]] } }
+expect = { status = 200, body = { json = '{"mark":"C4","covered":false}' } }
+
+[[step]]
+request = { method = "DELETE", target = "/berths", body = { form = [["mark", "C4"]] } }
+expect = { status = 200, body = { json = '{"mark":"C4","covered":false}' } }

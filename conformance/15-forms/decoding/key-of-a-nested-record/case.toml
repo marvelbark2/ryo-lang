@@ -1,0 +1,7 @@
+kind = "script"
+title = "a dot in a key leads into a record, to any depth"
+rules = ["R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["tank.valve.maker", "Orr"], ["name", "north"], ["tank.litres", "80"], ["tank.valve.turns", "3"]] } }
+expect = { status = 200, body = { json = '{"name":"north","tank":{"litres":80,"valve":{"turns":3,"maker":"Orr"}}}' } }

@@ -1,0 +1,1 @@
+get "/" (at: time) with { public: true } { <p data-at={at}>{at}</p> }

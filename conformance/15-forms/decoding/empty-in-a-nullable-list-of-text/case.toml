@@ -1,0 +1,20 @@
+kind = "script"
+title = "empty texts add nothing to a nullable list, but a blank is a text"
+rules = ["R-15.4-3", "R-15.4-1", "R-15.4-2"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", ""], ["marks", "1"]] } }
+expect = { status = 200, body = { json = '{"marks":["1"]}' } }
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", ""], ["marks", ""]] } }
+expect = { status = 200, body = { json = '{"marks":null}' } }
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", ""]] } }
+expect = { status = 200, body = { json = '{"marks":null}' } }
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", " "]] } }
+expect = { status = 200, body = { json = '{"marks":[" "]}' } }

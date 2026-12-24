@@ -1,0 +1,3 @@
+get "/at/{v}" (v: str) with { public: true } { v }
+
+post "/go" (to: str) with { public: true } { redirect("/at/{to}") }

@@ -1,0 +1,4 @@
+type Tank { litres: int, turns: int }
+type Boiler { name: str, tank: Tank, age: int }
+
+post "/boilers" (input: Boiler) with { public: true } { input }

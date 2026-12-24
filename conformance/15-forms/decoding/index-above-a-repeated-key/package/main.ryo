@@ -1,0 +1,4 @@
+type Row { seats: [int] }
+type Hall { rows: [Row] }
+
+post "/halls" (input: Hall) with { public: true } { input }

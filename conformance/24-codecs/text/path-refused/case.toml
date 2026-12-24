@@ -1,0 +1,46 @@
+kind = "vectors"
+title = "a text that could lead out of the application is no path"
+rules = ["R-24.2-T1-12", "R-13.5-1", "R-13.5-5"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"
+
+[[vector]]
+name = "no slash in front"
+input = { text = "quays/4" }
+throws = "Invalid"
+
+[[vector]]
+name = "a query alone"
+input = { text = "?x=1" }
+throws = "Invalid"
+
+[[vector]]
+name = "an address"
+input = { text = "https://harbour.test/" }
+throws = "Invalid"
+
+[[vector]]
+name = "two slashes in front"
+input = { text = "//harbour.test/a" }
+throws = "Invalid"
+
+[[vector]]
+name = "a backslash behind the slash"
+input = { text = '/\harbour.test' }
+throws = "Invalid"
+
+[[vector]]
+name = "a backslash further on"
+input = { text = '/a\b' }
+throws = "Invalid"
+
+[[vector]]
+name = "a script"
+input = { text = "javascript:alert(1)" }
+throws = "Invalid"

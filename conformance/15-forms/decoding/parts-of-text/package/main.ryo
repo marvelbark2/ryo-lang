@@ -1,0 +1,5 @@
+type Keeper { name: str }
+
+type Hive { keeper: Keeper, frames: int = 8, tags: [str], painted: bool = true }
+
+post "/hives" (input: Hive) with { public: true } { input }

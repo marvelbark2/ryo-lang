@@ -1,0 +1,12 @@
+kind = "script"
+title = "a key with a dot at an end or two in a row names nothing"
+rules = ["R-15.4-1", "R-15.4-6"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [[".name", "north"], ["name.", "south"], ["tank..litres", "80"], [".", "1"], ["tank.", "2"], ["", "3"]] } }
+expect = { status = 200, body = { json = '{"name":null,"tank":null}' } }
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["name", "north"], ["name.", "south"]] } }
+expect = { status = 200, body = { json = '{"name":"north","tank":null}' } }

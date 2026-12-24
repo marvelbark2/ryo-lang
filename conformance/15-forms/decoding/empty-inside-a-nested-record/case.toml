@@ -1,0 +1,11 @@
+kind = "script"
+title = "the rules for empty values hold inside a nested record"
+rules = ["R-15.4-3", "R-24.6-1"]
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["tank.litres", "9"], ["tank.maker", ""], ["tank.note", ""], ["tank.turns", ""]] } }
+expect = { status = 200, body = { json = '{"tank":{"litres":9,"maker":"","note":null,"turns":4}}' } }
+
+[[step]]
+request = { method = "POST", target = "/boilers", body = { form = [["tank.litres", ""], ["tank.maker", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tank.litres","code":"required","message":"{{*}}"}]}' } }

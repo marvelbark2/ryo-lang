@@ -1,0 +1,8 @@
+# People do not read PT1H30M.
+# Refused at package/main.ryo:1:41, `length`.
+kind = "reject"
+title = "a duration cannot be shown in the content of an element"
+rules = ["R-14.3-P3"]
+
+[expect]
+rejected_by = ["R-14.3-P3"]

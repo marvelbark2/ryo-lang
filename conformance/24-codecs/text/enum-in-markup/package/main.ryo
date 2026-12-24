@@ -1,0 +1,5 @@
+enum Board { none, half_board, full }
+
+get "/" with { public: true } {
+  <ul>{for b in Board.cases() { <li id="board-{b}" data-board={b}>{b}</li> }}</ul>
+}

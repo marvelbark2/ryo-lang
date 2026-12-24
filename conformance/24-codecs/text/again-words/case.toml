@@ -1,0 +1,7 @@
+kind = "accept"
+title = "words, cases, ids and addresses are the same after writing and reading"
+rules = ["R-24.2-T1-1", "R-24.2-T1-11", "R-24.2-T1-10", "R-24.2-T1-12", "R-5.13-4", "R-17.4-4", "R-13.5-7"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

@@ -322,6 +322,8 @@
 "04-names/visibility/surface-of-a-package" = "T-TL-05"
 
 # Routes: what only the whole table of them shows, what a safe one may do, and where there is a request.
+"24-codecs/text/decimal-in-the-path" = "T-WB-01"
+"24-codecs/text/time-in-the-path" = "T-WB-01"
 "11-execution/atoms/reject-set-in-a-producer-of-a-safe-route" = "T-WB-02"
 "11-execution/atoms/reject-set-in-a-safe-route" = "T-WB-02"
 "11-execution/atoms/reject-update-through-a-function-in-a-safe-route" = "T-WB-02"
@@ -357,3 +359,19 @@
 "11-execution/parallel/reject-write-in-a-transaction-block" = "T-DA-07"
 "11-execution/parallel/reject-write-in-the-block-of-a-list" = "T-DA-07"
 "11-execution/parallel/reject-write-through-a-function" = "T-DA-07"
+
+# What has a text form, and where it may be written.
+"24-codecs/text/bool-in-markup" = "T-WB-04"
+"24-codecs/text/duration-in-markup" = "T-WB-04"
+"24-codecs/text/link-from-text" = "T-WB-04"
+"24-codecs/text/secret-as-json" = "T-SE-04"
+"24-codecs/text/secret-as-text" = "T-SE-04"
+"24-codecs/text/secret-in-a-link" = "T-SE-04"
+"24-codecs/text/secret-in-a-response" = "T-WB-03"
+"24-codecs/text/secret-in-an-attribute" = "T-WB-04"
+"24-codecs/text/secret-in-markup" = "T-WB-04"
+"24-codecs/text/secret-inside-a-response" = "T-WB-03"
+
+# Names of fields that a page asks a form for.
+"15-forms/decoding/reject-value-of-no-field" = "T-WB-05"
+"15-forms/decoding/reject-value-without-an-index" = "T-WB-05"

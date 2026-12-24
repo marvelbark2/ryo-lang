@@ -1,0 +1,7 @@
+get "/at/{v}" (v: str) with { public: true } { v }
+
+fn link(v: str) -> Path { "/at/{v}" }
+
+test "the origin" {
+  expect_eq(str(absolute(link("a/b"))), "http://case.test/at/a%2Fb")
+}

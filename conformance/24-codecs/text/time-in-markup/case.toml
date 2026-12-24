@@ -1,0 +1,7 @@
+kind = "script"
+title = "a time stands in markup in UTC with all of its digits"
+rules = ["R-24.2-T1-8", "R-14.3-T1-2", "R-14.3-T2-4"]
+
+[[step]]
+request = { target = "/?at=2026-05-01T08:00:00%2B02:00" }
+expect = { status = 200, body = { html = '<p data-at="2026-05-01T06:00:00.000000Z">2026-05-01T06:00:00.000000Z</p>' } }

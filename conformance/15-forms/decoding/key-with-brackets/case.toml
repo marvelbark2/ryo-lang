@@ -1,0 +1,9 @@
+# Other systems nest with brackets. Here such a key is one that names no
+# field.
+kind = "script"
+title = "brackets in a key have no meaning"
+rules = ["R-15.4-1", "R-15.4-6"]
+
+[[step]]
+request = { method = "POST", target = "/plans", body = { form = [["colours[]", "red"], ["rows[0][seat]", "1"], ["rows[0].seat", "2"], ["stage[seat]", "3"]] } }
+expect = { status = 200, body = { json = '{"colours":[],"rows":[],"stage":null}' } }

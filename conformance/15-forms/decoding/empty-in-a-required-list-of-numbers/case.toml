@@ -1,0 +1,22 @@
+# Whether two values with the same problem at one key are one problem or two is not
+# said, so the second answer leaves room for both.
+kind = "script"
+title = "an empty value in a required list of numbers is a missing number"
+rules = ["R-15.4-3", "R-15.4-1", "R-15.4-2", "R-24.6-T1-1"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", ""], ["marks", "1"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"marks","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", ""], ["marks", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"marks","code":"required","message":"{{*}}"}{{*}}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"marks","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", " "]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"marks","code":"required","message":"{{*}}"}]}' } }

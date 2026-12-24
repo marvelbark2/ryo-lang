@@ -1,0 +1,5 @@
+table TeaPot { label: str }
+
+get "/pots/{pot}" (pot: id<TeaPot>) with { public: true } {
+  <a id={pot} href="/pots/{pot}">{pot}</a>
+}

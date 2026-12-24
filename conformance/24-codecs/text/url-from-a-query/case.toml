@@ -1,0 +1,24 @@
+kind = "script"
+title = "a Url in a query is read by the rules of its type"
+rules = ["R-24.2-T1-12", "R-13.5-1", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/read?v=https%3A%2F%2Fharbour.test%2Fa%3Fb%3D1" }
+expect = { status = 200, body = { json = '"https://harbour.test/a?b=1"' } }
+
+[[step]]
+request = { target = "/read?v=mailto:ann@harbour.test" }
+expect = { status = 200, body = { json = '"mailto:ann@harbour.test"' } }
+
+[[step]]
+request = { target = "/read?v=/a" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=javascript:alert(1)" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=harbour.test" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"type","message":"{{*}}"}]}' } }

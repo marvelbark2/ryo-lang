@@ -1,0 +1,7 @@
+type Nest { name: str?, inner: Nest? }
+
+fn depth(n: Nest) -> int {
+  if n.inner == null { 1 } else { 1 + depth(n.inner) }
+}
+
+post "/nests" (input: Nest) with { public: true } { depth(input) }

@@ -1,0 +1,14 @@
+type Crate { kind: str, count: int }
+type Load { crates: [Crate] }
+
+fn Again(form: Form<Load>) -> html {
+  <ul>
+    <li>{form.value("crates.12.kind")}</li>
+    <li>{form.value("crates.12.count")}</li>
+    <li>{form.errors("crates.12.count").len()}</li>
+    <li>{form.value("crates.1.count")}</li>
+    <li>{form.errors("crates.1.count").len()}</li>
+  </ul>
+}
+
+post "/loads" (input: Load) with { public: true, invalid: Again } { input }

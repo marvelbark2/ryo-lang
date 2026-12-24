@@ -1,0 +1,4 @@
+type Crew { names: [str] }
+type Boat { crew: Crew, names: [str] }
+
+post "/boats" (input: Boat) with { public: true } { input }

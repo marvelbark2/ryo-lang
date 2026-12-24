@@ -1,0 +1,1 @@
+get "/quays/{number}" (number: int, day: date) with { public: true } { "{number} {day}" }

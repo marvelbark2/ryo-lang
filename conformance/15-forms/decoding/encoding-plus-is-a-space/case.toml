@@ -1,0 +1,16 @@
+kind = "script"
+title = "a plus sign is a space in a query and in a form, in keys too"
+rules = ["R-15.4-P1"]
+
+[[step]]
+request = { target = "/labels?text=a+b++c" }
+expect = { status = 200, body = { json = '"a b  c"' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=a+b%20c" } }
+expect = { status = 200, body = { json = '{"text":"a b c"}' } }
+
+# The key is `te xt`, which names no field.
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "te+xt=a" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"text","code":"required","message":"{{*}}"}]}' } }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "a body of another media type is not looked at"
+rules = ["R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["content-type", "text/plain"]], body = { text = "mark=C4&metres=12" } }
+expect = { status = 415, body = { json = '{"type":"urn:ryo:error:unsupported_media_type","title":"unsupported media type","status":415,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["content-type", "application/xml"]], body = { text = "mark=&metres=x" } }
+expect = { status = 415, body = { json = '{"type":"urn:ryo:error:unsupported_media_type","title":"unsupported media type","status":415,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

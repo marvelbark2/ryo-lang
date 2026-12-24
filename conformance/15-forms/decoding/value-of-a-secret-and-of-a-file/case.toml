@@ -1,0 +1,13 @@
+# Not the name of the file either.
+kind = "script"
+title = "a page that shows a form again gets neither the secret nor anything of the file"
+rules = ["R-15.2-T1-3", "R-15.3-2", "R-15.5-1"]
+issues = ["SFI-372"]
+
+[[step]]
+request = { method = "POST", target = "/scans", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nlong\r\n--edge\r\nContent-Disposition: form-data; name=\"pin\"\r\n\r\n4711\r\n--edge\r\nContent-Disposition: form-data; name=\"data\"; filename=\"a.txt\"\r\n\r\n12345\r\n--edge--\r\n" } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><b>long</b><b></b><b></b><i>name length</i></main>" } }
+
+[[step]]
+request = { method = "POST", target = "/scans", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"pin\"\r\n\r\n4711\r\n--edge\r\nContent-Disposition: form-data; name=\"data\"\r\n\r\n12345\r\n--edge--\r\n" } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><b>a</b><b></b><b></b><i>data type</i></main>" } }

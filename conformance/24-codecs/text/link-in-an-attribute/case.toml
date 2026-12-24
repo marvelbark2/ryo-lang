@@ -1,0 +1,8 @@
+kind = "script"
+title = "a link in an attribute is encoded for the address first and then for the markup"
+rules = ["R-13.5-2", "R-14.3-T2-1", "R-14.3-2", "R-14.8-10"]
+issues = ["SFI-367"]
+
+[[step]]
+request = { target = "/search?q=a%26%22b%3C" }
+expect = { status = 200, body = { html = '<a href="/search?q=a%26%22b%3C&amp;page=2">a&amp;"b&lt;</a>' } }

@@ -1,0 +1,20 @@
+enum Tide { ebb, flood }
+
+table TeaPot { label: str }
+
+test "bool and enum" {
+  for x in [true, false] { expect_eq(bool.parse(str(x)), x) }
+  for x in Tide.cases() { expect_eq(Tide.parse(str(x)), x) }
+}
+
+test "id" {
+  let x = TeaPot.insert({ label: "blue" }).id
+  expect_eq(TeaPot.id(str(x)), x)
+}
+
+test "Path and Url" {
+  let p = Path.parse("/a%2Fb?c=d")
+  let u = Url.parse("https://harbour.test/a?b#c")
+  expect_eq(Path.parse(str(p)), p)
+  expect_eq(Url.parse(str(u)), u)
+}

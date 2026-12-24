@@ -1,0 +1,33 @@
+# Two of the offsets move the time to another day, one of them to another
+# year.
+kind = "script"
+title = "a time may come with any offset and is answered in UTC, always to the microsecond"
+rules = ["R-24.2-T1-8", "R-6.8-1"]
+
+[[step]]
+request = { target = "/read?v=2026-05-01T06:00:00Z" }
+expect = { status = 200, body = { json = '"2026-05-01T06:00:00.000000Z"' } }
+
+[[step]]
+request = { target = "/read?v=2026-05-01T06:00:00.5Z" }
+expect = { status = 200, body = { json = '"2026-05-01T06:00:00.500000Z"' } }
+
+[[step]]
+request = { target = "/read?v=2026-05-01T06:00:00.123456Z" }
+expect = { status = 200, body = { json = '"2026-05-01T06:00:00.123456Z"' } }
+
+[[step]]
+request = { target = "/read?v=2026-05-01T06:00:00%2B05:45" }
+expect = { status = 200, body = { json = '"2026-05-01T00:15:00.000000Z"' } }
+
+[[step]]
+request = { target = "/read?v=2026-12-31T20:30:00-03:30" }
+expect = { status = 200, body = { json = '"2027-01-01T00:00:00.000000Z"' } }
+
+[[step]]
+request = { target = "/read?v=2024-03-01T00:59:59%2B01:00" }
+expect = { status = 200, body = { json = '"2024-02-29T23:59:59.000000Z"' } }
+
+[[step]]
+request = { target = "/read?v=2026-05-01T06:00:00-00:00" }
+expect = { status = 200, body = { json = '"2026-05-01T06:00:00.000000Z"' } }

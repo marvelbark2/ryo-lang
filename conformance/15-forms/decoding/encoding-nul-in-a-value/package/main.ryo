@@ -1,0 +1,1 @@
+get "/length" (text: str) with { public: true } { text.len() }

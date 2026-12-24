@@ -1,0 +1,7 @@
+enum Tide { ebb, flood }
+
+get "/number" (dock: int) with { public: true } { dock }
+
+get "/day" (day: date) with { public: true } { day }
+
+get "/tide" (tide: Tide) with { public: true } { tide }

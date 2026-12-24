@@ -1,0 +1,7 @@
+kind = "script"
+title = "an empty text that is too short is refused for its length and is not missing"
+rules = ["R-15.4-3", "R-24.6-T1-4"]
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["text", ""], ["note", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"text","code":"length","message":"{{*}}"}]}' } }

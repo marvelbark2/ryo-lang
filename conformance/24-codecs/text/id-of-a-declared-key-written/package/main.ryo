@@ -1,0 +1,8 @@
+table Quay { mark: str(1..6) key }
+
+table Shelf { number: int key }
+
+test "no prefix" {
+  expect_eq(str(Quay.id("N 4/b")), "N 4/b")
+  expect_eq("{Shelf.id(-3)} {Shelf.id(0)}", "-3 0")
+}

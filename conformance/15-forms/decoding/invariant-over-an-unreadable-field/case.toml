@@ -1,0 +1,12 @@
+kind = "script"
+title = "an invariant is not judged while a field of its record cannot be read"
+rules = ["R-15.4-9", "R-15.4-8"]
+issues = ["SFI-365", "SFI-373"]
+
+[[step]]
+request = { method = "POST", target = "/spans", body = { form = [["first", "5"], ["last", "x"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"last","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/spans", body = { form = [["last", "4"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"first","code":"required","message":"{{*}}"}]}' } }

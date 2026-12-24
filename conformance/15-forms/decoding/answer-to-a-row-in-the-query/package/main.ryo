@@ -1,0 +1,8 @@
+table Berth { mark: str key }
+
+post "/seed" with { public: true } {
+  Berth.insert({ mark: "C4" })
+  no_content()
+}
+
+get "/stays" (berth: Berth) with { public: true } { berth.mark }

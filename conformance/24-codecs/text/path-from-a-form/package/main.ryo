@@ -1,0 +1,5 @@
+type Move { next: Path = "/" }
+
+get "/" with { public: true } { "home" }
+
+post "/move" (input: Move) with { public: true } { redirect(input.next) }

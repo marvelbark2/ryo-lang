@@ -1,0 +1,32 @@
+kind = "script"
+title = "a duration may leave out parts and is written again in its own form"
+rules = ["R-24.2-T1-9"]
+issues = ["SFI-94"]
+
+[[step]]
+request = { target = "/read?v=PT1H30M" }
+expect = { status = 200, body = { json = '"PT1H30M"' } }
+
+[[step]]
+request = { target = "/read?v=PT2S" }
+expect = { status = 200, body = { json = '"PT2S"' } }
+
+[[step]]
+request = { target = "/read?v=PT1H0.25S" }
+expect = { status = 200, body = { json = '"PT1H0.25S"' } }
+
+[[step]]
+request = { target = "/read?v=-PT5M" }
+expect = { status = 200, body = { json = '"-PT5M"' } }
+
+[[step]]
+request = { target = "/read?v=PT0S" }
+expect = { status = 200, body = { json = '"PT0S"' } }
+
+[[step]]
+request = { target = "/read?v=P2D" }
+expect = { status = 200, body = { json = '"PT48H"' } }
+
+[[step]]
+request = { target = "/read?v=P1DT1M" }
+expect = { status = 200, body = { json = '"PT24H1M"' } }

@@ -1,0 +1,24 @@
+kind = "script"
+title = "a segment for a unique field has to be in the text form of the field's type"
+rules = ["R-12.4-2", "R-24.2-T1-2", "R-12.2-10"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/seed" }
+expect = { status = 204 }
+
+[[step]]
+request = { target = "/lamps/7" }
+expect = { status = 200, body = { json = '"north"' } }
+
+[[step]]
+request = { target = "/lamps/07" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/lamps/8" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { target = "/lamps/x" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

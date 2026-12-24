@@ -1,0 +1,13 @@
+# A number with a fraction would hold both as one and the same.
+kind = "script"
+title = "two indices of thirty digits that differ in the last one are two elements in their order"
+rules = ["R-15.4-1", "R-24.6-1"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.100000000000000000000000000001.kind", "last"], ["crates.100000000000000000000000000001.count", "3"], ["crates.100000000000000000000000000000.kind", "middle"], ["crates.100000000000000000000000000000.count", "2"], ["crates.7.kind", "first"], ["crates.7.count", "1"]] } }
+expect = { status = 200, body = { json = '{"crates":[{"kind":"first","count":1},{"kind":"middle","count":2},{"kind":"last","count":3}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.100000000000000000000000000000.kind", "first"], ["crates.100000000000000000000000000000.count", "1"], ["crates.100000000000000000000000000001.kind", "last"], ["crates.100000000000000000000000000001.count", "many"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates.100000000000000000000000000001.count","code":"type","message":"{{*}}"}]}' } }

@@ -1,0 +1,15 @@
+kind = "script"
+title = "three words tick a box: true, on and 1"
+rules = ["R-15.4-4"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "true"]] } }
+expect = { status = 200, body = { json = '{"flown":true}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "on"]] } }
+expect = { status = 200, body = { json = '{"flown":true}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "1"]] } }
+expect = { status = 200, body = { json = '{"flown":true}' } }

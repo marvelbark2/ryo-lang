@@ -1,0 +1,1 @@
+get "/tides" (at: time) with { public: true } { at }

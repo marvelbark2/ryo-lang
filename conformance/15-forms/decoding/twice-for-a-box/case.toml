@@ -1,0 +1,15 @@
+kind = "script"
+title = "a hidden field before a box gives the box a value when it is unticked"
+rules = ["R-15.4-5", "R-15.4-4"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "off"], ["flown", "on"]] } }
+expect = { status = 200, body = { json = '{"flown":true}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "off"]] } }
+expect = { status = 200, body = { json = '{"flown":false}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", "on"], ["flown", "off"]] } }
+expect = { status = 200, body = { json = '{"flown":false}' } }

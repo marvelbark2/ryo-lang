@@ -1,0 +1,21 @@
+# Every day is 24 hours, and none of them is written again.
+kind = "script"
+title = "days may be given, and more than a day of hours after them"
+rules = ["R-24.2-T1-9"]
+issues = ["SFI-94"]
+
+[[step]]
+request = { target = "/read?v=P1DT24H" }
+expect = { status = 200, body = { json = '"PT48H"' } }
+
+[[step]]
+request = { target = "/read?v=P1DT25H" }
+expect = { status = 200, body = { json = '"PT49H"' } }
+
+[[step]]
+request = { target = "/read?v=-P1D" }
+expect = { status = 200, body = { json = '"-PT24H"' } }
+
+[[step]]
+request = { target = "/read?v=-P1DT0.5S" }
+expect = { status = 200, body = { json = '"-PT24H0.5S"' } }

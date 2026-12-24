@@ -1,0 +1,37 @@
+# `none` is a case like any other.
+kind = "vectors"
+title = "the parse function of an enum takes the names of its cases and nothing else"
+rules = ["R-24.2-T1-11", "R-5.13-4"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "a case"
+input = { text = "half_board" }
+returns = { json = '"half_board"' }
+
+[[vector]]
+name = "the first case"
+input = { text = "none" }
+returns = { json = '"none"' }
+
+[[vector]]
+name = "a capital"
+input = { text = "Full" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space in front"
+input = { text = " full" }
+throws = "Invalid"
+
+[[vector]]
+name = "the start of a case"
+input = { text = "half" }
+throws = "Invalid"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"

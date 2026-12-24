@@ -1,0 +1,15 @@
+kind = "script"
+title = "a required query parameter that is absent is reported as missing"
+rules = ["R-12.4-7", "R-12.4-T1-8", "R-24.6-T1-1"]
+
+[[step]]
+request = { target = "/by-text" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"port","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/by-number?port=Vigo" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"dock","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/by-day?" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"required","message":"{{*}}"}]}' } }

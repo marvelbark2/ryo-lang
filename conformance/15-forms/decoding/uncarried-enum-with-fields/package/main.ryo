@@ -1,0 +1,5 @@
+enum Fare { free, pass(number: str) }
+
+type Trip { to: str, fare: Fare? }
+
+post "/trips" (input: Trip) with { public: true } { input }

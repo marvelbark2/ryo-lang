@@ -1,0 +1,13 @@
+kind = "script"
+title = "a text part that is no UTF-8 is a bad request"
+rules = ["R-15.4-P1", "R-12.4-5"]
+
+# `caf` and the byte E9 in a part named `text`.
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { hex = "2d2d656467650d0a436f6e74656e742d446973706f736974696f6e3a20666f726d2d646174613b206e616d653d2274657874220d0a0d0a636166e90d0a2d2d656467652d2d0d0a" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+# The same in UTF-8.
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { hex = "2d2d656467650d0a436f6e74656e742d446973706f736974696f6e3a20666f726d2d646174613b206e616d653d2274657874220d0a0d0a636166c3a90d0a2d2d656467652d2d0d0a" } }
+expect = { status = 200, body = { json = '{"text":"café"}' } }

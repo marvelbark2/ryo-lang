@@ -1,0 +1,12 @@
+# The second form does not have the key at all, and that is missing.
+kind = "script"
+title = "a required text may be empty as long as its key was sent"
+rules = ["R-15.4-3"]
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["text", ""]] } }
+expect = { status = 200, body = { json = '{"text":""}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["other", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"text","code":"required","message":"{{*}}"}]}' } }

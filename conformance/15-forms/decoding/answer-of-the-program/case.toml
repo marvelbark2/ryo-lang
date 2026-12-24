@@ -1,0 +1,15 @@
+kind = "script"
+title = "what a handler refuses comes back like what the decoder refuses"
+rules = ["R-15.3-3", "R-24.6-T1-10", "R-9.5-2", "R-24.6-3"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "X"], ["metres", "4"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"custom","message":"X is not in use"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["accept", "text/html"]], body = { form = [["mark", "X"], ["metres", "4"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<ul><li>mark|custom|X is not in use</li></ul>" } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C4"], ["metres", "50"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"custom","message":"no berth is that long"}]}' } }

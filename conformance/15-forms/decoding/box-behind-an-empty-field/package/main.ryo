@@ -1,0 +1,6 @@
+type Repair { mended: bool = true, seen: bool? }
+type Kite { flown: bool, ...Repair }
+
+post "/kites" (input: Kite) with { public: true } { input }
+
+post "/repairs" (input: Repair) with { public: true } { input }

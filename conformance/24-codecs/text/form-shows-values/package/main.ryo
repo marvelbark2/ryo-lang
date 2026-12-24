@@ -1,0 +1,22 @@
+enum Board { none, half_board, full }
+
+type Stay {
+  guest: str
+  nights: int = 2
+  fare: decimal(scale: 2) = 80
+  board: Board = .half_board
+  from: date?
+  late: duration = 90m
+  quiet: bool = true
+  pin: secret
+}
+
+test "a filled form" {
+  let kept: Stay = { guest: " Mia ", fare: 7.5, from: make_date(2026, 5, 1), quiet: false, pin: secret("4711") }
+  let f = Form.of(Stay, kept)
+  expect_eq(f.value("guest"), " Mia ")
+  expect_eq(f.value("fare"), "7.50")
+  expect_eq(f.value("from"), "2026-05-01")
+  expect_eq(f.value("quiet"), "false")
+  expect_eq(f.value("pin"), "")
+}

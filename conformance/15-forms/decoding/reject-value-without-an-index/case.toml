@@ -1,0 +1,7 @@
+# Refused at package/main.ryo:4:53, `"crates.kind"`.
+kind = "reject"
+title = "the name of a field in a list of records has to have an index"
+rules = ["R-15.2-P2", "R-15.4-1"]
+
+[expect]
+rejected_by = ["R-15.2-P2"]

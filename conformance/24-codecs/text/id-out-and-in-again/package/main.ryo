@@ -1,0 +1,7 @@
+table TeaPot { label: str }
+
+post "/pots" (label: str) with { public: true } { TeaPot.insert({ label }).id }
+
+get "/pots/{pot}" (pot: TeaPot) with { public: true } { pot.label }
+
+get "/pots" (pot: TeaPot) with { public: true } { pot.label }

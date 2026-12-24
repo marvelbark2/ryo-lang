@@ -1,0 +1,13 @@
+# The function for rejected forms is for problems with fields; a body that
+# cannot be read has none.
+kind = "script"
+title = "a browser that sends bad text does not get its form back"
+rules = ["R-15.3-2", "R-15.4-P1", "R-13.6-T1-3"]
+
+[[step]]
+request = { method = "POST", target = "/harbour/berths", headers = [["content-type", "application/x-www-form-urlencoded"], ["accept", "text/html"]], body = { text = "mark=%FF" } }
+expect = { status = 400, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>BadRequest 400</p>" } }
+
+[[step]]
+request = { method = "POST", target = "/harbour/berths", headers = [["content-type", "application/x-www-form-urlencoded"], ["accept", "text/html"]], body = { text = "marks=C4" } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>again</p>" } }

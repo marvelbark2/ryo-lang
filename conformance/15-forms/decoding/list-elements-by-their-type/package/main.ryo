@@ -1,0 +1,5 @@
+enum Mast { fore, main, mizzen }
+
+type Rig { masts: [Mast], heights: [decimal], lit: [bool], days: [date] }
+
+post "/rigs" (input: Rig) with { public: true } { input }

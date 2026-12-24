@@ -1,0 +1,10 @@
+type Links { segment: Path, value: Path }
+
+get "/at/{v}" (v: str) with { public: true } { v }
+
+get "/search" (q: str) with { public: true } { q }
+
+get "/links" (v: str) with { public: true } {
+  let made: Links = { segment: "/at/{v}", value: "/search?q={v}" }
+  made
+}

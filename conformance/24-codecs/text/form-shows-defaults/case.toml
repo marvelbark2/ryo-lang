@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a new form shows each default in its text form and nothing for the other fields"
+rules = ["R-15.2-T1-1", "R-15.2-T1-3", "R-24.2-T1-3", "R-24.2-T1-9", "R-24.2-T1-11"]
+
+[expect]
+tests = "pass"

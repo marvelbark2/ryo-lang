@@ -1,0 +1,11 @@
+kind = "script"
+title = "white space at the ends of a text is part of the text"
+rules = ["R-15.4-2", "R-24.2-T1-5"]
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["text", "  two words\t"]] } }
+expect = { status = 200, body = { json = '{"text":"  two words\t"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["text", " "]] } }
+expect = { status = 200, body = { json = '{"text":" "}' } }

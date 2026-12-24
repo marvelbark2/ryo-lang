@@ -1,0 +1,37 @@
+kind = "vectors"
+title = "a path has no blanks, no fragment and no letters outside ASCII"
+rules = ["R-24.2-T1-12", "R-13.5-1", "R-13.5-5"]
+issues = ["SFI-375"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "a space inside"
+input = { text = "/a b" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space in front"
+input = { text = " /a" }
+throws = "Invalid"
+
+[[vector]]
+name = "a line feed"
+input = { text = "/a\n" }
+throws = "Invalid"
+
+[[vector]]
+name = "a tab"
+input = { text = "/a\tb" }
+throws = "Invalid"
+
+[[vector]]
+name = "a fragment"
+input = { text = "/a#b" }
+throws = "Invalid"
+
+[[vector]]
+name = "an accent"
+input = { text = "/café" }
+throws = "Invalid"

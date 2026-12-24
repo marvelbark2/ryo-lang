@@ -1,0 +1,7 @@
+kind = "script"
+title = "a query carries no map and no enum with payloads either"
+rules = ["R-15.4-7", "R-12.4-6"]
+
+[[step]]
+request = { target = "/trips?to=Vigo&fare=free&counts.a=1" }
+expect = { status = 200, body = { json = '{"fare":null,"counts":{},"to":"Vigo"}' } }

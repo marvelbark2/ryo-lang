@@ -1,0 +1,9 @@
+# Both numbers can be read and the invariant would fail as well.
+kind = "script"
+title = "an invariant is not judged while a field of its record breaks its own type"
+rules = ["R-15.4-9", "R-15.4-8"]
+issues = ["SFI-373"]
+
+[[step]]
+request = { method = "POST", target = "/spans", body = { form = [["first", "-3"], ["last", "-4"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"first","code":"range","message":"{{*}}"}]}' } }

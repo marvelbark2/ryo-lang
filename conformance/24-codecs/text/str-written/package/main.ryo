@@ -1,0 +1,6 @@
+test "as it is" {
+  let odd = " a\"b\\ <i> % \n"
+  expect_eq(str(odd), odd)
+  expect_eq("[{odd}]", "[" + odd + "]")
+  expect_eq("{""}", "")
+}

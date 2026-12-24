@@ -1,0 +1,7 @@
+kind = "script"
+title = "form text under the media type of JSON is a bad request"
+rules = ["R-12.4-5", "R-24.4-6"]
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["content-type", "application/json"]], body = { text = "mark=C4&metres=12" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

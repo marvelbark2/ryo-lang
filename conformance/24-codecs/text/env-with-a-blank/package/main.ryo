@@ -1,0 +1,3 @@
+let berths: int = env("BERTHS")
+
+get "/" with { public: true } { berths }

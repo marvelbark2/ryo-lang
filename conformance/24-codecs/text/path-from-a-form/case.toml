@@ -1,0 +1,24 @@
+kind = "script"
+title = "a path that a form sends may be redirected to, and one that leads away is refused"
+rules = ["R-24.2-T1-12", "R-13.5-5", "R-15.4-2", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/move", body = { form = [["next", "/quays?from=2"]] } }
+expect = { status = 303, headers_include = [["location", "/quays?from=2"]] }
+
+[[step]]
+request = { method = "POST", target = "/move", body = { form = [["next", ""]] } }
+expect = { status = 303, headers_include = [["location", "/"]] }
+
+[[step]]
+request = { method = "POST", target = "/move", body = { form = [["next", "//harbour.test/"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"next","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/move", body = { form = [["next", "https://harbour.test/"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"next","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/move", body = { form = [["next", '/\harbour.test/']] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"next","code":"type","message":"{{*}}"}]}' } }

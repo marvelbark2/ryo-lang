@@ -1,0 +1,3 @@
+get "/quays/{number}" (number: int(1..9)) with { public: true } { number }
+
+get "/marks/{mark}" (mark: str(re"[a-z]+", ..3)) with { public: true } { mark }

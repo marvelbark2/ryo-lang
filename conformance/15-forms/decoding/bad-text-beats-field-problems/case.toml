@@ -1,0 +1,12 @@
+kind = "script"
+title = "a body that cannot be read at all is a bad request, whatever its fields hold"
+rules = ["R-12.4-5", "R-15.4-P1", "R-15.4-8"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/jars", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "grams=many&label=%FF" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "grams=many&label=x" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"type","message":"{{*}}"}]}' } }

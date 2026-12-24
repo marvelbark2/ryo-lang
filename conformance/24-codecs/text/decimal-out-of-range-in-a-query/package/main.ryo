@@ -1,0 +1,1 @@
+get "/read" (v: decimal) with { public: true } { v }

@@ -1,0 +1,10 @@
+# The element would be the second of the list, yet its path has the 12 of the
+# page that sent it.
+kind = "script"
+title = "a problem inside an element is named by the index that was sent"
+rules = ["R-15.4-1", "R-24.6-1"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.4.kind", "pears"], ["crates.4.count", "4"], ["crates.12.kind", "figs"], ["crates.12.count", "many"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates.12.count","code":"type","message":"{{*}}"}]}' } }

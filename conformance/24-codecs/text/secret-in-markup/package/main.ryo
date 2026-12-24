@@ -1,0 +1,1 @@
+fn Badge(pin: secret) -> html { <b>{pin}</b> }

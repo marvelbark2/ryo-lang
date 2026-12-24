@@ -1,0 +1,8 @@
+kind = "script"
+title = "fields brought in by a spread have their place where the spread stands"
+rules = ["R-24.6-4", "R-5.4-5"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/crates", body = { form = [["count", "a"], ["height", "b"], ["width", "c"], ["kind", "d"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"kind","code":"type","message":"{{*}}"},{"field":"width","code":"type","message":"{{*}}"},{"field":"height","code":"type","message":"{{*}}"},{"field":"count","code":"type","message":"{{*}}"}]}' } }

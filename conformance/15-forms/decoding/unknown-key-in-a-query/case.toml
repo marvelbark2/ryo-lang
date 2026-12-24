@@ -1,0 +1,11 @@
+kind = "script"
+title = "a query key that nothing reads is passed over"
+rules = ["R-12.4-6", "R-15.4-6"]
+
+[[step]]
+request = { target = "/tides?utm=mail&port=Vigo&port.name=x" }
+expect = { status = 200, body = { json = '{"port":"Vigo"}' } }
+
+[[step]]
+request = { target = "/ports?utm=mail&port=Vigo" }
+expect = { status = 200, body = { json = '"Vigo"' } }

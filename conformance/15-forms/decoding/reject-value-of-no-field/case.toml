@@ -1,0 +1,7 @@
+# Refused at package/main.ryo:3:54, `"meters"`.
+kind = "reject"
+title = "a page cannot ask a form for a field that its type lacks"
+rules = ["R-15.2-P2"]
+
+[expect]
+rejected_by = ["R-15.2-P2"]

@@ -1,0 +1,13 @@
+# Left as it is, it becomes a space, and that is no offset.
+kind = "script"
+title = "the plus sign of an offset has to be escaped in a query"
+rules = ["R-15.4-P1", "R-24.2-T1-8", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/tides?at=2026-05-01T08:00:00%2B02:00" }
+expect = { status = 200, body = { json = '"2026-05-01T06:00:00.000000Z"' } }
+
+[[step]]
+request = { target = "/tides?at=2026-05-01T08:00:00+02:00" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"at","code":"type","message":"{{*}}"}]}' } }

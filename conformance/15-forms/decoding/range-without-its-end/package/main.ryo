@@ -1,0 +1,3 @@
+type Mix { share: decimal(0..<1), wait: duration(1m..2h) }
+
+post "/mixes" (input: Mix) with { public: true } { input }

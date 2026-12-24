@@ -1,0 +1,19 @@
+kind = "script"
+title = "both ends of an int's range are in it and their neighbours are not"
+rules = ["R-15.4-9", "R-5.5-T1-1", "R-5.5-T2-2", "R-24.6-T1-3"]
+
+[[step]]
+request = { method = "POST", target = "/groups", body = { form = [["size", "2"]] } }
+expect = { status = 200, body = { json = '{"size":2}' } }
+
+[[step]]
+request = { method = "POST", target = "/groups", body = { form = [["size", "6"]] } }
+expect = { status = 200, body = { json = '{"size":6}' } }
+
+[[step]]
+request = { method = "POST", target = "/groups", body = { form = [["size", "1"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"size","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/groups", body = { form = [["size", "7"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"size","code":"range","message":"{{*}}"}]}' } }

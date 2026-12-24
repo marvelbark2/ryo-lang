@@ -1,0 +1,51 @@
+kind = "vectors"
+title = "bool.parse knows two words, and none of the further ones that a form may send"
+rules = ["R-24.2-T1-1", "R-5.13-4", "R-15.4-4"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "true"
+input = { text = "true" }
+returns = { json = "true" }
+
+[[vector]]
+name = "false"
+input = { text = "false" }
+returns = { json = "false" }
+
+[[vector]]
+name = "on"
+input = { text = "on" }
+throws = "Invalid"
+
+[[vector]]
+name = "off"
+input = { text = "off" }
+throws = "Invalid"
+
+[[vector]]
+name = "one"
+input = { text = "1" }
+throws = "Invalid"
+
+[[vector]]
+name = "zero"
+input = { text = "0" }
+throws = "Invalid"
+
+[[vector]]
+name = "a capital"
+input = { text = "True" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space behind"
+input = { text = "true " }
+throws = "Invalid"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"

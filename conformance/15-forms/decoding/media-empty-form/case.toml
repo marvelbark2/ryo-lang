@@ -1,0 +1,7 @@
+kind = "script"
+title = "an empty form lacks every required field but the boxes"
+rules = ["R-15.4-4", "R-12.4-7", "R-24.6-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"required","message":"{{*}}"},{"field":"depth","code":"required","message":"{{*}}"}]}' } }

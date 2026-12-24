@@ -1,0 +1,1 @@
+get "/search" (q: str) with { public: true } { <a href="/search?q={q}&page=2">{q}</a> }

@@ -1,0 +1,5 @@
+test "both values" {
+  expect_eq("{true} {false}", "true false")
+  expect_eq(str(1 < 2), "true")
+  expect_eq(str(1 > 2), "false")
+}

@@ -1,0 +1,3 @@
+type Label { code: str(re"[A-Z]+"), suffix: str(re"[a-z]*") }
+
+post "/labels" (input: Label) with { public: true } { input }

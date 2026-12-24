@@ -1,0 +1,13 @@
+# The files hold 9,999 and 10,000 pairs `a=` before the one that counts.
+kind = "script"
+title = "a form may hold ten thousand pairs and no more"
+rules = ["R-15.4-P1", "R-15.4-6", "R-13.6-T1-5"]
+issues = ["SFI-370"]
+
+[[step]]
+request = { method = "POST", target = "/jars", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text_file = "most.txt" } }
+expect = { status = 200, body = { json = '{"grams":5}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text_file = "too-many.txt" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

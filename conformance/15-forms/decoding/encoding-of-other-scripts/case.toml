@@ -1,0 +1,11 @@
+kind = "script"
+title = "escapes of UTF-8 give the characters, whatever the case of the digits"
+rules = ["R-15.4-P1"]
+
+[[step]]
+request = { target = "/labels?text=%C3%a9%e2%82%AC&second=%F0%9F%98%80" }
+expect = { status = 200, body = { json = '{"text":"é€","second":"😀"}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "text=%C3%a9%e2%82%AC&second=%F0%9F%98%80" } }
+expect = { status = 200, body = { json = '{"text":"é€","second":"😀"}' } }

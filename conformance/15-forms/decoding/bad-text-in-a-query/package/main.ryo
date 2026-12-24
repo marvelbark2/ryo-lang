@@ -1,0 +1,1 @@
+get "/labels" (text: str) with { public: true } { text }

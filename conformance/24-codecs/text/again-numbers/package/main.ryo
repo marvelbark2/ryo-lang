@@ -1,0 +1,15 @@
+let greatest = 9223372036854775807
+
+test "int" {
+  for x in [0, 7, -1, greatest, -greatest - 1] { expect_eq(int.parse(str(x)), x) }
+}
+
+test "decimal" {
+  for x in [0.0, -0.5, 0.000000000000000001, 123456789012345678.000000000000000009] { expect_eq(decimal.parse(str(x)), x) }
+}
+
+test "float" {
+  for x in [0.1f, -2.5e-9f, 5e-324f, 1.7976931348623157e308f, 1f / 3f, 1f / 0f, -1f / 0f, 0f / 0f] {
+    expect_eq(float.parse(str(x)), x)
+  }
+}

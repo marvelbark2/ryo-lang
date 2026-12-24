@@ -1,0 +1,22 @@
+kind = "script"
+title = "an id in a form that names no row the caller may see is an error of its field"
+rules = ["R-12.4-9", "R-24.6-T1-7", "R-21.3-2"]
+issues = ["SFI-365"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/seed" }
+expect = { status = 200, body = { json = '["{{?seen}}","{{?hidden}}"]' } }
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["berth", "{{seen}}"], ["nights", "2"]] } }
+expect = { status = 200, body = { json = '{"berth":"{{seen}}","nights":2}' } }
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["berth", "{{hidden}}"], ["nights", "2"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"berth","code":"not_found","message":"{{*}}"}]}' } }
+
+# Ids are looked up only when all else could be read.
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["berth", "{{hidden}}"], ["nights", "x"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"nights","code":"type","message":"{{*}}"}]}' } }

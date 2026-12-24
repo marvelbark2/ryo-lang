@@ -1,0 +1,85 @@
+# Base 32 is often read with some tolerance; here one key has one text
+# (SF-19).
+kind = "vectors"
+title = "a text that differs from an id in anything is no id"
+rules = ["R-24.2-T1-10", "R-17.4-2", "R-17.4-4"]
+issues = ["SF-19"]
+needs = ["database"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "capitals"
+input = { text = "tea_pot_01JAJC05Z3FDESY8BCH384W6HQ" }
+throws = "Invalid"
+
+[[vector]]
+name = "a capital in the prefix"
+input = { text = "Tea_pot_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "the letter o for a zero"
+input = { text = "tea_pot_o1jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "the letter l for a one"
+input = { text = "tea_pot_0ljajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "the letter u"
+input = { text = "tea_pot_01jajc05z3fdesy8bch384w6hu" }
+throws = "Invalid"
+
+[[vector]]
+name = "one sign less"
+input = { text = "tea_pot_01jajc05z3fdesy8bch384w6h" }
+throws = "Invalid"
+
+[[vector]]
+name = "one sign more"
+input = { text = "tea_pot_01jajc05z3fdesy8bch384w6hq0" }
+throws = "Invalid"
+
+[[vector]]
+name = "more than 128 bits"
+input = { text = "tea_pot_80000000000000000000000000" }
+throws = "Invalid"
+
+[[vector]]
+name = "no prefix"
+input = { text = "01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "another prefix"
+input = { text = "pot_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "hyphens"
+input = { text = "tea-pot-01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space behind"
+input = { text = "tea_pot_01jajc05z3fdesy8bch384w6hq " }
+throws = "Invalid"
+
+[[vector]]
+name = "the form of a UUID"
+input = { text = "0192a4c0-17e3-7b5d-9f21-6c88d04e1a37" }
+throws = "Invalid"
+
+[[vector]]
+name = "the prefix alone"
+input = { text = "tea_pot_" }
+throws = "Invalid"
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+throws = "Invalid"

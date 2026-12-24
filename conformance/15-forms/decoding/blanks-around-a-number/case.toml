@@ -1,0 +1,19 @@
+kind = "script"
+title = "white space at both ends of a number is dropped"
+rules = ["R-15.4-2", "R-24.2-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", " 250"]] } }
+expect = { status = 200, body = { json = '{"grams":250}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "250\r\n"]] } }
+expect = { status = 200, body = { json = '{"grams":250}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "\t  250\t"]] } }
+expect = { status = 200, body = { json = '{"grams":250}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "\u000C250\u000C"]] } }
+expect = { status = 200, body = { json = '{"grams":250}' } }

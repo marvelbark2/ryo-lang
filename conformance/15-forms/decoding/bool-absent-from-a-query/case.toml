@@ -1,0 +1,7 @@
+kind = "script"
+title = "a query that lacks a bool leaves it at its default, or else at false"
+rules = ["R-15.4-4", "R-12.4-6"]
+
+[[step]]
+request = { target = "/kites" }
+expect = { status = 200, body = { json = '{"flown":false,"mended":true,"tail":false,"lost":null}' } }

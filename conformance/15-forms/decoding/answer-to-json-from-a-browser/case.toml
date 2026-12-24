@@ -1,0 +1,7 @@
+kind = "script"
+title = "the page is for the client that asks for one, even if it sent JSON"
+rules = ["R-15.3-2", "R-13.6-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["accept", "text/html"]], body = { json = '{"mark":"","metres":"x"}' } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<ul><li>mark length</li><li>metres type</li></ul>" } }

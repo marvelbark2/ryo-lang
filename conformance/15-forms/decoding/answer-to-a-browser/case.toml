@@ -1,0 +1,10 @@
+# The text of `metres` comes back as it was typed; the secret does not come
+# back.
+kind = "script"
+title = "a browser gets its form back, with what it typed and every problem"
+rules = ["R-15.3-2", "R-15.3-1", "R-24.6-4", "R-13.6-T1-2", "R-15.2-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["accept", "text/html,application/xhtml+xml,*/*;q=0.8"]], body = { form = [["mark", "C444"], ["metres", " 4x "], ["pin", "9876"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><b>C444</b><b> 4x </b><b></b><i>mark length</i><i>metres type</i></main>" } }

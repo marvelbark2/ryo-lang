@@ -1,0 +1,29 @@
+# Two of them are no numbers and match a pattern all the same: the type of a
+# parameter has no say in that.
+kind = "script"
+title = "one slash too many at the end leads to the path without it, query and all"
+rules = ["R-12.2-5"]
+
+[[step]]
+request = { target = "/quays/" }
+expect = { status = 308, headers_include = [["location", "/quays"]] }
+
+[[step]]
+request = { target = "/quays/?a=1&b=%20" }
+expect = { status = 308, headers_include = [["location", "/quays?a=1&b=%20"]] }
+
+[[step]]
+request = { target = "/quays/4/" }
+expect = { status = 308, headers_include = [["location", "/quays/4"]] }
+
+[[step]]
+request = { target = "/quays/N%204/" }
+expect = { status = 308, headers_include = [["location", "/quays/N%204"]] }
+
+[[step]]
+request = { method = "HEAD", target = "/quays/" }
+expect = { status = 308, headers_include = [["location", "/quays"]] }
+
+[[step]]
+request = { target = "/quays/four/" }
+expect = { status = 308, headers_include = [["location", "/quays/four"]] }

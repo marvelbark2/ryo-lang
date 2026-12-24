@@ -1,0 +1,16 @@
+kind = "script"
+title = "a list parameter gathers a repeated key and keeps its order"
+rules = ["R-12.4-T1-8", "R-15.4-1"]
+issues = ["SFI-371"]
+
+[[step]]
+request = { target = "/tides?docks=9&ports=Vigo&docks=2&docks=9" }
+expect = { status = 200, body = { json = '{"docks":[9,2,9],"ports":["Vigo"]}' } }
+
+[[step]]
+request = { target = "/tides?docks=9" }
+expect = { status = 200, body = { json = '{"docks":[9],"ports":[]}' } }
+
+[[step]]
+request = { target = "/tides?ports=Vigo" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"docks","code":"required","message":"{{*}}"}]}' } }

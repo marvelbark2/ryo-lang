@@ -1,0 +1,7 @@
+kind = "script"
+title = "a box left unticked in one element of a list is false there"
+rules = ["R-15.4-4", "R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.0.kind", "pears"], ["crates.1.kind", "figs"], ["crates.1.sealed", "on"]] } }
+expect = { status = 200, body = { json = '{"crates":[{"kind":"pears","sealed":false},{"kind":"figs","sealed":true}]}' } }

@@ -1,0 +1,9 @@
+get "/search" (q: str, page: int = 1) with { public: true } { { q, page } }
+
+fn link(q: str, page: int) -> Path { "/search?q={q}&page={page}" }
+
+test "signs of the syntax" {
+  expect_eq(str(link("a&page=9", 2)), "/search?q=a%26page%3D9&page=2")
+  expect_eq(str(link("1 + 1", 1)), "/search?q=1%20%2B%201&page=1")
+  expect_eq(str(link("", 1)), "/search?q=&page=1")
+}

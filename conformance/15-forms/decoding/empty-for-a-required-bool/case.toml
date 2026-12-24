@@ -1,0 +1,13 @@
+# A key with nothing behind it is not a box that was left unticked: that sends
+# no key.
+kind = "script"
+title = "an empty value for a bool without a default counts as missing"
+rules = ["R-15.4-3", "R-15.4-4", "R-24.6-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["flown", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"required","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["other", ""]] } }
+expect = { status = 200, body = { json = '{"flown":false}' } }

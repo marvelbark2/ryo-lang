@@ -1,0 +1,1 @@
+fn Trip(length: duration) -> html { <p>{length}</p> }

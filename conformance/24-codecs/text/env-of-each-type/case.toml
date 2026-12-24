@@ -1,0 +1,11 @@
+# The blanks around the name belong to it.
+kind = "script"
+title = "a variable of the environment is read as a text of its type"
+rules = ["R-24.2-P1", "R-25.3-1"]
+
+[setup]
+env = { LIT = "true", BERTHS = "12", DEPTH = "4.50", DRIFT = "1e3", STATION = " east dock ", CROSSING = "P1DT2H", OPENED = "2024-02-29", HOME_PAGE = "https://harbour.test/a", TIDE = "flood" }
+
+[[step]]
+request = { target = "/" }
+expect = { status = 200, body = { json = '{"lit":true,"berths":12,"depth":"4.5","drift":1000,"name":" east dock ","crossing":"PT26H","opened":"2024-02-29","home":"https://harbour.test/a","tide":"flood"}' } }

@@ -1,0 +1,5 @@
+table Shelf { number: int key }
+
+get "/shelves/{shelf}" (shelf: id<Shelf>) with { public: true } { shelf }
+
+get "/shelves" (shelf: id<Shelf>) with { public: true } { shelf }

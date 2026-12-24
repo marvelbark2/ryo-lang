@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a day, a moment and a length of time are the same after writing and reading"
+rules = ["R-24.2-T1-7", "R-24.2-T1-8", "R-24.2-T1-9", "R-5.13-4"]
+
+[expect]
+tests = "pass"

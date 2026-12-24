@@ -1,0 +1,16 @@
+# The type writes the pattern first; the table has the length first.
+kind = "script"
+title = "two problems of one field come in the order of the table of codes"
+rules = ["R-24.6-4", "R-24.6-T1-4", "R-24.6-T1-5"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C4"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"length","message":"{{*}}"},{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "C44"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { form = [["mark", "cd"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"length","message":"{{*}}"}]}' } }

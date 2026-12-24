@@ -1,0 +1,9 @@
+# The white space goes first and nothing is left. The nullable text keeps it
+# and so has a value.
+kind = "script"
+title = "a value of white space alone is empty for every type but text"
+rules = ["R-15.4-3", "R-15.4-2"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { form = [["grams", "  "], ["lids", " "], ["label", "  "]] } }
+expect = { status = 200, body = { json = '{"grams":null,"lids":1,"label":"  "}' } }

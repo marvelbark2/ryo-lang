@@ -1,0 +1,3 @@
+table XRay { label: str }
+
+pub fn parsed(text: str) -> str { str(XRay.id(text)) }

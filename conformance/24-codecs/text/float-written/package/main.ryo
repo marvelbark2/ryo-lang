@@ -1,0 +1,15 @@
+fn shown(x: float) -> str { "{x}" }
+
+test "short and long" {
+  expect_eq(shown(0.1f), "0.1")
+  expect_eq(shown(0.1f * 3f), "0.30000000000000004")
+  expect_eq(shown(100f), "100")
+  expect_eq(shown(-1f / 3f), "-0.3333333333333333")
+}
+
+test "where an exponent begins" {
+  expect_eq(shown(123456789012345680000f), "123456789012345680000")
+  expect_eq(shown(1e21f), "1e+21")
+  expect_eq(shown(0.000001f), "0.000001")
+  expect_eq(shown(0.00000012f), "1.2e-7")
+}

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a key that goes on below a field without fields is unknown"
+rules = ["R-15.4-1", "R-15.4-6"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["tail.colour", "red"], ["span", "3"], ["span.cm", "4"]] } }
+expect = { status = 200, body = { json = '{"tail":null,"span":3}' } }

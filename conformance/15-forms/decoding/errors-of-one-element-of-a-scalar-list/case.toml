@@ -1,0 +1,13 @@
+# The key has no index, so the path cannot say which one it was (SFI-371).
+kind = "script"
+title = "a bad element of a list of scalars is a problem of the key itself"
+rules = ["R-15.4-1", "R-24.6-1"]
+issues = ["SFI-365", "SFI-371"]
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", "3"], ["marks", "x"], ["marks", "4"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"marks","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/tallies", body = { form = [["marks", "3"], ["marks", "4"], ["marks", "12"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"marks","code":"range","message":"{{*}}"}]}' } }

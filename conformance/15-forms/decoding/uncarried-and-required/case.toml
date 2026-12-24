@@ -1,0 +1,8 @@
+# The code is not the one for unreadable text.
+kind = "script"
+title = "a required field that no form can carry is always missing from one"
+rules = ["R-15.4-7", "R-12.4-7", "R-24.6-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { form = [["to", "Vigo"], ["fare", "free"], ["counts", "4"], ["extra", "1"]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"fare","code":"required","message":"{{*}}"},{"field":"counts","code":"required","message":"{{*}}"},{"field":"extra","code":"required","message":"{{*}}"}]}' } }

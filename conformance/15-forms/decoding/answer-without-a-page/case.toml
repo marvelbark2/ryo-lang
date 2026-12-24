@@ -1,0 +1,8 @@
+# What that page says is not fixed.
+kind = "script"
+title = "a route without a function for rejected forms answers a browser with the bare status"
+rules = ["R-13.6-T1-4", "R-15.3-2"]
+
+[[step]]
+request = { method = "POST", target = "/berths", headers = [["accept", "text/html"]], body = { form = [["mark", "C444"], ["metres", "4"]] } }
+expect = { status = 422 }

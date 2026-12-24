@@ -1,0 +1,8 @@
+# The rule for boxes is for a plain bool alone.
+kind = "script"
+title = "a nullable bool that was not sent is null, an optional one is not there"
+rules = ["R-15.4-4", "R-12.4-7"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { form = [["name", "Red"]] } }
+expect = { status = 200, body = { json = '{"flown":null,"tail":false}' } }

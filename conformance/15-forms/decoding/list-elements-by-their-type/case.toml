@@ -1,0 +1,7 @@
+kind = "script"
+title = "each element of a list is read as the list's element type"
+rules = ["R-15.4-1", "R-15.4-2"]
+
+[[step]]
+request = { method = "POST", target = "/rigs", body = { form = [["masts", "mizzen"], ["masts", "fore"], ["heights", "12.50"], ["heights", "9"], ["lit", "on"], ["lit", "0"], ["days", "2026-05-01"]] } }
+expect = { status = 200, body = { json = '{"masts":["mizzen","fore"],"heights":["12.5","9"],"lit":[true,false],"days":["2026-05-01"]}' } }

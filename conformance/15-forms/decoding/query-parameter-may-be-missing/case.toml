@@ -1,0 +1,11 @@
+kind = "script"
+title = "no key is needed for a nullable query parameter, nor for one with a default"
+rules = ["R-12.4-7", "R-12.4-T1-8"]
+
+[[step]]
+request = { target = "/tides" }
+expect = { status = 200, body = { json = '{"port":null,"dock":null,"tide":"flood","limit":20}' } }
+
+[[step]]
+request = { target = "/tides?dock=3&tide=ebb&limit=50&port=Vigo" }
+expect = { status = 200, body = { json = '{"port":"Vigo","dock":3,"tide":"ebb","limit":50}' } }

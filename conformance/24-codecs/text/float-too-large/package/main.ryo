@@ -1,0 +1,1 @@
+get "/read" (v: float) with { public: true } { str(v) }

@@ -1,0 +1,57 @@
+kind = "vectors"
+title = "a Url of the web needs a host and a true port, and has no user in it"
+rules = ["R-24.2-T1-12", "R-13.5-1", "R-13.5-5"]
+issues = ["SFI-375"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the last port"
+input = { text = "https://harbour.test:65535/" }
+returns = { json = '"https://harbour.test:65535/"' }
+
+[[vector]]
+name = "one port more"
+input = { text = "https://harbour.test:65536/" }
+throws = "Invalid"
+
+[[vector]]
+name = "no host"
+input = { text = "https:///a" }
+throws = "Invalid"
+
+[[vector]]
+name = "nothing behind the slashes"
+input = { text = "https://" }
+throws = "Invalid"
+
+[[vector]]
+name = "one slash"
+input = { text = "https:/harbour.test/" }
+throws = "Invalid"
+
+[[vector]]
+name = "a user"
+input = { text = "https://ann@harbour.test/" }
+throws = "Invalid"
+
+[[vector]]
+name = "a password"
+input = { text = "https://ann:x@harbour.test/" }
+throws = "Invalid"
+
+[[vector]]
+name = "a scheme in capitals"
+input = { text = "HTTPS://harbour.test/" }
+throws = "Invalid"
+
+[[vector]]
+name = "a space"
+input = { text = "https://harbour.test/a b" }
+throws = "Invalid"
+
+[[vector]]
+name = "letters for a port"
+input = { text = "https://harbour.test:http/" }
+throws = "Invalid"

@@ -1,0 +1,23 @@
+kind = "script"
+title = "a segment is unescaped once, after the path was split"
+rules = ["R-12.2-4"]
+
+[[step]]
+request = { target = "/at/%41b" }
+expect = { status = 200, body = { json = '"Ab"' } }
+
+[[step]]
+request = { target = "/at/%2541" }
+expect = { status = 200, body = { json = '"%41"' } }
+
+[[step]]
+request = { target = "/at/%252F" }
+expect = { status = 200, body = { json = '"%2F"' } }
+
+[[step]]
+request = { target = "/at/%25" }
+expect = { status = 200, body = { json = '"%"' } }
+
+[[step]]
+request = { target = "/at/a%20b" }
+expect = { status = 200, body = { json = '"a b"' } }

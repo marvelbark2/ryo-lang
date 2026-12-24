@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a number that was written and read again is the same number"
+rules = ["R-24.2-T1-2", "R-24.2-T1-3", "R-24.2-T1-4", "R-5.13-4"]
+
+[expect]
+tests = "pass"

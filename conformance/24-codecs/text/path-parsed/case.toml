@@ -1,0 +1,32 @@
+# Nothing is decoded and nothing is written in another way.
+kind = "vectors"
+title = "a path keeps its text, query and escapes included"
+rules = ["R-24.2-T1-12", "R-13.5-1", "R-13.5-5", "R-13.5-7"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the root"
+input = { text = "/" }
+returns = { json = '"/"' }
+
+[[vector]]
+name = "two segments"
+input = { text = "/quays/4" }
+returns = { json = '"/quays/4"' }
+
+[[vector]]
+name = "a query"
+input = { text = "/quays?from=2&to=4" }
+returns = { json = '"/quays?from=2&to=4"' }
+
+[[vector]]
+name = "escapes"
+input = { text = "/quays/N%204?x=%E2%82%AC" }
+returns = { json = '"/quays/N%204?x=%E2%82%AC"' }
+
+[[vector]]
+name = "signs"
+input = { text = "/a:b@c/~d;e=f" }
+returns = { json = '"/a:b@c/~d;e=f"' }

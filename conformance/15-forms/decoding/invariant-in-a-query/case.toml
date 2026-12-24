@@ -1,0 +1,11 @@
+kind = "script"
+title = "a record read from the query is held to its invariants"
+rules = ["R-15.4-9", "R-12.4-6"]
+
+[[step]]
+request = { target = "/tides?from=2026-05-01&until=2026-05-02" }
+expect = { status = 200, body = { json = '{"from":"2026-05-01","until":"2026-05-02"}' } }
+
+[[step]]
+request = { target = "/tides?from=2026-05-02&until=2026-05-02" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"nothing lies between"}]}' } }

@@ -1,0 +1,23 @@
+# A capital after a digit begins a word; the digit itself does not.
+kind = "vectors"
+title = "the prefix for a table called A4Sheet is a4_sheet"
+rules = ["R-17.4-2"]
+needs = ["database"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the prefix"
+input = { text = "a4_sheet_01jajc05z3fdesy8bch384w6hq" }
+returns = { json = '"a4_sheet_01jajc05z3fdesy8bch384w6hq"' }
+
+[[vector]]
+name = "not a_4_sheet"
+input = { text = "a_4_sheet_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "not a4sheet"
+input = { text = "a4sheet_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"

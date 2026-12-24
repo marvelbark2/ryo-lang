@@ -1,0 +1,23 @@
+enum Board { none, half_board, full }
+
+type Stay {
+  guest: str
+  nights: int = 2
+  fare: decimal(scale: 2) = 80
+  board: Board = .half_board
+  from: date?
+  late: duration = 90m
+  quiet: bool = true
+  pin: secret
+}
+
+test "a new form" {
+  let f = Form.empty(Stay)
+  expect_eq(f.value("nights"), "2")
+  expect_eq(f.value("fare"), "80.00")
+  expect_eq(f.value("board"), "half_board")
+  expect_eq(f.value("late"), "PT1H30M")
+  expect_eq(f.value("quiet"), "true")
+  expect_eq([f.value("guest"), f.value("from"), f.value("pin")], ["", "", ""])
+  expect(!f.has_errors())
+}

@@ -1,0 +1,16 @@
+kind = "script"
+title = "digits for a number that no int holds are a problem of range"
+rules = ["R-24.2-T1-2", "R-24.6-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { target = "/read?v=9223372036854775808" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=-9223372036854775809" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { target = "/read?v=10000000000000000000000000000000000000000" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"v","code":"range","message":"{{*}}"}]}' } }

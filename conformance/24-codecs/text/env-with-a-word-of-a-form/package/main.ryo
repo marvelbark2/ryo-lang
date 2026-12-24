@@ -1,0 +1,3 @@
+let lit: bool = env("LIT")
+
+get "/" with { public: true } { lit }

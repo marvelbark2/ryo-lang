@@ -1,0 +1,7 @@
+kind = "script"
+title = "a field that the input type leaves out cannot be set by naming it"
+rules = ["R-15.4-6", "R-5.8-2"]
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { form = [["guest", "Mia"], ["nights", "2"], ["paid", "true"]] } }
+expect = { status = 200, body = { json = '{"guest":"Mia","nights":2,"paid":false}' } }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a text is escaped for the place where the markup has it"
+rules = ["R-24.2-T1-5", "R-14.3-T1-2", "R-14.3-2", "R-14.8-10"]
+
+[[step]]
+request = { target = "/?v=%3Cb%3E%20%26%20%22x%22%20%27y%27" }
+expect = { status = 200, body = { html = "<p title=\"&lt;b&gt; &amp; &quot;x&quot; 'y'\">&lt;b&gt; &amp; \"x\" 'y'</p>" } }

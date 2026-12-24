@@ -1,0 +1,1 @@
+get "/log/{at}" (at: time) with { public: true } { str(at) }

@@ -1,0 +1,1 @@
+get "/depth/{metres}" (metres: decimal) with { public: true } { metres }

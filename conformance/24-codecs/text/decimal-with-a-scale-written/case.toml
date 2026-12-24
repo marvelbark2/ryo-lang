@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the scale of the static type sets the number of places"
+rules = ["R-24.2-T1-3", "R-5.11-T1-6"]
+
+[expect]
+tests = "pass"

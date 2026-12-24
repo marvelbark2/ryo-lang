@@ -1,0 +1,7 @@
+kind = "script"
+title = "elements stand in the order of their indices and not in that of the keys"
+rules = ["R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["crates.2.kind", "c"], ["crates.0.kind", "a"], ["crates.1.count", "2"], ["crates.0.count", "1"], ["crates.2.count", "3"], ["crates.1.kind", "b"]] } }
+expect = { status = 200, body = { json = '{"crates":[{"kind":"a","count":1},{"kind":"b","count":2},{"kind":"c","count":3}]}' } }

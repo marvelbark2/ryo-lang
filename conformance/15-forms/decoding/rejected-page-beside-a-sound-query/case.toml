@@ -1,0 +1,14 @@
+# The page shows nothing for a field that was not sent, though the field has a
+# default or is a box. A key of the query is no field of the form.
+kind = "script"
+title = "the page for a rejected form gets the other inputs read and the form as it was typed"
+rules = ["R-15.3-1", "R-15.3-2", "R-15.3-4", "R-15.2-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/quays/7/stays?day=2026-05-01&guest=Ole", headers = [["accept", "text/html"]], body = { form = [["guest", " Mia "], ["nights", "40"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><h1>7 2026-05-01 20</h1><b> Mia </b><b>40</b><b></b><b></b><i>nights range</i></main>" } }
+
+[[step]]
+request = { method = "POST", target = "/quays/7/stays?shown=5&day=2026-05-01", headers = [["accept", "text/html"]], body = { form = [["guest", "Mia"], ["nights", "x"], ["beds", " 3 "], ["towel", "on"]] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><h1>7 2026-05-01 5</h1><b>Mia</b><b>x</b><b> 3 </b><b>on</b><i>nights type</i></main>" } }

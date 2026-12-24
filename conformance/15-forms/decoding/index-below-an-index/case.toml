@@ -1,0 +1,7 @@
+kind = "script"
+title = "lists of records nest, each level with indices of its own"
+rules = ["R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/ferries", body = { form = [["decks.1.cabins.4.beds", "2"], ["decks.0.name", "lower"], ["decks.1.name", "upper"], ["decks.0.cabins.0.beds", "6"], ["decks.1.cabins.3.beds", "1"]] } }
+expect = { status = 200, body = { json = '{"decks":[{"name":"lower","cabins":[{"beds":6}]},{"name":"upper","cabins":[{"beds":1},{"beds":2}]}]}' } }

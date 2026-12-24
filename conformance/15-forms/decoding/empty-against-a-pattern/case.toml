@@ -1,0 +1,11 @@
+kind = "script"
+title = "an empty text is held against the pattern of its type"
+rules = ["R-15.4-3", "R-24.6-T1-5"]
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["code", ""], ["suffix", ""]] } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"code","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/labels", body = { form = [["code", "Q"], ["suffix", ""]] } }
+expect = { status = 200, body = { json = '{"code":"Q","suffix":""}' } }

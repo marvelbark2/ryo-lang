@@ -1,0 +1,1 @@
+get "/at/{v}" (v: str) with { public: true } { v }

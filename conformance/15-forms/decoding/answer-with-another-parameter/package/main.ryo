@@ -1,0 +1,7 @@
+type Berth { mark: str(..2) }
+
+fn Again(form: Form<Berth>, day: date) -> html { <p>{form.value("mark")} {day}</p> }
+
+fn Sorry(error: Error) -> html { <p>{error.name}</p> }
+
+post "/berths" (input: Berth, day: date) with { public: true, invalid: Again, error_page: Sorry } { input }

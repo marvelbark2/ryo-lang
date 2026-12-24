@@ -1,0 +1,23 @@
+# The first capital has no underscore before it.
+kind = "vectors"
+title = "the prefix for a table called XRay is x_ray"
+rules = ["R-17.4-2"]
+needs = ["database"]
+
+[vectors]
+subject = "parsed"
+
+[[vector]]
+name = "the prefix"
+input = { text = "x_ray_01jajc05z3fdesy8bch384w6hq" }
+returns = { json = '"x_ray_01jajc05z3fdesy8bch384w6hq"' }
+
+[[vector]]
+name = "not xray"
+input = { text = "xray_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"
+
+[[vector]]
+name = "not _x_ray"
+input = { text = "_x_ray_01jajc05z3fdesy8bch384w6hq" }
+throws = "Invalid"

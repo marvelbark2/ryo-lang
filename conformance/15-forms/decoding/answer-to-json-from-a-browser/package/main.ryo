@@ -1,0 +1,7 @@
+type Berth { mark: str(1..3), metres: int }
+
+fn Again(form: Form<Berth>) -> html {
+  <ul>{for e in form.field_errors() { <li>{e.field} {e.code}</li> }}</ul>
+}
+
+post "/berths" (input: Berth) with { public: true, invalid: Again } { input }

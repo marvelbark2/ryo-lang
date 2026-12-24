@@ -1,0 +1,3 @@
+type Scan { name: str, data: Upload, cover: Upload? }
+
+post "/scans" (input: Scan) with { public: true } { input.name }

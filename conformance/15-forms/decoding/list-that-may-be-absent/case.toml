@@ -1,0 +1,7 @@
+kind = "script"
+title = "no key is needed for a list with a default, a nullable or an optional one"
+rules = ["R-12.4-7", "R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { form = [["other", "1"]] } }
+expect = { status = 200, body = { json = '{"labels":["plain"],"crates":[],"marks":null}' } }

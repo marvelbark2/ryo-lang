@@ -1,0 +1,16 @@
+type Stay { guest: str(1..20), nights: int(1..30), beds: int = 2, towel: bool }
+
+fn Again(quay: int, form: Form<Stay>, day: date, shown: int) -> html {
+  <main>
+    <h1>{quay} {day} {shown}</h1>
+    <b>{form.value("guest")}</b>
+    <b>{form.value("nights")}</b>
+    <b>{form.value("beds")}</b>
+    <b>{form.value("towel")}</b>
+    {for e in form.field_errors() { <i>{e.field} {e.code}</i> }}
+  </main>
+}
+
+post "/quays/{quay}/stays" (quay: int, input: Stay, day: date, shown: int = 20) with { public: true, invalid: Again } {
+  input
+}
