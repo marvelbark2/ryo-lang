@@ -14,7 +14,8 @@
 //! - `loaded`: the owner of a program, its `let`s, and what goes before what;
 //! - `marks`: natives that wait and that call function values;
 //! - `turns`: contexts and atoms;
-//! - `values`: function values that a chain keeps, and those that are refused.
+//! - `values`: function values that a chain keeps, and those that are refused;
+//! - `widths`: calls of natives with few words and with many.
 
 #[path = "../interp_cases/mod.rs"]
 mod interp_cases;
@@ -37,6 +38,7 @@ mod loaded;
 mod marks;
 mod turns;
 mod values;
+mod widths;
 
 #[global_allocator]
 static ALLOCATOR: loaded::Noting = loaded::Noting;

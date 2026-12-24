@@ -205,6 +205,7 @@ impl<'r, W: Watch> Exec<'r, '_, W> {
             Some(few) => few,
             None => {
                 many = core::mem::take(&mut self.words);
+                debug_assert!(many.is_empty());
                 many.resize(all, Word::ZERO);
                 &mut many[..]
             }
