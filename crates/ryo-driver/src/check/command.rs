@@ -21,7 +21,7 @@
 //! A wrong call ends with 2 too, before anything is read. [`ENDS`] says the
 //! same in the help of the command.
 
-use super::{Checked, DiskLayer, check, in_order};
+use super::{Checked, DiskLayer, check_at, in_order};
 use crate::command::{Console, Exit, count};
 use ryo_base::render::{TerminalOptions, json_string, terminal_string};
 use ryo_base::{Diagnostic, Severity};
@@ -97,7 +97,7 @@ pub(super) fn run_with(
     ask: Option<Ask<'_>>,
     console: &mut Console<'_>,
 ) -> io::Result<Exit> {
-    let mut checked = match check(&DiskLayer::new(root)) {
+    let mut checked = match check_at(&DiskLayer::new(root), root) {
         Ok(checked) => checked,
         Err(error) => {
             console.say(&format!("ryo check: {error}"))?;
@@ -162,7 +162,7 @@ fn notes(checked: &Checked) -> Vec<String> {
     if !unread.is_empty() {
         let unread = unread.join(", ");
         notes.push(format!(
-            "this version does not load dependencies, so what is used of {unread} was not checked"
+            "a dependency that is refused is not loaded, so what is used of {unread} was not checked"
         ));
     }
     let missing: Vec<&str> = checked.missing_stages().map(|one| one.name()).collect();

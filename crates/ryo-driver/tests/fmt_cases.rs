@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const TOML: &str = "[package]\nname = \"case\"\nedition = \"1\"\nkind = \"lib\"\n";
+const TOML: &str = "[package]\nname = \"case\"\nedition = \"1\"\n\n\
+     [app]\norigin = \"env:ORIGIN\"\nsecret = \"env:SECRET\"\n\n\
+     [database]\nurl = \"env:DATABASE_URL\"\n";
 
 /// The files below a directory, by their paths from there.
 fn files(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {

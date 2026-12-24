@@ -1,0 +1,141 @@
+# Area DEP: the packages that a package depends on (§25.5), as found, verified
+# and loaded by `ryo_driver::deps` (task T-TL-16). A dependency without a
+# `ryo.toml` is `CFG0009`.
+
+[[code]]
+id = "DEP0001"
+rule = "R-25.5-1"
+severity = "error"
+title = "the `git` address of a dependency has a form that is not taken"
+
+[[code]]
+id = "DEP0002"
+rule = "R-25.5-1"
+severity = "error"
+title = "the `tag` of a dependency has a form that is not taken"
+
+[[code]]
+id = "DEP0003"
+rule = "R-1.4-P1"
+severity = "error"
+title = "the `tag` of a dependency is too long"
+
+[[code]]
+id = "DEP0004"
+rule = "R-25.5-1"
+severity = "error"
+title = "the `path` of a dependency has a form that is not taken"
+
+[[code]]
+id = "DEP0005"
+rule = "R-25.5-1"
+severity = "error"
+title = "the directory of a dependency holds the application"
+
+[[code]]
+id = "DEP0006"
+rule = "R-25.5-1"
+severity = "error"
+title = "a fetched package names a place on this machine as its dependency"
+
+[[code]]
+id = "DEP0007"
+rule = "R-25.5-2"
+severity = "error"
+title = "the `rev` or the `tag` of a dependency does not give one exact commit"
+
+[[code]]
+id = "DEP0008"
+rule = "R-25.5-2"
+severity = "error"
+title = "`ryo.lock` cannot be used"
+
+[[code]]
+id = "DEP0009"
+rule = "R-25.5-2"
+severity = "error"
+title = "there is a dependency and no `ryo.lock`"
+
+[[code]]
+id = "DEP0010"
+rule = "R-25.5-2"
+severity = "error"
+title = "`ryo.lock` has no entry for a dependency"
+
+[[code]]
+id = "DEP0011"
+rule = "R-25.5-2"
+severity = "error"
+title = "the `rev` of a dependency is not the revision in `ryo.lock`"
+
+[[code]]
+id = "DEP0012"
+rule = "R-25.5-2"
+severity = "error"
+title = "a dependency has not been fetched"
+
+[[code]]
+id = "DEP0013"
+rule = "R-25.5-2"
+severity = "error"
+title = "there is no directory at the `path` of a dependency, or none that can be reached"
+
+[[code]]
+id = "DEP0014"
+rule = "R-25.5-2"
+severity = "error"
+title = "a dependency holds a file whose path or kind is not taken"
+
+[[code]]
+id = "DEP0015"
+rule = "R-1.4-P1"
+severity = "error"
+title = "a dependency has too many files, too many bytes or a path that is too long"
+
+[[code]]
+id = "DEP0016"
+rule = "R-1.4-P1"
+severity = "error"
+title = "an application of too many packages"
+
+[[code]]
+id = "DEP0017"
+rule = "R-25.5-2"
+severity = "error"
+title = "the contents of a dependency are not those that `ryo.lock` records"
+
+[[code]]
+id = "DEP0018"
+rule = "R-25.5-2"
+severity = "error"
+title = "the name of a dependency is not the one that `ryo.lock` records"
+
+[[code]]
+id = "DEP0019"
+rule = "R-25.2-T1-2"
+severity = "error"
+title = "a dependency that is an application"
+
+[[code]]
+id = "DEP0020"
+rule = "R-25.2-T1-1"
+severity = "error"
+title = "a second package with the name of another one"
+
+[[code]]
+id = "DEP0021"
+rule = "R-25.5-1"
+severity = "error"
+title = "packages that depend on each other in a circle"
+
+[[code]]
+id = "DEP0022"
+rule = "R-25.5-4"
+severity = "error"
+title = "a library that declares what only an application may"
+
+[[code]]
+id = "DEP0023"
+rule = "R-25.5-5"
+severity = "error"
+title = "tables of two packages with the same stored name"

@@ -28,6 +28,7 @@ struct Arguments {
 #[derive(Debug, Subcommand)]
 enum Command {
     Check(cmd::check::Arguments),
+    Deps(cmd::deps::Arguments),
     Fmt(cmd::fmt::Arguments),
 }
 
@@ -79,6 +80,7 @@ fn run() -> io::Result<u8> {
     };
     let exit = match arguments.command {
         Command::Check(arguments) => cmd::check::run(arguments, &mut console),
+        Command::Deps(arguments) => cmd::deps::run(arguments, &mut console),
         Command::Fmt(arguments) => cmd::fmt::run(arguments, &mut console),
     }?;
     console.out.flush()?;
