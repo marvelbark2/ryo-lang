@@ -22,13 +22,15 @@ use crate::layout::{ObjHeader, Word};
 ///
 /// What a back end owes to the task that it is given:
 ///
-/// - Every future that makes it wait goes through [`Task::wait`].
+/// - Every future that makes it wait goes through [`Task::wait`], but for the
+///   one of [`Task::slow_check`], which has done so already.
 /// - It steps the budget of [`Task::words`] at each check, and asks
 ///   [`Task::slow_check`] when the check is slow.
 /// - It counts its frames in the depth of [`Task::words`], those that wait
 ///   too.
-/// - When a native fails with [`Failure::Signal`] without having waited, it
-///   calls [`crate::signal::Signals::begin_unwinding`].
+/// - When a native, or a step at a savepoint, fails with
+///   [`Failure::Signal`] without having waited, it calls
+///   [`crate::signal::Signals::begin_unwinding`].
 /// - Of the failures of one frame and of its deferred code the first goes on,
 ///   but a signal comes before an error or a fault (*interim*). Those that do
 ///   not go on it gives to [`Task::log`].

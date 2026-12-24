@@ -79,8 +79,10 @@ pub const HANDLE_OBJECT_SIZE: usize = HEADER_SIZE + 8;
 pub const HANDLE_ID_OFFSET: usize = HEADER_SIZE;
 
 /// Something a region owns that must be closed: a file, a socket, a
-/// stream, a subscription. It is `'static`: a resource holds no region
-/// value, so closing it can run when its region's memory is gone.
+/// stream, a subscription. A region closes its resources before it gives
+/// back its memory. The type is `'static` all the same: a resource that holds
+/// values of its region, as a stream does, takes their lifetime away itself
+/// and says why that is sound.
 pub trait Resource: Any {
     /// Closes the resource. Called exactly once. A failure to close is the
     /// resource's to report (a log line); a panic here is caught, the other

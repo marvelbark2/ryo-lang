@@ -674,7 +674,8 @@ instructions! {
         b: Reg => Read, Like("a");
     }
 
-    /// `a <= b`. It is not `!(b < a)` for a `float`.
+    /// `a <= b`. For a `float` too it is `!(b < a)`: the order of §6.3 is
+    /// total and has a place for what is not a number.
     Le = "le", Comparison, PLAIN, [] {
         /// Whether `a` comes before `b` or equals it.
         dst: Reg => Write(Count), Is(TypeId::BOOL);
