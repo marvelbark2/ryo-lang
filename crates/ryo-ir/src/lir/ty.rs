@@ -259,7 +259,8 @@ pub enum Kind {
     Secret,
     /// `id<T>` of a table.
     Id {
-        /// The table's name.
+        /// The table's qualified name, with the package of a dependency and a
+        /// `:` in front: `blog.Post`, `tidy:notes.Note`.
         table: Box<str>,
         /// Its key.
         key: IdKey,

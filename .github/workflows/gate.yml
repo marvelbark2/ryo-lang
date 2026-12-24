@@ -133,6 +133,8 @@ jobs:
       - run: .github/scripts/gate.sh secrets
 
   miri:
+    # And on ryo-vm: gate.sh has the list of crates. The name stays, for a note
+    # in crates/ryo-rt/src/abi/write.rs refers to it.
     name: Miri on ryo-rt
     runs-on: ubuntu-latest
     # The scheduler's tests run every order of small programs, and Miri runs

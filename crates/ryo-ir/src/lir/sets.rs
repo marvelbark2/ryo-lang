@@ -14,7 +14,9 @@
 //! last one reach the size of the set (and 32 at least), and nowhere else: a
 //! table from a file that has them elsewhere is refused. Two bounds follow:
 //! the whole table takes no more than a constant times what changed, and
-//! reading one set reads no more than a constant times its size. That
+//! reading one set reads no more than a constant times its size. The changes
+//! that were read are sorted and then made in one pass, so the work is that
+//! of sorting a list of this length, and not a pass for each change. That
 //! holds for every function, also for one with a hundred thousand registers
 //! alive at a hundred thousand sites.
 //!
@@ -116,11 +118,26 @@ impl Records<'_> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What [`worked`] was told on this thread.
+    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Told of the registers that are moved or compared, so that a test can
+/// count what a set costs. It does nothing outside of tests.
+#[inline(always)]
+fn worked(_registers: usize) {
+    #[cfg(test)]
+    WORK.set(WORK.get() + _registers);
+}
+
 /// Changes `set`, which is in ascending order, as a record says. `old` is
 /// room for the work.
 fn apply(record: Record<'_>, set: &mut Vec<Reg>, old: &mut Vec<Reg>) {
     let named = match record {
         Record::Full(named) => {
+            worked(named.len());
             set.clear();
             set.extend_from_slice(named);
             return;
@@ -131,14 +148,19 @@ fn apply(record: Record<'_>, set: &mut Vec<Reg>, old: &mut Vec<Reg>) {
         for &r in named {
             match set.binary_search(&r) {
                 Ok(i) => {
+                    worked(set.len() - i);
                     set.remove(i);
                 }
-                Err(i) => set.insert(i, r),
+                Err(i) => {
+                    worked(set.len() - i + 1);
+                    set.insert(i, r);
+                }
             }
         }
         return;
     }
     // Two ascending lists: what is in one of them only.
+    worked(set.len() + named.len());
     std::mem::swap(set, old);
     set.clear();
     let (mut a, mut b) = (old.iter().peekable(), named.iter().peekable());
@@ -160,6 +182,23 @@ fn apply(record: Record<'_>, set: &mut Vec<Reg>, old: &mut Vec<Reg>) {
     }
     set.extend(a);
     set.extend(b);
+}
+
+/// Leaves of a list in ascending order each register that is in it an odd
+/// number of times, once: what several changes come to, since a register that
+/// is changed twice is where it was.
+fn keep_odd(named: &mut Vec<Reg>) {
+    let mut kept = 0;
+    for i in 0..named.len() {
+        let r = named[i];
+        if kept > 0 && named[kept - 1] == r {
+            kept -= 1;
+        } else {
+            named[kept] = r;
+            kept += 1;
+        }
+    }
+    named.truncate(kept);
 }
 
 /// Which registers are in the set that a walk has reached. A change costs
@@ -266,8 +305,9 @@ impl RegSets {
     }
 
     /// Puts set `i` into `out`, in ascending order, in place of what was
-    /// there; nothing if there is no such set. It allocates only if `out`
-    /// has too little room, and for a list of the registers of one record.
+    /// there; nothing if there is no such set. It allocates if `out` has too
+    /// little room, and for a few lists that are at most three times as long
+    /// as the set, or as 32 registers.
     pub fn get(&self, i: usize, out: &mut Vec<Reg>) {
         out.clear();
         if i >= self.len() {
@@ -282,10 +322,25 @@ impl RegSets {
             left: i + 1 - first as usize,
             named: Vec::new(),
         };
-        let mut old = Vec::new();
+        // Each change could move the whole set, so they are collected and
+        // made at once. The first record is a full one, and the others up to
+        // set `i` are changes.
+        let mut changes = Vec::new();
         while let Ok(Some(record)) = records.next() {
-            apply(record, out, &mut old);
+            match record {
+                Record::Full(_) => {
+                    changes.clear();
+                    apply(record, out, &mut Vec::new());
+                }
+                Record::Changed(named) => changes.extend_from_slice(named),
+            }
         }
+        changes.sort_unstable_by(|a, b| {
+            worked(1);
+            a.cmp(b)
+        });
+        keep_odd(&mut changes);
+        apply(Record::Changed(&changes), out, &mut Vec::new());
     }
 
     /// Walks the records from the first set to the last, in time linear in
@@ -856,6 +911,43 @@ mod tests {
         let packed = w.finish();
         assert!(packed.packed_len() < 12 * n as usize);
         assert_eq!(packed.to_vec(n as usize - 1).len(), n as usize - 1);
+    }
+
+    /// Many registers stay in the set while others join and leave it, one or
+    /// some at a time. The work for each set is counted, up to the next full
+    /// record: it is the size of the set, but for what sorting takes.
+    #[test]
+    fn reading_a_set_does_not_go_through_it_for_each_change() {
+        for n in [200, 600] {
+            for each in [1, 3, 7] {
+                // Those that change are the first ones, so that a change in
+                // the set itself moves all that follow. They are few enough
+                // to change several times between two full records.
+                let mut now: BTreeSet<u32> = (n..2 * n).collect();
+                let mut w = RegSetsWriter::new(&RegSet::new(2 * n as usize));
+                let mut sets = Vec::new();
+                while sets.len() < 2 || w.full.at.len() < 3 {
+                    w.push(&set(2 * n as usize, &now));
+                    sets.push(now.iter().map(|r| Reg(*r)).collect::<Vec<_>>());
+                    let at = sets.len() as u32 * each;
+                    for r in (at..at + each).map(|r| r * 7 % (n / 5)) {
+                        if !now.remove(&r) {
+                            now.insert(r);
+                        }
+                    }
+                }
+                let packed = w.finish();
+                let mut out = Vec::new();
+                for (i, want) in sets.iter().enumerate() {
+                    WORK.set(0);
+                    packed.get(i, &mut out);
+                    let work = WORK.get();
+                    assert_eq!(&out, want, "set {i} of {n}, changed by {each}");
+                    let bound = 2 * want.len() * (2 + want.len().ilog2() as usize);
+                    assert!(work <= bound, "{work} for {} registers", want.len());
+                }
+            }
+        }
     }
 
     fn check(bytes: &[u8], len: u32, registers: u32) -> Result<(), Malformed> {

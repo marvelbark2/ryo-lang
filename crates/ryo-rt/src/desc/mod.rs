@@ -119,8 +119,8 @@ impl DescId {
     }
 }
 
-/// A use of a type: a descriptor, and whether `null` is allowed (`T?`).
-/// Nullable types do not nest (§5.2(2)), so one flag is enough.
+/// A use of a type: a descriptor, and whether `null` is allowed (`T?`). One
+/// flag says all there is to say: a second `?` adds nothing (§5.2(2)).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct TyRef {
     /// The non-nullable type.
@@ -266,7 +266,9 @@ pub enum Kind {
     Secret,
     /// `id<T>` of table `table`.
     Id {
-        /// The table's name.
+        /// The qualified name of the table: `blog.Post`, or `tidy:notes.Note`
+        /// for one of the package `tidy`. What follows the last `.` or `:`
+        /// gives the text of a generated id its prefix.
         table: Box<str>,
         /// Its key.
         key: IdKey,

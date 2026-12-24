@@ -1207,9 +1207,10 @@ fn counts_and_region_values_stay_on_their_thread() {
     assert!(black_box(Probe::<ryo_rt::desc::DescTable>::SEND));
 }
 
-/// §5.2(2) and §5.5(3): nullable types do not nest and refinements change
-/// no representation, so one flag on a type use is the whole story; the
-/// kinds of opaque standard types (§5.14) are references.
+/// Whether `null` is allowed is all that a use of a type adds to the type:
+/// a second `?` adds nothing (§5.2(2)), and a refined type is stored as its
+/// base (§5.5(3)). Opaque standard types of both classes (§5.14) are
+/// references.
 #[test]
 fn nullable_and_opaque_uses() {
     let mut b = DescBuilder::new();

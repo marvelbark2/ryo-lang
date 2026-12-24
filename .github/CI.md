@@ -72,11 +72,13 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
 - **legacy.yml** is red: the 0.1 suite has known failures, and the watchdog
   stops the `stream_tests` binary, which never ends, after 180 s.
 - **miri** needs a nightly toolchain with the `miri` component; CI installs
-  it. Without it the job fails, never passes. When no test ran under Miri the
-  job says so in plain words; it then passes only while `ryo-rt` contains no
-  `unsafe` code, and fails once it does. (The check for `unsafe` skips
-  whole-line comments and counts every other occurrence of the word, so it
-  can only err towards failing.)
+  it. Without it the job fails, never passes. It runs the tests of `ryo-rt`
+  and of `ryo-vm`, one crate after the other, and each has to be right by
+  itself. When no test of a crate ran under Miri the job says so in plain
+  words; it then passes only while that crate contains no `unsafe` code, and
+  fails once it does. (The check for `unsafe` skips whole-line comments and
+  counts every other occurrence of the word, so it can only err towards
+  failing.)
 - **nightly long** runs every `#[ignore]`d test except the database tests
   (every `needs_database::` test, which the postgres job runs on each push)
   and those skipped by name: `real_specification` in
@@ -86,8 +88,9 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
   it. `gate.sh long` says so in its log whenever `RYO_SPEC` is unset; locally,
   set it to run them.
 - Two guards are proved by local runs only, not by a self-test scenario CI
-  repeats: Miri failing when `ryo-rt` contains `unsafe` but no test ran under
-  Miri, and the release-profile job failing when the budget test ran no test.
+  repeats: Miri failing when a crate contains `unsafe` but no test of it ran
+  under Miri, and the release-profile job failing when the budget test ran no
+  test.
 - **modes** passes although parts of the language are missing. It fails on a
   case that does not validate or that fails, and in a mode in which no case was
   executed. A case that cannot be right before another piece of the compiler

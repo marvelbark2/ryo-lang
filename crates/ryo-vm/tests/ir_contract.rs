@@ -7,8 +7,10 @@
 //! rules that follow from them are compared.
 
 use ryo_ir::image::Image;
-use ryo_ir::lir::{abi as ir_abi, examples, id as ir_id, ty as ir};
-use ryo_rt::{abi as rt_abi, desc as rt, layout as rt_layout};
+use ryo_ir::lir::{
+    abi as ir_abi, budget as ir_budget, examples, id as ir_id, operand as ir_operand, ty as ir,
+};
+use ryo_rt::{abi as rt_abi, desc as rt, layout as rt_layout, signal as rt_signal};
 
 /// Two functions that map the cases of two enums to each other.
 macro_rules! twins {
@@ -39,6 +41,9 @@ twins!(fault, fault_back: ir_abi::FaultKind = rt_abi::FaultKind {
 twins!(pass, pass_back: ir_abi::Pass = rt_abi::Pass { Borrow, Move });
 twins!(format, format_back: ir::Format = rt::Format { Text, Json, Column });
 twins!(direction, direction_back: ir::Direction = rt::Direction { Encode, Decode });
+twins!(mode, mode_back: ir_operand::CheckMode = rt_signal::CheckMode { Deliver, Hold });
+twins!(pending, pending_back: ir_budget::Pending = rt_signal::Pending { None, Held, Due });
+twins!(slow, slow_back: ir_budget::Slow = rt_signal::Slow { Deliver, Yield, GoOn });
 
 /// Both ways, and back to where it began.
 fn there_and_back<A, B>(to: fn(A) -> B, back: fn(B) -> A)
@@ -58,6 +63,9 @@ fn the_plain_twins_have_the_same_cases() {
     there_and_back(pass, pass_back);
     there_and_back(format, format_back);
     there_and_back(direction, direction_back);
+    there_and_back(mode, mode_back);
+    there_and_back(pending, pending_back);
+    there_and_back(slow, slow_back);
 }
 
 #[test]
@@ -74,6 +82,49 @@ fn a_fault_has_the_same_name_and_place() {
     assert_eq!(ir_abi::FaultKind::ALL.map(fault), rt_abi::FaultKind::ALL);
     for k in ir_abi::FaultKind::ALL {
         assert_eq!(k.name(), fault(k).name());
+    }
+}
+
+// ---- the budget ----
+
+/// Each function of the word gives the same bits and the same answer, for the
+/// words at the edges of both halves and for budgets from none to the most.
+#[test]
+fn a_budget_is_the_same_word() {
+    let few = [0, 1, 2, 3, 1_000, u64::from(u32::MAX)];
+    let most = (1 << 63) - 1;
+    let halves = few.into_iter().chain([most - 1, most]);
+    for word in halves.flat_map(|n| [n, 1 << 63 | n]) {
+        let (a, b) = (ir_budget::Budget(word), rt_signal::Budget(word));
+        assert_eq!(
+            (a.left(), a.is_owed()),
+            (b.left(), b.is_owed()),
+            "{word:#x}"
+        );
+        assert_eq!(a.spend().0, b.spend().0, "{word:#x}");
+        for suspending in [false, true] {
+            let ((a, slow), (b, too)) = (a.step(suspending), b.step(suspending));
+            assert_eq!((a.0, slow), (b.0, too), "{word:#x} {suspending}");
+        }
+    }
+    for steps in [0, 1, 2, 1_000, u32::MAX] {
+        let full = rt_signal::Budget::full(steps);
+        assert_eq!(ir_budget::Budget::full(steps).0, full.0);
+        for &p in ir_budget::Pending::ALL {
+            let after = ir_budget::Budget::after_wait(steps, p);
+            assert_eq!(after.0, rt_signal::Budget::after_wait(steps, pending(p)).0);
+            for &m in ir_operand::CheckMode::ALL {
+                for suspending in [false, true] {
+                    let (a, does) = ir_budget::Budget::slow(steps, suspending, m, p);
+                    let (b, too) = rt_signal::Budget::slow(steps, suspending, mode(m), pending(p));
+                    let what = format!("{steps} {suspending} {m:?} {p:?}");
+                    assert_eq!((a.0, slow(does)), (b.0, too), "{what}");
+                }
+            }
+        }
+    }
+    for &m in ir_operand::CheckMode::ALL {
+        assert_eq!(m.to_string(), mode(m).to_string());
     }
 }
 
@@ -790,7 +841,9 @@ fn a_native_is_taken_by_both_or_by_neither() {
         NativeParam::of_form(ParamForm::Choice),
     ];
     let mut lists: Vec<Vec<NativeParam>> = vec![Vec::new()];
-    for n in 0..3 {
+    // Nothing here is unsafe, so Miri takes the short ones alone.
+    let most = if cfg!(miri) { 2 } else { 3 };
+    for n in 0..most {
         let longer: Vec<_> = lists
             .iter()
             .filter(|l| l.len() == n)
@@ -798,7 +851,10 @@ fn a_native_is_taken_by_both_or_by_neither() {
             .collect();
         lists.extend(longer);
     }
-    assert_eq!(lists.len(), 1 + 10 + 100 + 1000);
+    assert_eq!(
+        lists.len(),
+        (0..=most as u32).map(|n| 10_usize.pow(n)).sum()
+    );
     let of_scalar = |s: rt_layout::Slot| match slot_back(s).repr {
         ir::Repr::Scalar(k) => {
             assert_eq!(k, ir::ScalarKind::Int);
@@ -843,7 +899,7 @@ fn a_native_is_taken_by_both_or_by_neither() {
             both += u32::from(theirs.is_ok());
         }
     }
-    assert!(both > 100, "{both}");
+    assert!(both > if cfg!(miri) { 10 } else { 100 }, "{both}");
     for (count, fits) in [(64, true), (65, false)] {
         let n = NativeDecl {
             symbol: "std_x".into(),

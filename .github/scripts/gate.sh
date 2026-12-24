@@ -22,9 +22,10 @@
 #   deny             cargo deny check, for the new workspace and for legacy/
 #   audit            cargo audit, for the new workspace and for legacy/
 #   secrets          gitleaks over the whole repository tree, legacy/ included
-#   miri             cargo miri test -p ryo-rt (needs a nightly with miri); says
-#                    so plainly when no Miri test ran, and fails when none ran
-#                    while ryo-rt contains `unsafe` code
+#   miri             cargo miri test for each crate of MIRI_CRATES, ryo-rt and
+#                    ryo-vm (needs a nightly with miri); says so plainly when no
+#                    Miri test of a crate ran, and fails when none ran while that
+#                    crate contains `unsafe` code
 #   modes [MODE...]  the mode matrix over vm, vm-shadow, jit, built
 #   postgres         the test suite against a fresh PostgreSQL database; red
 #                    unless a test opened a connection to that database
@@ -293,19 +294,21 @@ job_secrets() {
   die "gitleaks reported $count finding(s)"
 }
 
-# Lines of crates/ryo-rt's Rust files that contain the keyword `unsafe`, as
+# Lines of the Rust files of crates/$1 that contain the keyword `unsafe`, as
 # "file:line", sorted, in UNSAFE_SITES; their number in UNSAFE_COUNT. Whole-line
 # comments (`//`, `///`, `//!`) are skipped; anything else that holds the word
 # counts, including a trailing comment, a string or a block comment, so the
 # count can only err towards more sites, never fewer. Identifiers such as
 # `unsafe_code` do not count.
-rt_unsafe_sites() {
+unsafe_sites() {
+  local dir=crates/$1
   UNSAFE_SITES=""
-  if [ -d crates/ryo-rt ]; then
-    UNSAFE_SITES=$(find crates/ryo-rt -type f -name '*.rs' -not -path '*/target/*' \
+  if [ -d "$dir" ]; then
+    UNSAFE_SITES=$(find "$dir" -type f -name '*.rs' -not -path '*/target/*' \
       -exec awk '/^[[:space:]]*\/\// { next }
                  /(^|[^A-Za-z0-9_])unsafe([^A-Za-z0-9_]|$)/ { print FILENAME ":" FNR }' {} + |
-      sort -t: -k1,1 -k2,2n)
+      sort -t: -k1,1 -k2,2n) ||
+      die "could not look for \`unsafe\` in $dir"
   fi
   if [ -z "$UNSAFE_SITES" ]; then
     UNSAFE_COUNT=0
@@ -314,40 +317,53 @@ rt_unsafe_sites() {
   fi
 }
 
+# The crates whose tests run under Miri.
+MIRI_CRATES=(ryo-rt ryo-vm)
+
+# Runs the tests of crate $2 under Miri with toolchain $1.
+#
+# A run in which no test ran under Miri checked nothing. It says so in plain
+# words, and it fails when that happens while the crate contains `unsafe` code
+# (plan ch. 6.4(3)); while the crate has no `unsafe` code there is nothing for
+# Miri to check, and it passes, saying so.
+miri_crate() {
+  local tc=$1 crate=$2 why
+  cargo_test_reported "miri ($crate)" rustup run "$tc" cargo miri test -p "$crate" --locked --no-fail-fast ||
+    return "$?"
+  [ $((TEST_PASSED + TEST_FAILED)) -eq 0 ] || return 0
+  if [ "$TEST_IGNORED" -gt 0 ]; then
+    why="every one of $crate's $TEST_IGNORED test(s) is ignored under Miri"
+  else
+    why="$crate has no test that cargo miri test runs"
+  fi
+  unsafe_sites "$crate"
+  if [ "$UNSAFE_COUNT" -gt 0 ]; then
+    say "lines of crates/$crate with \`unsafe\`:"
+    printf '%s\n' "$UNSAFE_SITES" | sed 's/^/    /'
+    note "miri ($crate): FAILED, no Miri test ran: $why, but $crate contains \`unsafe\` code ($UNSAFE_COUNT line(s), first ${UNSAFE_SITES%%$'\n'*}), so Miri checked none of it. Add tests that run under Miri (plan ch. 6.4(3))."
+    return 1
+  fi
+  note "miri ($crate): NO MIRI TEST RAN, so Miri checked nothing: $why. $crate contains no \`unsafe\` code yet, so there is nothing for Miri to check; this job fails once $crate contains \`unsafe\` code while no Miri test of it runs."
+}
+
 # The nightly toolchain is reached through `rustup run`, which works whether
 # or not the `cargo` on PATH is rustup's proxy (`cargo +nightly` needs it).
 #
-# A run in which no test ran under Miri checked nothing. The job says so in
-# plain words, and it fails when that happens while ryo-rt contains `unsafe`
-# code (plan ch. 6.4(3): Miri clean on ryo-rt's unit tests); while ryo-rt has
-# no `unsafe` code there is nothing for Miri to check, and it passes, saying so.
+# Every crate runs, also after one that failed, and each is counted by itself:
+# the tests of one crate say nothing about the `unsafe` code of another.
 job_miri() {
-  local tc=${RYO_NIGHTLY:-nightly} status why
+  local tc=${RYO_NIGHTLY:-nightly} failed="" crate
   need rustup "https://rustup.rs"
   if ! rustup run "$tc" cargo miri --version >/dev/null 2>&1; then
     die "Miri is not available for toolchain '$tc' (rustup toolchain install $tc --component miri,rust-src). The job did not run; this is a failure, never a pass."
   fi
   run rustup run "$tc" cargo miri --version
   run rustup run "$tc" cargo miri setup
-  if cargo_test_reported "miri (ryo-rt)" rustup run "$tc" cargo miri test -p ryo-rt --locked --no-fail-fast; then
-    status=0
-  else
-    status=$?
-  fi
-  [ "$status" -eq 0 ] || return "$status"
-  [ $((TEST_PASSED + TEST_FAILED)) -eq 0 ] || return 0
-  if [ "$TEST_IGNORED" -gt 0 ]; then
-    why="every one of ryo-rt's $TEST_IGNORED test(s) is ignored under Miri"
-  else
-    why="ryo-rt has no test that cargo miri test runs"
-  fi
-  rt_unsafe_sites
-  if [ "$UNSAFE_COUNT" -gt 0 ]; then
-    say "lines of crates/ryo-rt with \`unsafe\`:"
-    printf '%s\n' "$UNSAFE_SITES" | sed 's/^/    /'
-    die "no Miri test ran: $why, but ryo-rt contains \`unsafe\` code ($UNSAFE_COUNT line(s), first $(printf '%s\n' "$UNSAFE_SITES" | head -n 1)), so Miri checked none of it. Add tests that run under Miri (plan ch. 6.4(3))."
-  fi
-  note "miri (ryo-rt): NO MIRI TEST RAN, so Miri checked nothing: $why. ryo-rt contains no \`unsafe\` code yet, so there is nothing for Miri to check; this job fails once ryo-rt contains \`unsafe\` code while no Miri test runs."
+  for crate in "${MIRI_CRATES[@]}"; do
+    say "== cargo miri test: $crate"
+    miri_crate "$tc" "$crate" || failed="$failed $crate"
+  done
+  [ -z "$failed" ] || die "Miri failed for:$failed (see the log above)"
 }
 
 # Checks that compile only with debug assertions off. The render budget test
