@@ -679,7 +679,7 @@ pub fn error<'r>(cx: &mut NativeCx<'_, 'r>, ty: DescId) -> Failure<'r> {
 // are read before the call returns.
 unsafe impl Backend for Script {
     unsafe fn call<'r>(
-        &self,
+        &'r self,
         task: &Task<'r>,
         host: &mut dyn Host<'r>,
         function: Val<'_>,

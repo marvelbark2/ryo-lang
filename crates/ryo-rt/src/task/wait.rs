@@ -22,8 +22,12 @@ pub(crate) struct Place {
 
 impl Place {
     pub(crate) fn new(node: &Rc<Node>) -> Place {
+        let id = node.begin_wait();
+        if let Some(probe) = &node.turn.probe {
+            probe.wait_made(node);
+        }
         Place {
-            id: node.begin_wait(),
+            id,
             node: node.clone(),
         }
     }

@@ -324,6 +324,8 @@ struct Watch {
     at_times: RefCell<Vec<(Moment, Action, Weak<Node>)>>,
     /// The waits and the slow checks of each task.
     counts: RefCell<BTreeMap<String, (u32, u32)>>,
+    /// The waits that each task has made.
+    made: RefCell<BTreeMap<String, u32>>,
     /// Those that have waited.
     waited: RefCell<BTreeMap<String, Weak<Node>>>,
 }
@@ -342,6 +344,10 @@ impl Watch {
 }
 
 impl Probe for Watch {
+    fn wait_made(&self, node: &Rc<Node>) {
+        *self.made.borrow_mut().entry(node.path()).or_default() += 1;
+    }
+
     fn wait_begins(&self, node: &Rc<Node>) {
         let path = node.path();
         let waits = {
@@ -426,6 +432,7 @@ impl SimBuilder {
             at_points: RefCell::default(),
             at_times: RefCell::default(),
             counts: RefCell::default(),
+            made: RefCell::default(),
             waited: RefCell::default(),
         });
         let mut runtime = self.runtime;
@@ -530,6 +537,19 @@ impl Sim {
     pub fn counts(&self, task: &str) -> (u32, u32) {
         let counts = self.watch.counts.borrow();
         counts.get(task).copied().unwrap_or_default()
+    }
+
+    /// The waits that the task `task` has made: each call of [`Task::wait`],
+    /// each yield of [`Task::slow_check`], and one for each `parallel` that
+    /// waits. [`Sim::counts`] has only the innermost wait of each suspension,
+    /// and none for one at a `parallel`. This number tells a future that was
+    /// made a wait twice from one that was made a wait once.
+    ///
+    /// A [`Task::until_signal`] in the body makes a wait whenever a poll of it
+    /// has made others, so a body that is counted should do without.
+    pub fn waits_made(&self, task: &str) -> u32 {
+        let made = self.watch.made.borrow();
+        made.get(task).copied().unwrap_or_default()
     }
 
     /// Adds a future that runs beside the others.
@@ -873,7 +893,7 @@ fn signature(
 // is done; a failure or a future goes to `channel` with its status.
 unsafe impl Backend for Program {
     unsafe fn call<'r>(
-        &self,
+        &'r self,
         task: &Task<'r>,
         host: &mut dyn Host<'r>,
         function: Val<'_>,

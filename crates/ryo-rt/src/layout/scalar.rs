@@ -229,6 +229,7 @@ impl Eq for Scalar {}
 impl Scalar {
     /// Whether this value is of kind `kind` (for an enum case: whether its
     /// index is below the number of cases).
+    #[inline]
     pub const fn is_of(self, kind: ScalarKind) -> bool {
         match (self, kind) {
             (Scalar::Bool(_), ScalarKind::Bool)
@@ -249,6 +250,7 @@ impl Scalar {
     /// # Panics
     ///
     /// If `out` is shorter than the value's words.
+    #[inline]
     pub fn write_words(self, out: &mut [Word]) {
         match self {
             Scalar::Bool(v) => out[0] = Word::from_bool(v),

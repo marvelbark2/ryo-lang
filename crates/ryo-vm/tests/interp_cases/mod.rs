@@ -13,6 +13,7 @@
 
 mod data;
 mod failures;
+mod functions;
 mod numbers;
 mod text;
 mod values;
@@ -23,7 +24,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use ryo_ir::image::{ConstValue, Constant, Image, ImageBuilder};
-use ryo_ir::lir::abi::{FaultKind, PlanSig, SignalKind};
+use ryo_ir::lir::abi::{FaultKind, NativeDecl, PlanSig, SignalKind};
 use ryo_ir::lir::examples::{End, Example, Fails, Run, Wait};
 use ryo_ir::lir::func::{Param, Pos, Signature};
 use ryo_ir::lir::id::{ConstId, ContextId, FuncId, SiteId, SourceId, TypeId};
@@ -124,6 +125,7 @@ pub fn all() -> &'static [Case] {
         all.extend(text::cases());
         all.extend(data::cases());
         all.extend(failures::cases());
+        all.extend(functions::cases());
         all.extend(waits::cases());
         all.extend(wide::cases());
         all
@@ -132,18 +134,21 @@ pub fn all() -> &'static [Case] {
 }
 
 impl From<&Example> for Case {
-    /// The runs of an example, whose waits are all at savepoint
-    /// instructions.
+    /// The runs of an example, whose waits are all at savepoint instructions
+    /// and in natives. Whoever runs it brings the natives, and each of those
+    /// that wait does so once.
     fn from(e: &Example) -> Case {
         let run = |run: &Run| {
             let mut script = Script::default();
             for (i, w) in run.waits.iter().enumerate() {
+                script.at_waits.extend(w.signal.map(|s| (i, s)));
                 let f = &e.image.functions()[w.func.index()];
                 let site = f.site(w.site).expect("a site");
                 let mark = match f.instr(site.at).expect("its instruction").inst {
                     Inst::Savepoint { .. } => Mark::Take,
                     Inst::ReleaseSavepoint { .. } => Mark::Release,
                     Inst::Rollback { .. } => Mark::RollBack,
+                    Inst::CallNativeWait { .. } => continue,
                     inst => panic!("{inst:?} waits in an example"),
                 };
                 let done = Answer {
@@ -151,7 +156,6 @@ impl From<&Example> for Case {
                     reply: Reply::Values(Vec::new()),
                 };
                 script.savepoints.push((mark, done));
-                script.at_waits.extend(w.signal.map(|s| (i, s)));
             }
             CaseRun {
                 run: run.clone(),
@@ -304,6 +308,31 @@ impl Kit {
         let captures = [].into();
         self.ty(&format!("{name}.env"), Kind::Closure { function, captures });
         function
+    }
+
+    /// Adds `name`: what function values of the type `function` are if they
+    /// capture all this.
+    pub fn env(&mut self, name: &str, function: &str, captures: &[(&str, &str)]) -> TypeId {
+        let function = self.ty_ref(function).ty;
+        let captures = captures.iter().map(|(name, ty)| {
+            let ty = self.ty_ref(ty);
+            FieldDecl::new(*name, ty)
+        });
+        let captures = captures.collect();
+        self.ty(name, Kind::Closure { function, captures })
+    }
+
+    /// Adds the constant `f_value`: the function `f` as a function value of an
+    /// environment without captures.
+    pub fn value_of(&mut self, f: &str, env: &str) -> ConstId {
+        let (id, env) = (self.func(f), self.ty_ref(env));
+        self.constant(&format!("{f}_value"), env, ConstValue::Function(id))
+    }
+
+    /// Adds a native.
+    pub fn native(&mut self, name: &str, decl: NativeDecl) {
+        let id = self.image.add_native(decl);
+        self.know(name, id);
     }
 
     fn know(&mut self, name: &str, id: impl ToString) {

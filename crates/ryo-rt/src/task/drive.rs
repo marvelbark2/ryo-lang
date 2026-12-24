@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use super::beside::Beside;
 use super::group::Group;
+use super::host::Backend;
 use super::ready::{Bell, TaskWaker};
 use super::runtime::{Live, Runtime};
 use super::turn::Started;
@@ -116,6 +117,9 @@ impl<'r> Slots<'r> {
 /// continuation turns. The future of the turn polls it.
 pub(crate) struct Drive<'r> {
     pub(crate) runtime: Runtime,
+    /// The one of `runtime`. The turn holds a count of it that goes after the
+    /// region.
+    pub(crate) backend: &'r dyn Backend,
     pub(crate) region: &'r Region,
     pub(crate) descs: &'r DescTable,
     recorder: Rc<dyn Recorder>,
@@ -148,6 +152,7 @@ pub(crate) enum Driven {
 impl<'r> Drive<'r> {
     pub(crate) fn new(
         runtime: Runtime,
+        backend: &'r dyn Backend,
         region: &'r Region,
         descs: &'r DescTable,
         recorder: Rc<dyn Recorder>,
@@ -155,6 +160,7 @@ impl<'r> Drive<'r> {
     ) -> Drive<'r> {
         Drive {
             runtime,
+            backend,
             region,
             descs,
             recorder,

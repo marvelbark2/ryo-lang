@@ -416,7 +416,16 @@ impl<'r> Channel<'r> {
     /// Turns a status into an [`Outcome`], checking that the channel holds
     /// what the status says. A status that disagrees with the channel is a
     /// defect of the callee and becomes the fault `internal`.
+    #[inline]
     pub fn outcome(&mut self, status: Status) -> Outcome<'r> {
+        if status == Status::Done && self.is_empty() {
+            return Outcome::Done;
+        }
+        self.other_outcome(status)
+    }
+
+    /// [`Channel::outcome`] of a call that has not ended well.
+    fn other_outcome(&mut self, status: Status) -> Outcome<'r> {
         let internal = |what: &'static str| Outcome::Failed(Failure::Fault(Fault::internal(what)));
         match status {
             Status::Done => {
@@ -1348,7 +1357,7 @@ impl CallSig<'_, '_> {
 
 /// The words a call of the function type `function` yields, and the
 /// result's static type.
-fn result_of(descs: &DescTable, function: DescId) -> (ResultShape, Option<DescId>) {
+pub(super) fn result_of(descs: &DescTable, function: DescId) -> (ResultShape, Option<DescId>) {
     match descs[function].kind() {
         Kind::Function { result, .. } => match result {
             Ret::Void => (ResultShape::Void, None),
@@ -1364,10 +1373,10 @@ fn result_of(descs: &DescTable, function: DescId) -> (ResultShape, Option<DescId
 
 /// Argument words that [`NativeCx::call_fn`] and [`NativeCx::call_native`]
 /// keep on the stack; more go to the heap.
-const INLINE_WORDS: usize = 32;
+pub(super) const INLINE_WORDS: usize = 32;
 
 /// `total` zeroed argument words: in `inline` if they fit, else in `heap`.
-fn arg_buffer<'b>(
+pub(super) fn arg_buffer<'b>(
     inline: &'b mut [Word; INLINE_WORDS],
     heap: &'b mut Vec<Word>,
     total: usize,
@@ -1382,7 +1391,7 @@ fn arg_buffer<'b>(
 
 /// Whether `item` is a value of `slot`, by representation: `null` only for a
 /// nullable slot, a scalar of the slot's kind, an object for a reference.
-fn check_arg(item: Item<'_>, slot: Slot) -> Result<(), WriteError> {
+pub(super) fn check_arg(item: Item<'_>, slot: Slot) -> Result<(), WriteError> {
     match (item, slot.repr) {
         (Item::Null, _) if slot.nullable => Ok(()),
         (Item::Null, _) => Err(WriteError::NotNullable),
@@ -1394,7 +1403,7 @@ fn check_arg(item: Item<'_>, slot: Slot) -> Result<(), WriteError> {
 
 /// Writes `item`, checked by [`check_arg`], as the words `w` of `slot`
 /// (zeroed, so `null` writes nothing). A reference is written borrowed.
-fn write_arg(w: &mut [Word], item: Item<'_>, slot: Slot) {
+pub(super) fn write_arg(w: &mut [Word], item: Item<'_>, slot: Slot) {
     match item {
         Item::Null => {}
         Item::Scalar(s) => {
@@ -1411,17 +1420,22 @@ fn write_arg(w: &mut [Word], item: Item<'_>, slot: Slot) {
 /// to read its result, then or after a wait: the table it was made with,
 /// the callee's name (for messages), its result's words and static type.
 #[derive(Clone, Copy)]
-struct CallInfo<'r> {
-    descs: &'r DescTable,
-    callee: &'r str,
-    shape: ResultShape,
-    ty: Option<DescId>,
+pub(super) struct CallInfo<'r> {
+    pub(super) descs: &'r DescTable,
+    pub(super) callee: &'r str,
+    pub(super) shape: ResultShape,
+    pub(super) ty: Option<DescId>,
 }
 
 impl<'r> CallInfo<'r> {
     /// The caller's view of an outcome whose result words are `out`, of a
     /// call with the types `types`.
-    fn called(self, outcome: Outcome<'r>, out: &[Word], types: CallTypes<'_>) -> Called<'r> {
+    pub(super) fn called(
+        self,
+        outcome: Outcome<'r>,
+        out: &[Word],
+        types: CallTypes<'_>,
+    ) -> Called<'r> {
         match outcome {
             Outcome::Done => match decode(self.descs, self.callee, self.shape, self.ty, out) {
                 Ok(v) => Called::Done(v),
@@ -1703,7 +1717,7 @@ impl<'x, 'r> CallArg<'x, 'r> {
     /// one ([`WriteError::AlreadySet`] once its count is given away). The
     /// view is valid until the count is taken, which only
     /// [`NativeCx::call_native`] does, after its last read.
-    fn item(&self) -> Result<Item<'x>, WriteError> {
+    pub(super) fn item(&self) -> Result<Item<'x>, WriteError> {
         match self.moved {
             None => Ok(self.item),
             Some(m) => m.peek().map(Item::Obj).ok_or(WriteError::AlreadySet),
@@ -2287,6 +2301,7 @@ impl<'a, 'r> Results<'a, 'r> {
 
     /// Whether the result is complete: always for `void`, never for
     /// `never`, and for a value once one has been put.
+    #[inline]
     pub fn is_complete(&self) -> bool {
         match self.shape {
             ResultShape::Void => true,
@@ -2297,6 +2312,7 @@ impl<'a, 'r> Results<'a, 'r> {
 
     /// The slot of a result that is one value; an updated receiver alone is
     /// one.
+    #[inline]
     fn value_slot(&self) -> Result<Slot, WriteError> {
         match self.shape {
             ResultShape::Value(s) => Ok(s),
@@ -2308,6 +2324,7 @@ impl<'a, 'r> Results<'a, 'r> {
         }
     }
 
+    #[inline]
     fn put_once(&mut self) -> Result<(), WriteError> {
         if self.written {
             return Err(WriteError::AlreadySet);
@@ -2317,6 +2334,7 @@ impl<'a, 'r> Results<'a, 'r> {
     }
 
     /// Puts a scalar result.
+    #[inline]
     pub fn put_scalar(&mut self, v: Scalar) -> Result<(), WriteError> {
         let slot = self.value_slot()?;
         let Repr::Scalar(kind) = slot.repr else {
@@ -2443,7 +2461,16 @@ impl<'a, 'r> Results<'a, 'r> {
     }
 
     /// Puts an `int` result.
+    #[inline]
     pub fn put_int(&mut self, v: i64) -> Result<(), WriteError> {
+        // As `put_scalar`, for a slot that fits: one word.
+        if let ResultShape::Value(slot) = self.shape
+            && slot == Slot::scalar(ScalarKind::Int)
+        {
+            self.put_once()?;
+            self.words[0] = Word::from_i64(v);
+            return Ok(());
+        }
         self.put_scalar(Scalar::Int(v))
     }
 
@@ -2510,7 +2537,21 @@ fn panic_fault(payload: Box<dyn Any + Send>, unsaid: &'static str) -> Fault {
 /// without a complete result, or finishing a `never` function, is the fault
 /// `internal`. A call that ends any other way than done yields no result,
 /// so a result put before that is given back.
+#[inline]
 fn settle<'r>(cx: &mut NativeCx<'_, 'r>, status: Status, results: &mut Results<'_, 'r>) -> Status {
+    if status == Status::Done && results.is_complete() && cx.channel.is_empty() {
+        return Status::Done;
+    }
+    settle_other(cx, status, results)
+}
+
+/// [`settle`] for a call that has not ended well.
+#[inline(never)]
+fn settle_other<'r>(
+    cx: &mut NativeCx<'_, 'r>,
+    status: Status,
+    results: &mut Results<'_, 'r>,
+) -> Status {
     let status = match status {
         Status::Done if !results.is_complete() => {
             cx.channel.clear();

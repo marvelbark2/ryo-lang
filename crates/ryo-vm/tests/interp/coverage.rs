@@ -5,16 +5,12 @@ use ryo_ir::lir::inst::{INSTRUCTIONS, Op};
 use crate::harness::{Told, Way, load};
 use crate::{examples, interp_cases};
 
-/// Those that function values and natives need: they are not this task's.
-const LATER: [Op; 4] = [
-    Op::NewClosure,
-    Op::CallNative,
-    Op::CallNativeWait,
-    Op::CallValue,
-];
+/// The instructions that no case has yet, for the task that adds one without a
+/// case to it.
+const LATER: [Op; 0] = [];
 
 /// The faults that no case has, each with its reason.
-const UNREACHED: [(Op, &str, &str); 6] = [
+const UNREACHED: [(Op, &str, &str); 8] = [
     (
         Op::TimeDiff,
         "overflow",
@@ -29,6 +25,12 @@ const UNREACHED: [(Op, &str, &str); 6] = [
     ),
     (Op::Store, "overflow", "a map near the limit of §1.4"),
     (Op::ListAppend, "overflow", "a list near the limit of §1.4"),
+    (
+        Op::CallNative,
+        "stack_overflow",
+        "a function value that the native calls has it, which takes a task: `backend::depth`",
+    ),
+    (Op::CallNativeWait, "stack_overflow", "as `call_native`"),
 ];
 
 #[test]

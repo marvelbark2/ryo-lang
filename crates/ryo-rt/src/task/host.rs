@@ -14,11 +14,11 @@ use crate::layout::{ObjHeader, Word};
 /// [`crate::task::Runtime`] has one.
 ///
 /// It is entered for each call of a function value, and again from inside a
-/// call, so it takes `&self`; its frames belong to the call. However many of
-/// them a call that waits has, it gives back a single future, whose last step
-/// ([`crate::abi::Completion::Finish`]) enters the innermost one again. Ryo
-/// code of the task runs in that step and not in the future, which has no
-/// context.
+/// call, so it takes a shared reference; its frames belong to the call.
+/// However many of them a call that waits has, it gives back a single future,
+/// whose last step ([`crate::abi::Completion::Finish`]) enters the innermost
+/// one again. Ryo code of the task runs in that step and not in the future,
+/// which has no context.
 ///
 /// What a back end owes to the task that it is given:
 ///
@@ -49,13 +49,17 @@ pub unsafe trait Backend {
     /// Calls `function`, in a frame of `task`. `host` is the task's, for the
     /// contexts of the natives that the frames call.
     ///
+    /// The back end is lent for `'r`: a turn keeps it until its region is gone,
+    /// even when nobody else has the runtime any more. So a call that waits may
+    /// keep references into what the back end owns.
+    ///
     /// # Safety
     ///
     /// As [`NativeCx::call`]: `function` is a closure; `args` holds the words
     /// of its parameters, each reference a live object of the task's region or
     /// of one that outlives it; `out` has room for its result.
     unsafe fn call<'r>(
-        &self,
+        &'r self,
         task: &Task<'r>,
         host: &mut dyn Host<'r>,
         function: Val<'_>,
@@ -115,7 +119,7 @@ unsafe impl<'r> Host<'r> for TaskHost<'_, 'r> {
         channel: &mut Channel<'r>,
     ) -> Status {
         let task = self.task;
-        let backend = &task.0.drive.runtime.0.backend;
+        let backend = task.0.drive.backend;
         let called = caught(|| {
             // SAFETY: the caller of `Host::call` keeps what `NativeCx::call`
             // asks of `function`, `args` and `out`, which is what

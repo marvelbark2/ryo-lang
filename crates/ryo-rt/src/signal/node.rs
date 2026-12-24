@@ -287,6 +287,8 @@ impl Remote {
 
 /// What tests watch and decide ([`crate::task::testing`]).
 pub(crate) trait Probe {
+    /// The task has made a wait, whether or not it is ever awaited.
+    fn wait_made(&self, node: &Rc<Node>);
     /// A wait of the task is about to begin.
     fn wait_begins(&self, node: &Rc<Node>);
     /// A wait of the task has suspended it for the first time.

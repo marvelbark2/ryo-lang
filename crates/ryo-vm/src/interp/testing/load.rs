@@ -27,7 +27,7 @@ use crate::interp::{Frozen, Lets, Program, Unwatched};
 use crate::native::Natives;
 
 /// Makes a constant of an opaque type from the text or the number that the
-/// image has for it.
+/// image has for it. What it gives has to be of that type.
 pub type MakeConstant =
     for<'r> fn(&mut NativeCx<'_, 'r>, DescId, &ConstValue) -> Result<Owned<'r>, Fault>;
 
@@ -201,7 +201,8 @@ pub fn patterns(image: &Image) -> Patterns {
 ///
 /// # Panics
 ///
-/// If one is refused, or is of an opaque type that `opaque` does not have.
+/// If one is refused, or is of an opaque type that `opaque` does not have or
+/// whose maker gives an object of another type.
 pub fn constants<'f>(
     image: &Image,
     descs: &'f DescTable,
@@ -337,7 +338,16 @@ fn object<'r>(
         from => {
             let of = opaque.iter().find(|o| desc(o.ty) == ty);
             let of = of.unwrap_or_else(|| panic!("no maker for constants of `{}`", d.name()));
-            (of.constant)(cx, ty, from).unwrap_or_else(|f| panic!("{f:?}"))
+            let made = (of.constant)(cx, ty, from).unwrap_or_else(|f| panic!("{f:?}"));
+            // The code reads the constant by its type, and the maker is safe
+            // code that can give any object.
+            assert!(
+                cx.descs().accepts(ty, made.val().desc()),
+                "a constant of `{}` was made as one of `{}`",
+                d.name(),
+                made.val().desc().name()
+            );
+            made
         }
     }
 }

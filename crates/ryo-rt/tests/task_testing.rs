@@ -271,6 +271,37 @@ fn with_a_budget_of_one_step_every_check_is_slow() {
     }
 }
 
+/// Every wait that is made counts, those around another one too, and the one
+/// that a `parallel` makes for itself. [`Sim::counts`] has neither.
+#[test]
+fn waits_inside_each_other_are_all_counted_as_made() {
+    let run = |steps: Vec<Step>| {
+        let s = Script::new();
+        let f = s.add(steps);
+        let sim = s.sim();
+        let turn = sim.runtime().turn(TurnKind::Test);
+        assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
+        (sim.counts("1").0, sim.waits_made("1"))
+    };
+    let again = |cx: &mut NativeCx<'_, '_>| {
+        let task = cx.task().unwrap().clone();
+        let once = task.wait(Box::pin(async { Completion::Ready(Value::Void) }));
+        cx.wait(once)
+    };
+    assert_eq!(run(vec![]), (0, 0));
+    assert_eq!(run(vec![Pause, Pause]), (2, 2));
+    assert_eq!(run(vec![Loop(0), Pause]), (1, 1));
+    assert_eq!(run(vec![native(again)]), (1, 2), "wrapped twice");
+    let s = Script::new();
+    let leaf = s.add([Pause]);
+    let f = s.add([Parallel(vec![leaf, leaf])]);
+    let sim = s.sim();
+    let turn = sim.runtime().turn(TurnKind::Test);
+    assert_eq!(s.run(&sim, turn, f), TurnEnd::Value(0));
+    assert_eq!((sim.counts("1").0, sim.waits_made("1")), (0, 2));
+    assert_eq!((sim.counts("1.1").0, sim.waits_made("1.1")), (1, 1));
+}
+
 // ── The safe back end ──────────────────────────────────────────────────────
 
 fn program() -> (Rc<Program>, DescId, DescId) {

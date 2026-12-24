@@ -54,6 +54,9 @@ fn step<'r, T: 'r>(
     }
 }
 
+/// The words of a call of a native that lie on the stack; more take the buffer.
+const FEW_WORDS: usize = 8;
+
 impl<'r, W: Watch> Exec<'r, '_, W> {
     /// Goes on with the instruction at which the innermost function stands,
     /// with what its future yielded.
@@ -191,13 +194,25 @@ impl<'r, W: Watch> Exec<'r, '_, W> {
         };
         // The words of the arguments, if they are wanted, and behind them
         // those of the results.
-        let mut words = match waited {
-            None => self.gather(call.args),
-            Some(_) => core::mem::take(&mut self.words),
+        let from = match waited {
+            None => call.args.of(&self.body.offsets),
+            Some(_) => &[],
         };
-        let args = words.len();
-        words.resize(args + to.len(), Word::ZERO);
-        let (args, out) = words.split_at_mut(args);
+        let all = from.len() + to.len();
+        let mut few = [Word::ZERO; FEW_WORDS];
+        let mut many = Vec::new();
+        let words = match few.get_mut(..all) {
+            Some(few) => few,
+            None => {
+                many = core::mem::take(&mut self.words);
+                many.resize(all, Word::ZERO);
+                &mut many[..]
+            }
+        };
+        let (args, out) = words.split_at_mut(from.len());
+        for (w, at) in args.iter_mut().zip(from) {
+            *w = op!(self.frame.get(*at));
+        }
         let step = match waited {
             None => {
                 self.forget(call.moved);
@@ -218,8 +233,10 @@ impl<'r, W: Watch> Exec<'r, '_, W> {
                 op!(self.frame.set(*to, *w));
             }
         }
-        words.clear();
-        self.words = words;
+        if all > FEW_WORDS {
+            many.clear();
+            self.words = many;
+        }
         outcome
     }
 

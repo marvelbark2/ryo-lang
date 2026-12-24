@@ -308,6 +308,8 @@ where
     Node::host(&turn.node);
     let _hosted = Hosted(turn.node.clone());
     let descs = turn.runtime.0.descs.clone();
+    // Declared before the region, so dropped after it.
+    let backend = turn.runtime.0.backend.clone();
     let mut ground = Ground {
         region: None,
         recorder: turn.recorder.clone(),
@@ -316,6 +318,7 @@ where
     let given: RefCell<Option<T>> = RefCell::new(None);
     let drive = Rc::new(Drive::new(
         turn.runtime,
+        &*backend,
         region,
         &descs,
         turn.recorder.clone(),

@@ -198,6 +198,7 @@
 
 mod append;
 mod body;
+mod callee;
 mod effects;
 mod forms;
 mod native;
@@ -210,6 +211,7 @@ mod write;
 
 pub use append::StrBuilder;
 pub use body::NewBody;
+pub use callee::Callee;
 pub use effects::{
     Due, Effect, EffectPoint, HeldEffects, HeldFuture, HeldStep, Mark, Message, PlainEffects,
     Recorded, take_collected,

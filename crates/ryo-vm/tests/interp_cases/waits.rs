@@ -704,8 +704,7 @@ fn parallel() -> Case {
         ("two", "gives_str"),
         ("none", "gives_none"),
     ] {
-        let (id, env) = (kit.func(f), kit.ty_ref(&format!("${of}.env")));
-        kit.constant(&format!("{f}_value"), env, ConstValue::Function(id));
+        kit.value_of(f, &format!("${of}.env"));
     }
     kit.code(
         "fn $it function @1:0 suspending () -> ($str)

@@ -22,14 +22,16 @@ use ryo_rt::abi::{
 use ryo_rt::coll::{MapBuilder, MapRef};
 use ryo_rt::desc::{DescId, Kind, OwnerHooks};
 use ryo_rt::layout::Word;
-use ryo_rt::region::Region;
+use ryo_rt::region::{FrozenHeap, Region};
 use ryo_rt::text::literal::Patterns;
 use ryo_vm::interp::testing::{
-    Answer, Asked, Ended, GiveUp, OpaqueType, Reply, ScriptedRuntime, run_chain, with_program,
+    Answer, Asked, Ended, GiveUp, OpaqueType, Reply, ScriptedRuntime, constants, descs,
+    evaluate_lets, patterns, run_chain,
 };
-use ryo_vm::interp::{Frozen, Program, Runtime, Spot, Trace, Watch};
+use ryo_vm::interp::{Frozen, Lets, Program, Runtime, Spot, Trace, Watch};
 
 use crate::interp_cases::{self as given, Case, CaseRun, Mark};
+use crate::natives::linked;
 
 /// More steps than a run of a case takes.
 pub const PLENTY: u32 = 100_000;
@@ -103,6 +105,9 @@ pub struct Told {
     pub frames: Vec<(bool, FuncId)>,
     /// An instruction without a site has failed.
     pub without_site: bool,
+    /// Every signal that began at an instruction, in order. A frame that it
+    /// passes on its way out is not one more.
+    pub signals: Vec<SignalKind>,
 }
 
 /// Writes down what it is told.
@@ -112,6 +117,8 @@ struct Recorder<'p, 'f> {
     /// The marks that a register got, and what the instructions did.
     marks: Rc<RefCell<Vec<u64>>>,
     effects: RecordingEffects<'p>,
+    /// The last that it was told is that a frame has gone.
+    gone: bool,
 }
 
 /// Whether the instruction is a check that holds signals back.
@@ -141,10 +148,12 @@ impl Watch for Recorder<'_, '_> {
     }
 
     fn frame_gone(&mut self, func: FuncId, _: &[Word]) {
+        self.gone = true;
         self.told.borrow_mut().frames.push((false, func));
     }
 
     fn before(&mut self, spot: Spot, _: &[Word]) {
+        self.gone = false;
         let inst = self.inst(spot);
         let mut told = self.told.borrow_mut();
         told.begun.insert(inst.op());
@@ -172,6 +181,13 @@ impl Watch for Recorder<'_, '_> {
                 told.faults.insert((op, f.kind.name()));
             }
         }
+        // The trace leaves out the functions that lowering added, so it does
+        // not say where a signal begins. A call that is given up comes right
+        // after the frame of its callee has gone.
+        let passes = std::mem::take(&mut self.gone) || op == Op::Rethrow;
+        if let (Failure::Signal(kind), false) = (failure, passes) {
+            told.signals.push(*kind);
+        }
         told.without_site |= spot.site.is_none();
     }
 }
@@ -183,8 +199,13 @@ fn instruction<'p>(program: &'p Program<'_>, at: FrameSite) -> (Pos, Inst<'p>) {
     (site.pos, f.instr(site.at).expect("an instruction").inst)
 }
 
-fn is_savepoint(op: Op) -> bool {
-    matches!(op, Op::Savepoint | Op::ReleaseSavepoint | Op::Rollback)
+/// Whether the runtime of the test makes what the wait of such an instruction
+/// yields.
+fn is_answered(op: Op) -> bool {
+    !matches!(
+        op,
+        Op::Savepoint | Op::ReleaseSavepoint | Op::Rollback | Op::CallNativeWait
+    )
 }
 
 /// Loads a case, and gives it to `then`.
@@ -201,14 +222,33 @@ pub fn load<T>(case: &Case, then: impl FnOnce(&Loaded<'_, '_>) -> T) -> T {
     load_with(&case.image, &queries.collect::<Vec<_>>(), then)
 }
 
-/// The same for an image with opaque types.
+/// The same for an image with opaque types. It is linked with the natives of
+/// [`crate::natives`].
+///
+/// [`ryo_vm::interp::testing::with_program`] does the same for an image without
+/// natives.
 pub fn load_with<T>(
     image: &Image,
     opaque: &[OpaqueType],
     then: impl FnOnce(&Loaded<'_, '_>) -> T,
 ) -> T {
-    with_program(image, opaque, |program, patterns| {
-        then(&Loaded { program, patterns })
+    if let Err(refusal) = ryo_ir::verify::verify(image) {
+        panic!("the verifier refuses the image: {refusal:?}");
+    }
+    let descs = descs(image, opaque);
+    let heap = FrozenHeap::new(&descs);
+    let constants = constants(image, &descs, &heap, opaque);
+    let lets = Lets::new(image.lets().len());
+    let natives = linked(image);
+    let patterns = patterns(image);
+    // SAFETY: the verifier has passed the image. The descriptors, the
+    // constants, the natives and the values of the `let`s are made of it,
+    // here and in the next line.
+    let program = unsafe { Program::new(image, &descs, &constants, &lets, &natives) };
+    evaluate_lets(&program, &heap, &lets, &patterns);
+    then(&Loaded {
+        program: &program,
+        patterns: &patterns,
     })
 }
 
@@ -250,6 +290,7 @@ impl Loaded<'_, '_> {
             told: told.clone(),
             marks: marks.clone(),
             effects: effects.clone(),
+            gone: false,
         };
         let ended = run_chain(
             &mut host,
@@ -286,13 +327,13 @@ impl Loaded<'_, '_> {
         let asked = runtime.take_asked().iter().map(shown_question).collect();
         let waits = runtime.waits();
         // A chain that is given up drops what it waits for, or what that has
-        // yielded, while its frames are there. What savepoints yield is not
-        // made by the runtime, and a signal holds nothing: nobody is told of
-        // those.
+        // yielded, while its frames are there. What savepoints and natives
+        // yield is not made by the runtime, and a signal holds nothing: nobody
+        // is told of those.
         let there = match (way.give_up, waits.last()) {
             (GiveUp::Waiting(_), Some(w)) => vec![w.depth],
             (GiveUp::Ended(_), Some(w))
-                if w.signal.is_none() && !is_savepoint(instruction(program, w.at).1.op()) =>
+                if w.signal.is_none() && is_answered(instruction(program, w.at).1.op()) =>
             {
                 vec![w.depth]
             }
@@ -311,6 +352,11 @@ impl Loaded<'_, '_> {
         runtime.clear();
 
         assert_eq!(runtime.depth(), way.frames, "frames are left");
+        assert_eq!(
+            runtime.unwinds_seen(),
+            told.signals,
+            "the task unwinds by each signal, and is told of it once"
+        );
         let (mut deep, mut deepest) = (0, 0);
         for (made, _) in &told.frames {
             deep = if *made { deep + 1 } else { deep - 1 };
