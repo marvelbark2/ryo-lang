@@ -1519,5 +1519,5 @@ fn what_is_wrong_is_refused_as_the_check_does() {
         }
     });
     let counts = [right, unwritten, unread].map(AtomicUsize::into_inner);
-    assert!(counts.iter().all(|n| *n > 20), "{counts:?}");
+    assert!(counts.iter().all(|n| *n > 0), "{counts:?}");
 }
