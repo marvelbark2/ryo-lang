@@ -113,28 +113,20 @@ fn has_built(shared: &mut Shared<'_>, part: Part, unit: Unit, is_called: bool) -
             // The default of a parameter needs a row if one before it does.
             let is_sent =
                 part.is_sent && (body.kind != BodyKind::Default || shared.reads_earlier(id));
-            let mut params = body.params.iter().map(|&own| body.local(own).ty);
-            let hands_on = part.hands_on
-                && body.kind != BodyKind::Default
-                && (is_called || params.any(|ty| shared.has_function(ty)));
+            // It has none of the arguments but those that it names.
+            let is_called = is_called && body.kind != BodyKind::Default;
+            let hands_on = part.hands_on && (is_called || shared.gets_a_function(unit));
             if is_sent || hands_on {
                 return true;
             }
             body.result
         }
         Unit::Values(ty) => {
-            let ty = ty.as_ty();
-            let types = shared.types();
-            let mut params = match types.kind(types.resolve(types.without_null(ty))) {
-                TyKind::Function(params, _) => params.iter(),
-                _ => [].iter(),
-            };
-            let hands_on =
-                part.hands_on && (is_called || params.any(|&ty| shared.has_function(ty)));
+            let hands_on = part.hands_on && (is_called || shared.gets_a_function(unit));
             if part.is_sent || hands_on {
                 return true;
             }
-            ty
+            ty.as_ty()
         }
     };
     (part.yields || part.hands_on) && shared.may_have_query(result)

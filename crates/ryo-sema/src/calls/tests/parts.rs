@@ -973,7 +973,7 @@ fn a_function_that_the_library_calls_gives_a_lambda_the_query() {
         let ints = d.w.types().list(Ty::INT);
         d.library(map, vec![from, Ty::INT], vec![items, function], ints)
     }
-    let all: [(&str, Meet); 3] = [
+    let all: [(&str, Meet); 5] = [
         ("[f].map(give)", |d, own, query, f| {
             let of = d.ty(f);
             let give = give(d, own, query, of);
@@ -1003,6 +1003,33 @@ fn a_function_that_the_library_calls_gives_a_lambda_the_query() {
                 mapped(d, record, tool)
             },
         ),
+        ("var fs = [f]; fs.sort_by(give)", |d, own, query, f| {
+            let of = d.ty(f);
+            let give = give(d, own, query, of);
+            let list = d.list(vec![f]);
+            let (bound, fs) = d.variable("fs", list);
+            let place = d.place(fs, Vec::new());
+            let sorted = d.update(place, "sort_by", vec![give], Ty::VOID);
+            let (sorted, one) = (d.stmt(sorted), d.int());
+            d.block(vec![bound, sorted], Some(one))
+        }),
+        (
+            "second(f, step), where step(n, g) is g(…)",
+            |d, own, query, f| {
+                let of = d.ty(f);
+                let step =
+                    d.w.function("step", &[("n", Ty::INT), ("g", of)], Ty::INT, |d| {
+                        let (g, all) = (d.param(1), query(d, own));
+                        d.call_value(g, vec![all])
+                    });
+                let step = d.function(step);
+                let two = d.ty(step);
+                let part = d.w.prelude("coll");
+                let second =
+                    d.w.entry(part, "second", &[], |_, _| (vec![of, two], Ty::INT));
+                d.library(second, Vec::new(), vec![f, step], Ty::INT)
+            },
+        ),
     ];
     for (name, meet) in all {
         let counts = |query: Query, is_later: bool| {
@@ -1025,20 +1052,86 @@ fn a_function_that_the_library_calls_gives_a_lambda_the_query() {
     }
 }
 
-/// The same with a function in a field of a parameter: nobody here says which it is.
-/// What the library calls has one more act beside the one by which it is given,
+/// A default is a body of its own, which runs when the call leaves its argument
+/// out. A lambda that stands for an earlier parameter gets there what the
+/// default makes, and nothing from a default that does not name it.
+#[test]
+fn a_default_gives_a_lambda_before_it_the_query() {
+    /// The default of `n`, and how it gets at `g`.
+    type Makes = fn(&mut Draw<'_>, &Own<'_>, Query, fn(&mut Draw<'_>) -> ExprId) -> ExprId;
+    let all: [(&str, bool, Makes); 3] = [
+        ("n: int = g(…)", true, |d, own, query, g| {
+            let (g, all) = (g(d), query(d, own));
+            d.call_value(g, vec![all])
+        }),
+        (
+            "n: int = give(g), where give(g) is g(…)",
+            true,
+            |d, own, query, g| {
+                let g = g(d);
+                let of = d.ty(g);
+                let give = d.w.function("give", &[("g", of)], Ty::INT, |d| {
+                    let (g, all) = (d.param(0), query(d, own));
+                    d.call_value(g, vec![all])
+                });
+                d.call(give, vec![g])
+            },
+        ),
+        (
+            "n: int = …, which reads the query",
+            false,
+            |d, own, query, _| {
+                let all = query(d, own);
+                read_all(d, all, false)
+            },
+        ),
+    ];
+    for (name, gets_it, makes) in all {
+        let counts = |query: Query, is_later: bool| {
+            Rows::new().count_in_sudo(|d, own| {
+                let ty = titles(d);
+                let of = d.w.types().function(&[ty], Ty::INT);
+                let params = [("g", of), ("n", Ty::INT)];
+                let last = |d: &mut Draw<'_>| d.param(1);
+                let (run, sites) = d.w.with_defaults("run", &params, 1, Ty::INT, last);
+                d.w.default(sites[0], Ty::INT, |d| {
+                    makes(d, own, query, |d| {
+                        let (name, ty) = (d.w.p.name("g"), titles(d));
+                        let of = d.w.types().function(&[ty], Ty::INT);
+                        let g = d.b.param(name, of, d.w.span, LocalOrigin::Earlier(0));
+                        d.local(g)
+                    })
+                });
+                let f = d.lambda(&[("q", ty)], |d, own| {
+                    let q = d.local(own[0]);
+                    read_all(d, q, is_later)
+                });
+                let found = d.call_without(run, vec![f], vec![1]);
+                vec![d.stmt(found)]
+            })
+        };
+        let found = [
+            counts(issues, true),
+            counts(issues, false),
+            counts(plains, true),
+        ];
+        assert_eq!(found, [gets_it, false, false], "{name}");
+    }
+}
+
+/// A function in a field of a parameter: nobody here says which it is. What the
+/// library calls has one more act beside the one by which it is given,
 /// if it can be given a lambda, and none if it only gets a number.
 #[test]
 fn a_function_from_outside_that_the_library_calls_may_give_the_query() {
-    let kept = |gets_a_lambda: bool| {
+    let kept = |gets: fn(Ty) -> Vec<Ty>| {
         let mut g = Guarded::new();
         let ty = {
             let title = title(&mut g.w);
             g.w.types().query(title)
         };
         let reads = g.w.types().function(&[ty], Ty::INT);
-        let first = if gets_a_lambda { reads } else { Ty::INT };
-        let of = g.w.types().function(&[first], Ty::INT);
+        let of = g.w.types().function(&gets(reads), Ty::INT);
         let part = g.w.prelude("coll");
         let both =
             g.w.entry(part, "both", &[], |_, _| (vec![reads, of], Ty::INT));
@@ -1062,7 +1155,12 @@ fn a_function_from_outside_that_the_library_calls_may_give_the_query() {
         };
         acts.iter().filter(is_kept).count()
     };
-    assert_eq!([kept(true), kept(false)], [1, 0]);
+    let all: [fn(Ty) -> Vec<Ty>; 3] = [
+        |reads| vec![reads],
+        |reads| vec![Ty::INT, reads],
+        |_| vec![Ty::INT],
+    ];
+    assert_eq!(all.map(kept), [1, 1, 0]);
 }
 
 /// Which lambda a query comes to. The first of the two answers is about the
@@ -1167,7 +1265,7 @@ fn a_lambda_is_given_what_its_own_parameter_gets() {
             },
         ),
     ];
-    let of_another: [(&str, Draws); 5] = [
+    let of_another: [(&str, Draws); 6] = [
         ("let h = q => q; h(query)", |d, own, query| {
             let same = same(d);
             let (first, h) = d.bind("h", same);
@@ -1216,6 +1314,28 @@ fn a_lambda_is_given_what_its_own_parameter_gets() {
                 let f = reads_later(d);
                 let sorted = d.update(place, "sort_by", vec![f], Ty::VOID);
                 stmts.extend([bound, d.stmt(sorted)]);
+                stmts
+            },
+        ),
+        (
+            "var fs = [made()]; fs.clear(), where made() reads the query",
+            |d, own, query| {
+                let ty = titles(d);
+                let thunk = d.w.thunk(ty);
+                let others = d.w.function("others", &[], ty, |d| plains(d, own));
+                let made = d.w.function("made", &[], thunk, |d| {
+                    let all = query(d, own);
+                    let read = read_all(d, all, false);
+                    let (read, others) = (d.stmt(read), d.function(others));
+                    d.block(vec![read], Some(others))
+                });
+                let made = d.call(made, Vec::new());
+                let list = d.list(vec![made]);
+                let (bound, fs) = d.variable("fs", list);
+                let place = d.place(fs, Vec::new());
+                let cleared = d.update(place, "clear", Vec::new(), Ty::VOID);
+                let mut stmts = vec![bound, d.stmt(cleared)];
+                stmts.extend(plain_read_later(d, own));
                 stmts
             },
         ),

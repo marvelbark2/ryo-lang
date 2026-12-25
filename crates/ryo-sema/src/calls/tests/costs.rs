@@ -428,6 +428,35 @@ fn a_lambda_with_parameters(size: usize, is_given: bool) -> Made {
     })
 }
 
+/// `both(q => …, many); …`, of a function with as many parameters as there are
+/// calls. None of them can be a function.
+fn a_function_of_many_that_is_given(size: usize) -> Made {
+    read_later(|d, stmts, all| {
+        let ty = d.ty(all);
+        let names: Vec<_> = (0..size).map(|n| format!("n{n}")).collect();
+        let params: Vec<_> = names.iter().map(|name| (&**name, Ty::INT)).collect();
+        let many = d.w.function("many", &params, Ty::INT, |d| d.int());
+        let reads = d.w.types().function(&[ty], Ty::INT);
+        let of = d.w.types().function(&vec![Ty::INT; size], Ty::INT);
+        let part = d.w.prelude("coll");
+        let both =
+            d.w.entry(part, "both", &[], |_, _| (vec![reads, of], Ty::INT));
+        for _ in 0..size {
+            let read = d.lambda(&[("q", ty)], |d, own| {
+                let q = d.local(own[0]);
+                let all = in_batches(d, q);
+                let stmts = read_in(d, all, "after_commit");
+                let one = d.int();
+                d.block(stmts, Some(one))
+            });
+            let many = d.function(many);
+            let both = d.library(both, Vec::new(), vec![read, many], Ty::INT);
+            stmts.push(d.stmt(both));
+        }
+        all
+    })
+}
+
 /// `s.notes.where(n => n.shelf.notes.where(…).exists()).exists()`, in which
 /// every condition is about a row of its own and that of the first.
 fn conditions_in_conditions(size: usize) -> Made {
@@ -610,6 +639,11 @@ fn a_lambda_with_parameters_costs_what_it_is() {
 #[test]
 fn a_lambda_with_parameters_that_is_given_costs_what_it_is() {
     grows_with_the_program(1_000, |size| a_lambda_with_parameters(size, true));
+}
+
+#[test]
+fn a_function_of_many_that_is_given_costs_what_it_is() {
+    grows_with_the_program(4_000, a_function_of_many_that_is_given);
 }
 
 #[test]

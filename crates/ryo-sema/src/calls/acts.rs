@@ -62,6 +62,8 @@ pub(super) struct Shared<'p> {
     queries: Holds<'p, Question<'p>>,
     /// For the defaults of parameters, whether they read an earlier one.
     reads_earlier: FxHashMap<BodyId, bool>,
+    /// For what is called, whether it can be given a function.
+    takers: FxHashMap<Unit, bool>,
     decoders: Decoders,
 }
 
@@ -91,6 +93,7 @@ impl<'p> Shared<'p> {
             functions: Holds::new(&program.types, functions),
             queries: Holds::new(&program.types, queries),
             reads_earlier: FxHashMap::default(),
+            takers: FxHashMap::default(),
             decoders: Decoders::default(),
         }
     }
@@ -127,6 +130,32 @@ impl<'p> Shared<'p> {
             });
             reads.any(|kind| matches!(kind, ExprKind::Local(local) if is_earlier(*local)))
         })
+    }
+
+    /// Whether a function can be in one of the parameters. A default has those
+    /// before it that it names.
+    pub(super) fn gets_a_function(&mut self, unit: Unit) -> bool {
+        if let Some(&known) = self.takers.get(&unit) {
+            return known;
+        }
+        let program = self.program;
+        let gets = match unit {
+            Unit::Body(id) => {
+                let body = program.body(id);
+                let mut params = body.params.iter().map(|&own| body.local(own).ty);
+                params.any(|ty| self.has_function(ty))
+            }
+            Unit::Values(ty) => {
+                let types = &program.types;
+                match types.kind(types.resolve(types.without_null(ty.as_ty()))) {
+                    TyKind::Function(params, _) => params.iter().any(|&ty| self.has_function(ty)),
+                    _ => false,
+                }
+            }
+            Unit::Lambda(..) | Unit::Decoder(_) => false,
+        };
+        self.takers.insert(unit, gets);
+        gets
     }
 
     /// The function type that a value has. `None` if an error is in it: that

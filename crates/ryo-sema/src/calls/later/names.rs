@@ -443,6 +443,9 @@ impl Walk<'_, '_> {
                     None => is_open |= self.may_be_a_lambda(id, value),
                 }
             }
+            // Whoever is given what the place holds may call a lambda in it.
+            is_open |= place.is_some_and(|place| (self.has_function)(place.ty()))
+                && self.hands_functions_on(call);
         }
         if is_open {
             self.names.open_calls.push(id);
@@ -457,12 +460,18 @@ impl Walk<'_, '_> {
         let body = self.names.body;
         let comes_back = (self.has_function)(body.expr(id).ty)
             || place.is_some_and(|place| (self.has_function)(place.ty()));
-        let is_called_here = matches!(call.callee, Callee::Value(_))
-            || call.args.iter().any(|arg| match arg.value {
-                ArgValue::Expr(value) => self.may_get_a_function(body.expr(value).ty),
-                ArgValue::Type(_) | ArgValue::Job { .. } => false,
-            });
+        let is_called_here =
+            matches!(call.callee, Callee::Value(_)) || self.hands_functions_on(call);
         !comes_back && !is_called_here
+    }
+
+    /// Whether one of the arguments may be a function that gets another one.
+    fn hands_functions_on(&mut self, call: &Call) -> bool {
+        let body = self.names.body;
+        call.args.iter().any(|arg| match arg.value {
+            ArgValue::Expr(value) => self.may_get_a_function(body.expr(value).ty),
+            ArgValue::Type(_) | ArgValue::Job { .. } => false,
+        })
     }
 
     /// Whether a value of the type may be a function that gets another one, or
