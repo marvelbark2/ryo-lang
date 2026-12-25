@@ -22,10 +22,10 @@
 #   deny             cargo deny check, for the new workspace and for legacy/
 #   audit            cargo audit, for the new workspace and for legacy/
 #   secrets          gitleaks over the whole repository tree, legacy/ included
-#   miri             cargo miri test for each crate of MIRI_CRATES, ryo-rt and
-#                    ryo-vm (needs a nightly with miri); says so plainly when no
-#                    Miri test of a crate ran, and fails when none ran while that
-#                    crate contains `unsafe` code
+#   miri [PART...]   cargo miri test for ryo-rt and ryo-vm, in the parts of
+#                    MIRI_PARTS (default: all; needs a nightly with miri); says
+#                    so plainly when no Miri test of a part ran, and fails when
+#                    none ran while its crate contains `unsafe` code
 #   modes [MODE...]  the mode matrix over vm, vm-shadow, jit, built
 #   postgres         the test suite against a fresh PostgreSQL database; red
 #                    unless a test opened a connection to that database
@@ -317,10 +317,21 @@ unsafe_sites() {
   fi
 }
 
-# The crates whose tests run under Miri.
-MIRI_CRATES=(ryo-rt ryo-vm)
+# The crates whose tests run under Miri, ryo-vm in two parts of about the same
+# length: together they took more than the two hours that a job has.
+MIRI_PARTS=(ryo-rt ryo-vm ryo-vm-long)
 
-# Runs the tests of crate $2 under Miri with toolchain $1.
+# The tests of the part ryo-vm-long. The part ryo-vm skips these names and no
+# others, so that each test runs in one of the two, whatever it is called.
+MIRI_LONG=(
+  cases::every_case_gives_what_it_says
+  drawn::functions_do_what_their_instructions_say
+  links::a_native_fits_only_what_is_said_of_it
+  updates::an_update_changes_all_or_nothing
+)
+
+# Runs the tests of crate $2 under Miri with toolchain $1, with the further
+# arguments for the tests themselves.
 #
 # A run in which no test ran under Miri checked nothing. It says so in plain
 # words, and it fails when that happens while the crate contains `unsafe` code
@@ -328,7 +339,8 @@ MIRI_CRATES=(ryo-rt ryo-vm)
 # Miri to check, and it passes, saying so.
 miri_crate() {
   local tc=$1 crate=$2 why
-  cargo_test_reported "miri ($crate)" rustup run "$tc" cargo miri test -p "$crate" --locked --no-fail-fast ||
+  shift 2
+  cargo_test_reported "miri ($crate)" rustup run "$tc" cargo miri test -p "$crate" --locked --no-fail-fast -- "$@" ||
     return "$?"
   [ $((TEST_PASSED + TEST_FAILED)) -eq 0 ] || return 0
   if [ "$TEST_IGNORED" -gt 0 ]; then
@@ -349,19 +361,32 @@ miri_crate() {
 # The nightly toolchain is reached through `rustup run`, which works whether
 # or not the `cargo` on PATH is rustup's proxy (`cargo +nightly` needs it).
 #
-# Every crate runs, also after one that failed, and each is counted by itself:
+# Every part runs, also after one that failed, and each is counted by itself:
 # the tests of one crate say nothing about the `unsafe` code of another.
 job_miri() {
-  local tc=${RYO_NIGHTLY:-nightly} failed="" crate
+  local tc=${RYO_NIGHTLY:-nightly} failed="" part name
+  local parts=("$@") skipped=()
+  [ $# -gt 0 ] || parts=("${MIRI_PARTS[@]}")
+  for part in "${parts[@]}"; do
+    case " ${MIRI_PARTS[*]} " in
+      *" $part "*) ;;
+      *) die "miri has no part '$part'; there are: ${MIRI_PARTS[*]}" ;;
+    esac
+  done
+  for name in "${MIRI_LONG[@]}"; do skipped+=(--skip "$name"); done
   need rustup "https://rustup.rs"
   if ! rustup run "$tc" cargo miri --version >/dev/null 2>&1; then
     die "Miri is not available for toolchain '$tc' (rustup toolchain install $tc --component miri,rust-src). The job did not run; this is a failure, never a pass."
   fi
   run rustup run "$tc" cargo miri --version
   run rustup run "$tc" cargo miri setup
-  for crate in "${MIRI_CRATES[@]}"; do
-    say "== cargo miri test: $crate"
-    miri_crate "$tc" "$crate" || failed="$failed $crate"
+  for part in "${parts[@]}"; do
+    say "== cargo miri test: $part"
+    case "$part" in
+      ryo-vm) miri_crate "$tc" ryo-vm "${skipped[@]}" ;;
+      ryo-vm-long) miri_crate "$tc" ryo-vm "${MIRI_LONG[@]}" ;;
+      *) miri_crate "$tc" "$part" ;;
+    esac || failed="$failed $part"
   done
   [ -z "$failed" ] || die "Miri failed for:$failed (see the log above)"
 }

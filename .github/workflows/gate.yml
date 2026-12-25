@@ -133,13 +133,17 @@ jobs:
       - run: .github/scripts/gate.sh secrets
 
   miri:
-    # And on ryo-vm: gate.sh has the list of crates. The name stays, for a note
-    # in crates/ryo-rt/src/abi/write.rs refers to it.
-    name: Miri on ryo-rt
+    # The parts are those of MIRI_PARTS in gate.sh. A note in
+    # crates/ryo-rt/src/abi/write.rs refers to the job by its name.
+    name: Miri on ${{ matrix.part }}
     runs-on: ubuntu-latest
     # The scheduler's tests run every order of small programs, and Miri runs
     # them many times slower than the test job does.
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ryo-rt, ryo-vm, ryo-vm-long]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-rust
@@ -152,7 +156,7 @@ jobs:
           rustup toolchain install nightly --profile minimal --no-self-update \
             --component miri,rust-src --allow-downgrade
           rustup run nightly cargo miri --version
-      - run: .github/scripts/gate.sh miri
+      - run: .github/scripts/gate.sh miri "${{ matrix.part }}"
 
   modes:
     # The mode matrix of plan ch. 5: every conformance case under every mode.
