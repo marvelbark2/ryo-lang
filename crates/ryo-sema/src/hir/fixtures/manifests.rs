@@ -121,6 +121,7 @@ fn of_fixtures() -> Entries {
             errors,
             effects,
             can_wait,
+            is_test,
         } = facts;
         let LibraryEntry {
             signature,
@@ -139,7 +140,7 @@ fn of_fixtures() -> Entries {
         let marks = [
             (pen.members.borrow().contains(entry), Mark::Member),
             (pen.places_of[entry] == EntryPlace::Let, Mark::Toplevel),
-            (pen.places_of[entry] == EntryPlace::Test, Mark::Test),
+            (*is_test, Mark::Test),
         ];
         let marks = marks.iter().filter(|(has, _)| *has);
         // A set has the order of the ids, a manifest that of the names.

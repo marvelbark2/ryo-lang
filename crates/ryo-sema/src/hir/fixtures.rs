@@ -62,9 +62,18 @@ pub struct EntryFacts {
     pub effects: Effects,
     /// Whether it can wait by itself.
     pub can_wait: bool,
+    /// Whether only a test may call it.
+    pub is_test: bool,
 }
 
 const LIBRARY: &str = include_str!("fixtures/library.ryo");
+
+/// Computes the slots of any program from what its library does, as
+/// [`complete`] does for a fixture.
+#[cfg(test)]
+pub(crate) fn fill_slots(program: &mut Program, library: &[EntryFacts]) {
+    facts::fill(program, library);
+}
 
 /// A reading room that lends books: pages, forms, sessions, guards, tables
 /// with every kind of relation and rule, jobs, a schedule and events.

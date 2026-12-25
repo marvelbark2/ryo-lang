@@ -59,6 +59,7 @@ impl Room {
             errors: ErrorSet::new(),
             effects: Effects::NONE,
             can_wait: false,
+            is_test: false,
         });
         entry
     }

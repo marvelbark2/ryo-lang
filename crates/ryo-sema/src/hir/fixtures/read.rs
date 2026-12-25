@@ -2002,6 +2002,7 @@ impl Pen {
                 errors,
                 effects,
                 can_wait,
+                is_test: place == EntryPlace::Test,
             });
             self.places_of.insert(entry, place);
             self.known.insert(entry, known);

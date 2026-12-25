@@ -1,1 +1,114 @@
-//! Owned by T-SE-06 (Errors, faults and inferred error sets).
+//! What can be thrown, and where it is caught (§9).
+//!
+//! [`infer`] finds the error sets: of bodies, of lambdas and of `client`
+//! functions. It folds over the acts of [`crate::calls`], going up the
+//! tree of a body, since a `catch` takes errors away (§9.8(3)). What a library
+//! function or a table operation throws by itself is added here; what a node
+//! calls, names, or is given is asked of `calls` and nowhere else.
+//!
+//! What a stream throws comes out of whoever reads it: the errors of what a
+//! [`Place::Producer`] is given, and those of an [`Act::Policy`] that is
+//! `is_later`. They count for the unit that makes the stream, and are kept apart
+//! from its others, since a `catch` that may be over before somebody reads
+//! does not take them away.
+//!
+//! Who asks whether a set has an error asks [`can_contain`], never
+//! [`ErrorSet::contains`], which looks for the name alone (§9.8(6)).
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(doc)]
+use crate::calls::{Act, Place, Unit};
+use crate::calls::{Calls, Gaps, Order};
+use crate::hir::{BodyId, DefKind, ErrorSet, LambdaId, Program};
+use crate::ty::DefId;
+use ryo_base::Diagnostic;
+
+/// What [`infer`] found.
+#[derive(Debug, Default)]
+pub struct Inferred {
+    /// Of the bodies.
+    pub bodies: Vec<(BodyId, ErrorSet)>,
+    /// Of the lambdas.
+    pub lambdas: Vec<(BodyId, LambdaId, ErrorSet)>,
+    /// Of the `client` functions.
+    pub clients: Vec<(DefId, ErrorSet)>,
+}
+
+impl Inferred {
+    /// Fills `Slots::errors` and `ClientFnDecl::errors`, and no other slot.
+    pub fn fill(self, program: &mut Program) {
+        for (id, set) in self.bodies {
+            program.body_mut(id).slots.errors = Some(set);
+        }
+        for (id, lambda, set) in self.lambdas {
+            program.body_mut(id).lambda_slots_mut(lambda).errors = Some(set);
+        }
+        for (id, set) in self.clients {
+            if let DefKind::ClientFn(client) = &mut program.def_mut(id).kind {
+                client.errors = Some(set);
+            }
+        }
+    }
+}
+
+/// Finds the error sets. No slot is read, and no other pass is needed.
+#[must_use]
+pub fn infer(calls: &Calls<'_>, order: &Order) -> Inferred {
+    let _ = (calls, order);
+    Inferred::default()
+}
+
+/// How many error types a program may declare, beside those that the library
+/// has. The sets of a program stay small by it (§1.4).
+pub const MAX_ERROR_TYPES: usize = 4096;
+
+/// The one rule on errors that needs no slot: a program with more than
+/// [`MAX_ERROR_TYPES`] has one report, where the first is declared that does not
+/// fit. [`infer`] takes each that does not for *any*. A `require` that says nothing
+/// is left to [`check_bare_requires`].
+#[must_use]
+pub fn check(calls: &Calls<'_>) -> Vec<Diagnostic> {
+    let _ = calls;
+    Vec::new()
+}
+
+/// A `require` without `else` where no context is read (§9.5(3)). It reads
+/// `Slots::contexts` and `Slots::policy_contexts`. A body in which one is
+/// `None`, or that is among the gaps, is passed over.
+///
+/// One instance of a generic function that reads no context is enough for a
+/// report, and further ones do not repeat it.
+#[must_use]
+pub fn check_bare_requires(calls: &Calls<'_>, gaps: &Gaps) -> Vec<Diagnostic> {
+    let _ = (calls, gaps);
+    Vec::new()
+}
+
+/// Whether something with this set can throw the error (§9.8(6)).
+#[must_use]
+pub fn can_contain(set: &ErrorSet, error: DefId) -> bool {
+    set.any() || set.contains(error)
+}
+
+/// The errors of a body that somebody wrote down: whose `throw` or `require` is
+/// in the body, or in what it calls of the same program (§12.6(2)). A `catch`
+/// on their way takes them as usual, and `any` is never set.
+///
+/// Of the acts of a node it follows
+/// - `Runs` of a [`Unit::Body`], and of a [`Unit::Decoder`], whose acts are
+///   followed in the same way;
+/// - `Given` of a [`Unit::Body`] where the place both throws and is over with
+///   the call;
+/// - `Given` of a [`Unit::Lambda`] where the place throws and is not
+///   [`Place::Producer`], but not at a call of a record, an error or a case,
+///   which only stores it.
+///
+/// It follows no `Names` and no [`Unit::Values`], and never leads into the body
+/// of another context, or of a function of the library.
+#[must_use]
+pub fn written(calls: &Calls<'_>, body: BodyId) -> ErrorSet {
+    let _ = (calls, body);
+    ErrorSet::new()
+}

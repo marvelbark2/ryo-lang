@@ -31,6 +31,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cache;
+pub mod calls;
 pub mod check;
 pub mod data;
 pub mod decl;

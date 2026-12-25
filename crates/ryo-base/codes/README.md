@@ -51,9 +51,11 @@ title = "invalid UTF-8 in a source file"
 | `PMK` | `pmk.toml` | Markup (§3.7) as read by `ryo_syntax::parse::markup` (T-FE-05) |
 | `NAM` | `nam.toml` | Packages, modules, names and visibility (§4, and what §2, §7 and §11 say of names) as resolved by `ryo_sema::{package, names}` (T-SE-02) |
 | `TYP` | `typ.toml` | Declared types and written types (§5, and the rules of §1 to §3, §6 and §21 that a type or its header breaks) as read by `ryo_sema::decl` (T-SE-03) |
+| `ERR` | `err.toml` | Errors and what throws them (§9, and the limit of §1.4 on error types) as checked by `ryo_sema::errors` (T-SE-06) |
+| `EFF` | `eff.toml` | Effects, contexts that read each other and calls that do nothing (§7.2, §10 to §12) as checked by `ryo_sema::effects` (T-SE-07) |
+| `RTE` | `rte.toml` | Headers of routes and groups, with paths and options (§12.1 to §12.4, §12.8, §14.9), as checked by `ryo_sema::web::routes` (T-WB-01) |
 
-Letters proposed for later areas, not yet registered: `EFF` effects and error
-sets.
+The files of `ERR`, `EFF` and `RTE` come with the first code of their area.
 
 A task that adds `codes/<area>.toml` does not edit this README: it names the
 area's letters and file in its report, and the integrator adds the row to the

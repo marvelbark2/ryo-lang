@@ -367,7 +367,12 @@ impl<'p> Pass<'p> {
         let mut found: FxHashMap<Node, Does> = FxHashMap::default();
         let nodes = nodes(body);
         let without = self.without_policies(body, &nodes);
+        let parts = self.parts(body, &nodes);
         for (node, around) in nodes {
+            let around = Around {
+                nodes: &around,
+                parts: &parts,
+            };
             let mut does = Does::default();
             let call = match node {
                 Node::Expr(id) => matches!(
@@ -383,7 +388,7 @@ impl<'p> Pass<'p> {
                 body.each_child(node, &mut |child| does.add(&found[&child]));
             }
             match node {
-                Node::Expr(id) => self.expr(body, id, &around, &mut found, &mut does, values),
+                Node::Expr(id) => self.expr(body, id, around, &mut found, &mut does, values),
                 Node::Stmt(id) => match &body.stmt(id).kind {
                     StmtKind::Require { cond: _, otherwise } => does.add(&match otherwise {
                         Otherwise::Bare => self.throws("Forbidden"),
@@ -442,7 +447,7 @@ impl<'p> Pass<'p> {
                         callee: Callee::Library { entry, .. },
                         ..
                     }) => match self.types().text(entry.name) {
-                        "sudo" => true,
+                        "sudo" => !self.is_sent_later(body.expr(user).ty),
                         "after_commit" | "after_response" | "stream" => false,
                         _ => is_off,
                     },
@@ -455,6 +460,70 @@ impl<'p> Pass<'p> {
             }
         }
         without
+    }
+
+    /// Whether a value of the type can have statements that are sent after it is
+    /// made: a query, a stream, or a response with a stream in it.
+    fn is_sent_later(&self, ty: Ty) -> bool {
+        let types = self.types();
+        complete::holds(types, ty, |part| {
+            matches!(types.kind(part), TyKind::Query(_) | TyKind::Stream(_))
+                || complete::is_library_type(self.program, part, "Response")
+        })
+    }
+
+    /// The expressions whose value is reached from the row of a statement around
+    /// them. A relation, a projection or an aggregate of one is a part of that
+    /// statement (§18.3(3), §18.6).
+    fn parts(&self, body: &Body, nodes: &[(Node, Vec<Node>)]) -> BTreeSet<ExprId> {
+        let exprs = || {
+            nodes.iter().rev().filter_map(|(node, _)| match node {
+                Node::Expr(id) => Some((*id, &body.expr(*id).kind)),
+                _ => None,
+            })
+        };
+        let receivers = exprs().filter_map(|(_, kind)| match kind {
+            ExprKind::Safe {
+                subject, receiver, ..
+            } => Some((*receiver, *subject)),
+            _ => None,
+        });
+        let receivers = receivers.collect();
+        let own = body.locals().iter().filter_map(|(id, local)| {
+            let is_row = matches!(
+                local.origin,
+                LocalOrigin::It(ItRole::PolicyRow | ItRole::StoredRow)
+            );
+            is_row.then_some(id)
+        });
+        let mut rows: BTreeSet<LocalId> = own.collect();
+        // What is around a node comes before it.
+        for (_, kind) in exprs() {
+            match kind {
+                ExprKind::Operation { args, .. } => {
+                    for arg in args {
+                        let ArgValue::Expr(mut value) = arg.value else {
+                            continue;
+                        };
+                        while let ExprKind::Convert { operand, .. } = body.expr(value).kind {
+                            value = operand;
+                        }
+                        if let ExprKind::Lambda(lambda) = body.expr(value).kind {
+                            rows.extend(&body.lambda(lambda).params);
+                        }
+                    }
+                }
+                ExprKind::Project { subject, it, .. }
+                    if is_query(self.types(), body.expr(*subject).ty)
+                        || starts_at(body, *subject, &rows, &receivers) =>
+                {
+                    rows.insert(*it);
+                }
+                _ => {}
+            }
+        }
+        let parts = exprs().filter(|&(id, _)| starts_at(body, id, &rows, &receivers));
+        parts.map(|(id, _)| id).collect()
     }
 
     /// What the runtime does with the ids in a value from outside: where a
@@ -516,7 +585,7 @@ impl<'p> Pass<'p> {
         &self,
         body: &Body,
         id: ExprId,
-        around: &[Node],
+        around: Around<'_>,
         found: &mut FxHashMap<Node, Does>,
         does: &mut Does,
         values: &mut FxHashMap<TypeId, Does>,
@@ -563,7 +632,15 @@ impl<'p> Pass<'p> {
                 args,
                 it: _,
             } => {
-                self.operation(body, *subject, *name, args, found, does);
+                let reads = self.operation(body, *subject, *name, args, found, does);
+                let is_part =
+                    matches!(subject, Subject::Value(value) if around.parts.contains(value));
+                if reads && !is_part {
+                    does.add(&Does {
+                        wait: true,
+                        ..Does::effect(Effect::DbRead)
+                    });
+                }
             }
             ExprKind::Relation { subject, name } => {
                 self.relation(body, *subject, *name, around, does);
@@ -581,7 +658,9 @@ impl<'p> Pass<'p> {
                     }
                     ProjectEntry::Spread(_) => false,
                 };
-                if !is_query(types, body.expr(*subject).ty) && entries.iter().any(runs) {
+                let is_part =
+                    is_query(types, body.expr(*subject).ty) || around.parts.contains(subject);
+                if !is_part && entries.iter().any(runs) {
                     does.add(&Does::effect(Effect::DbRead));
                     does.wait = true;
                 }
@@ -773,6 +852,8 @@ impl<'p> Pass<'p> {
                             }
                             given = without_errors(given);
                         }
+                        // The block counts as if it stood outside.
+                        Some((_, "sudo")) if self.is_sent_later(ty) => given = given.later(),
                         Some((_, "stream")) | None => given = given.later(),
                         Some(_) => {}
                     }
@@ -839,6 +920,8 @@ impl<'p> Pass<'p> {
         }
     }
 
+    /// An operation, but for the effect of one that reads: whether it does is
+    /// the answer.
     fn operation(
         &self,
         body: &Body,
@@ -847,7 +930,7 @@ impl<'p> Pass<'p> {
         args: &[Arg],
         found: &FxHashMap<Node, Does>,
         does: &mut Does,
-    ) {
+    ) -> bool {
         let types = self.types();
         let name = self.text(name);
         for arg in args {
@@ -862,7 +945,7 @@ impl<'p> Pass<'p> {
         }
         // The table, and whether one row of it is meant.
         let (table, is_row) = match subject {
-            Subject::Markup => return,
+            Subject::Markup => return false,
             Subject::Table { def, .. } => (Some(def), false),
             Subject::Value(value) => {
                 does.add(&found[&Node::Expr(value)]);
@@ -881,7 +964,7 @@ impl<'p> Pass<'p> {
                     if name == "one" {
                         does.add(&self.throws("NotFound"));
                     }
-                    return;
+                    return false;
                 }
                 match types.kind(types.resolve(ty)) {
                     TyKind::Query(item) => (types.row_table(item), false),
@@ -907,11 +990,10 @@ impl<'p> Pass<'p> {
             if let Some(table) = table {
                 self.write(body, table, is_row, name, args, does);
             }
-        } else if !matches!(name, "where" | "order_by" | "limit" | "offset" | "id") {
-            does.add(&Does {
-                wait: true,
-                ..Does::effect(Effect::DbRead)
-            });
+            return false;
+        }
+        let reads = !matches!(name, "where" | "order_by" | "limit" | "offset" | "id");
+        if reads {
             if matches!(name, "get" | "one") {
                 does.add(&self.throws("NotFound"));
             }
@@ -921,6 +1003,7 @@ impl<'p> Pass<'p> {
                 does.add(&self.throws("Invalid"));
             }
         }
+        reads
     }
 
     /// What changing a table does (§17.6, §17.7, §18.9, §21.2).
@@ -972,7 +1055,7 @@ impl<'p> Pass<'p> {
         let Some(ArgValue::Expr(value)) = args.first().map(|arg| arg.value) else {
             return;
         };
-        let ty = types.resolve(body.expr(value).ty);
+        let ty = types.base(body.expr(value).ty);
         let ty = match types.kind(ty) {
             TyKind::List(element) => element,
             _ => ty,
@@ -1039,7 +1122,7 @@ impl<'p> Pass<'p> {
         body: &Body,
         subject: ExprId,
         name: ryo_base::Symbol,
-        around: &[Node],
+        around: Around<'_>,
         does: &mut Does,
     ) {
         let types = self.types();
@@ -1053,12 +1136,12 @@ impl<'p> Pass<'p> {
             let column = types.table(table).and_then(|decl| decl.column(name));
             let required = column.is_some_and(|column| !types.is_nullable(column.ty));
             self.policy(does, target, PolicyAction::Read, required);
-            let consumer = around.iter().rev().find_map(|node| match node {
+            let consumer = around.nodes.iter().rev().find_map(|node| match node {
                 Node::Expr(id) => match &body.expr(*id).kind {
                     ExprKind::Operation { .. } => Some(false),
-                    ExprKind::Project { subject, .. } => {
-                        Some(!is_query(types, body.expr(*subject).ty))
-                    }
+                    ExprKind::Project { subject, .. } => Some(
+                        !is_query(types, body.expr(*subject).ty) && !around.parts.contains(subject),
+                    ),
                     _ => None,
                 },
                 _ => None,
@@ -1145,6 +1228,41 @@ fn holds_text(types: &Types, ty: Ty) -> bool {
     complete::holds(types, ty, |part| {
         [Ty::STR, Ty::SECRET, Ty::JSON].contains(&part)
     })
+}
+
+/// Where a node stands.
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    /// The nodes around it.
+    nodes: &'a [Node],
+    /// What [`Pass::parts`] says of its body.
+    parts: &'a BTreeSet<ExprId>,
+}
+
+/// Whether a value is reached from one of the locals by relations, projections
+/// and operations. `receivers` has what stands before each `?.`.
+fn starts_at(
+    body: &Body,
+    id: ExprId,
+    locals: &BTreeSet<LocalId>,
+    receivers: &BTreeMap<LocalId, ExprId>,
+) -> bool {
+    let at = |id| starts_at(body, id, locals, receivers);
+    match &body.expr(id).kind {
+        ExprKind::Local(local) => {
+            locals.contains(local) || receivers.get(local).is_some_and(|&subject| at(subject))
+        }
+        ExprKind::Convert { operand: inner, .. }
+        | ExprKind::Narrow(inner)
+        | ExprKind::Safe { access: inner, .. }
+        | ExprKind::Relation { subject: inner, .. }
+        | ExprKind::Project { subject: inner, .. }
+        | ExprKind::Operation {
+            subject: Subject::Value(inner),
+            ..
+        } => at(*inner),
+        _ => false,
+    }
 }
 
 fn is_query(types: &Types, ty: Ty) -> bool {
