@@ -19,6 +19,7 @@
 //! What goes out is put together from JSON that is text already, so that an
 //! answer of a mebibyte is not built twice.
 
+use super::uri;
 use ryo_base::Encoding;
 use serde::de::value::MapAccessDeserializer;
 use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -219,9 +220,15 @@ fn notification(method: &str, text: &str) -> Notification {
         "$/cancelRequest" => {
             params::<Cancel>(method, text).map(|cancel| Notification::Cancel(cancel.id))
         }
-        "textDocument/didOpen" => params::<Open>(method, text).map(|open| {
+        "textDocument/didOpen" => params::<Open>(method, text).and_then(|open| {
             let Object(Item { uri, version, text }) = open.text_document;
-            Notification::Open { uri, version, text }
+            match uri.len() {
+                ..=uri::LONGEST => Ok(Notification::Open { uri, version, text }),
+                _ => Err(format!(
+                    "the params of `{method}` do not fit: a URI has at most {} KiB",
+                    uri::LONGEST >> 10
+                )),
+            }
         }),
         "textDocument/didChange" => params::<Change>(method, text).map(|change| {
             let Object(Versioned { uri, version }) = change.text_document;
@@ -872,6 +879,23 @@ mod tests {
         assert_eq!(say("workspace/didChangeWatchedFiles", watched), expected);
         let cancel = say("$/cancelRequest", r#"{"id":"x"}"#);
         assert_eq!(cancel, Notification::Cancel(Id::Text("x".to_owned())));
+    }
+
+    #[test]
+    fn a_document_has_a_uri_of_some_length_at_most() {
+        let open = |length: usize| {
+            let uri = format!("untitled:{}", "é".repeat(length));
+            let item = json(&uri);
+            let params = format!(r#"{{"textDocument":{{"uri":{item},"version":1,"text":""}}}}"#);
+            (uri, say("textDocument/didOpen", &params))
+        };
+        let (uri, fits) = open((uri::LONGEST - 9) / 2);
+        let (version, text) = (1, String::new());
+        assert_eq!(fits, Notification::Open { uri, version, text });
+        let (uri, does_not) = open((uri::LONGEST - 9) / 2 + 1);
+        assert_eq!(uri.len(), uri::LONGEST + 1);
+        let why = "the params of `textDocument/didOpen` do not fit: a URI has at most 16 KiB";
+        assert_eq!(does_not, Notification::Unfit(why.to_owned()));
     }
 
     #[test]

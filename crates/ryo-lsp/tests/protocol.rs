@@ -86,16 +86,21 @@ fn a_body_that_is_no_message_is_answered() {
 #[test]
 fn a_body_that_is_too_long_is_answered_and_the_next_one_read() {
     let mut client = start();
-    let long = 32 * 1024 * 1024 + 1;
-    client.bytes(format!("Content-Length: {long}\r\n\r\n").as_bytes());
-    let piece = vec![b'['; 1 << 20];
-    for _ in 0..32 {
-        client.bytes(&piece);
+    // The longest that is read, and is no JSON, and one that is longer.
+    let longest = 32 * 1024 * 1024;
+    for long in [longest, longest + 1] {
+        client.bytes(format!("Content-Length: {long}\r\n\r\n").as_bytes());
+        let piece = vec![b'['; 1 << 20];
+        for _ in 0..32 {
+            client.bytes(&piece);
+        }
+        client.bytes(&piece[..long - longest]);
     }
-    client.bytes(b"[");
     client.initialize(nobody());
-    assert_eq!(answers(&client)[0], (Value::Null, -32600));
-    assert_eq!(answers(&client)[1].1, 0);
+    let answers = answers(&client);
+    let refused = [(Value::Null, -32700), (Value::Null, -32600)];
+    assert_eq!(answers[..2], refused);
+    assert_eq!((answers.len(), answers[2].1), (3, 0));
     client.shut_down();
 }
 

@@ -203,7 +203,8 @@ fn comments(root: &SyntaxNode, lines: &Lines<'_>) -> Vec<Fold> {
 }
 
 /// The runs of `use` declarations. Text that is no declaration does not end
-/// one.
+/// one, nor does a `pub` that stands alone. A declaration that the parser knows
+/// and refuses does: that is an item too, and has something in it.
 fn uses(root: &SyntaxNode, lines: &Lines<'_>) -> Vec<Fold> {
     let mut runs = Vec::new();
     let mut run: Option<(usize, TextRange)> = None;
@@ -225,6 +226,7 @@ fn uses(root: &SyntaxNode, lines: &Lines<'_>) -> Vec<Fold> {
                     Some((many, all)) => (many + 1, TextRange::new(all.start(), range.end())),
                 });
             }
+            None if item.syntax().children().next().is_none() => {}
             _ => end(&mut run),
         }
     }
@@ -335,8 +337,14 @@ mod tests {
             ["0-1 i", "3-4 i"]
         );
         assert!(of("use a\nlet c = 1\nuse b\n").is_empty());
+        for text in ["cached fn a() {}", "pub cached type A = int"] {
+            assert!(of(&format!("use a\n{text}\nuse b\n")).is_empty(), "{text}");
+        }
         // What is no declaration does not come between them.
-        assert_eq!(of("use a\nnonsense\nuse b\n"), ["0-2 i"]);
+        for text in ["nonsense", "pub"] {
+            let folds = of(&format!("use a\n{text}\nuse b\n"));
+            assert_eq!(folds, ["0-2 i"], "{text}");
+        }
     }
 
     #[test]
@@ -442,10 +450,10 @@ mod tests {
         for run in comments.chunk_by(|a, b| a + 1 == *b) {
             found.push((run[0], run[run.len() - 1], Some(Kind::Comment)));
         }
-        let items: Vec<SyntaxNode> = parsed.root.children().collect();
+        // An item without a node in it is a word that declares nothing.
+        let items = parsed.root.children().filter(|one| one.kind() == K::ITEM);
         let items: Vec<Option<SyntaxNode>> = items
-            .iter()
-            .filter(|one| one.kind() == K::ITEM)
+            .filter(|one| one.children().next().is_some())
             .map(|one| one.child_of_kind(K::USE_DECL))
             .collect();
         for run in items.split(Option::is_none).filter(|run| run.len() > 1) {

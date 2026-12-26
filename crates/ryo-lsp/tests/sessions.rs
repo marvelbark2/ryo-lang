@@ -429,15 +429,16 @@ impl Player {
     }
 }
 
-/// Plays a session over these files.
-fn play(files: Files, session: &str, patience: Duration) -> Result<(), String> {
+/// Plays a session over these files. `patience` is how long each line waits for
+/// what it wants.
+fn play(files: Files, session: &str, patience: impl Fn(&str) -> Duration) -> Result<(), String> {
     let mut client = Client::with(ryo_lsp::serve);
     client.polite = false;
     let root = files.uri("");
     let mut player = Player {
         client,
         files,
-        patience,
+        patience: PATIENCE,
         sent: Sent::default(),
         taken: Vec::new(),
         asked: Vec::new(),
@@ -459,6 +460,7 @@ fn play(files: Files, session: &str, patience: Duration) -> Result<(), String> {
         let members = read.as_object().filter(|members| members.len() == 1);
         let one = members.and_then(|members| members.iter().next());
         let (key, value) = one.ok_or_else(|| at("a line is an object with one key".to_owned()))?;
+        player.patience = patience(line);
         over = player.line(key, value).map_err(at)?;
     }
     match over {
@@ -492,7 +494,7 @@ fn play_all(directory: &Path) -> usize {
         let files = Files::new(&[]);
         copy(&case.join("package"), &files.path(""));
         let played = match fs::read_to_string(case.join("session.jsonl")) {
-            Ok(session) => play(files, &session, PATIENCE),
+            Ok(session) => play(files, &session, |_| PATIENCE),
             Err(error) => Err(format!("there is no `session.jsonl`: {error}")),
         };
         if let Err(why) = played {
@@ -563,16 +565,28 @@ fn harbour() -> Files {
 
 #[test]
 fn a_session_that_says_something_wrong_is_found_out() {
-    let short = Duration::from_millis(1500);
-    let played = |lines: &str| play(harbour(), &with_lines(lines), short);
+    // What has to come may take its time. Only the last of the lines does not wait
+    // long, if what it wants never comes.
+    let played = |lines: &str, never: bool| {
+        let last = lines.lines().last();
+        play(harbour(), &with_lines(lines), |line| {
+            match never && Some(line) == last {
+                true => Duration::from_millis(500),
+                false => PATIENCE,
+            }
+        })
+    };
     let right = r#"{"diagnostics":{"$ROOT/a.ryo":["NAM0006 0:10-0:17"]}}"#;
-    assert_eq!(played(right), Ok(()));
+    assert_eq!(played(right, false), Ok(()));
     let unknown = r#"{"send":{"id":2,"method":"x"}}"#;
     let null = r#"{"send":{"id":null,"method":"x"}}"#;
     for (lines, why) in [
         // The wrong list, and no list where there is one.
         (
-            r#"{"diagnostics":{"$ROOT/a.ryo":["NAM0006 0:10-0:18"]}}"#,
+            &*format!(
+                "{right}\n{}",
+                r#"{"diagnostics":{"$ROOT/a.ryo":["NAM0006 0:10-0:18"]}}"#
+            ),
             "published is",
         ),
         (
@@ -607,13 +621,14 @@ fn a_session_that_says_something_wrong_is_found_out() {
         (r#"{"write":{},"end":0}"#, "one key"),
         ("nonsense", "expected"),
     ] {
-        let found = played(lines).expect_err(lines);
+        let never = ["published is", "nothing more came"].contains(&why);
+        let found = played(lines, never).expect_err(lines);
         assert!(found.contains(why), "{lines}: {found}");
     }
     // Without the last line.
     let session = with_lines(right).replace(r#"{"end":0}"#, "");
     assert_eq!(
-        play(harbour(), &session, short),
+        play(harbour(), &session, |_| PATIENCE),
         Err("there is no `end`".to_owned())
     );
 }

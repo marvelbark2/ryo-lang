@@ -225,7 +225,7 @@ impl Diagnostics {
     }
 
     /// The package of the file at `path`.
-    fn root_of(&self, path: &str, lookup: &mut Lookup<'_>) -> Option<String> {
+    fn root_of<'a>(&'a self, path: &'a str, lookup: &mut Lookup<'a>) -> Option<String> {
         let directory = uri::parent(path)?;
         if let Some(root) = lookup.nearest(directory) {
             return Some(root.to_owned());
@@ -238,7 +238,7 @@ impl Diagnostics {
     }
 
     /// The packages of the workspace folders. A folder without one has none.
-    fn roots_of_folders(&self, lookup: &mut Lookup<'_>) -> BTreeSet<String> {
+    fn roots_of_folders<'a>(&'a self, lookup: &mut Lookup<'a>) -> BTreeSet<String> {
         let folders = self.folders.iter();
         let roots = folders.filter_map(|folder| lookup.nearest(folder).map(str::to_owned));
         roots.collect()
@@ -380,31 +380,46 @@ fn above(path: &str) -> impl Iterator<Item = &str> {
 /// Looks for the file that makes a directory a package, and remembers what it
 /// saw. Good for one event.
 struct Lookup<'a> {
-    documents: &'a Documents,
-    seen: BTreeMap<String, bool>,
+    /// The directories in which that file is open.
+    open: BTreeSet<&'a str>,
+    /// Whether a directory has it on the disk. All of these are there.
+    seen: BTreeMap<&'a str, bool>,
 }
 
 impl<'a> Lookup<'a> {
     fn new(documents: &'a Documents) -> Lookup<'a> {
+        let manifest_in = |(path, _): (&'a str, _)| {
+            let directory = uri::parent(path)?;
+            (uri::below(directory, path) == Some(PACKAGE_FILE)).then_some(directory)
+        };
         Lookup {
-            documents,
+            open: documents.files().filter_map(manifest_in).collect(),
             seen: BTreeMap::new(),
         }
     }
 
     /// The nearest package from a directory upwards.
-    fn nearest<'p>(&mut self, directory: &'p str) -> Option<&'p str> {
-        std::iter::successors(Some(directory), |one| uri::parent(one)).find(|one| self.is_root(one))
+    fn nearest(&mut self, directory: &'a str) -> Option<&'a str> {
+        let up = std::iter::successors(Some(directory), |one| uri::parent(one));
+        let all: Vec<&str> = up.collect();
+        // A directory that is not there has none in it that is. So the disk is
+        // asked a few times where these end, and then only about the others: a
+        // path can have two thousand names of which it knows none.
+        let there = |one: &str| self.seen.contains_key(one) || Path::new(one).is_dir();
+        let first = match there(directory) {
+            true => 0,
+            false => all.partition_point(|one| !there(one)),
+        };
+        let mut all = all.into_iter().enumerate();
+        let root = all.find(|(place, one)| {
+            self.open.contains(one) || (*place >= first && self.is_on_disk(one))
+        });
+        root.map(|(_, one)| one)
     }
 
-    /// Whether a directory has a file `ryo.toml`, on the disk or open.
-    fn is_root(&mut self, directory: &str) -> bool {
-        if let Some(&known) = self.seen.get(directory) {
-            return known;
-        }
-        let file = uri::within(directory, PACKAGE_FILE);
-        let there = self.documents.at(&file).is_some() || Path::new(&file).is_file();
-        self.seen.insert(directory.to_owned(), there);
-        there
+    /// Whether a directory has a file `ryo.toml` on the disk.
+    fn is_on_disk(&mut self, directory: &'a str) -> bool {
+        let look = || Path::new(&uri::within(directory, PACKAGE_FILE)).is_file();
+        *self.seen.entry(directory).or_insert_with(look)
     }
 }

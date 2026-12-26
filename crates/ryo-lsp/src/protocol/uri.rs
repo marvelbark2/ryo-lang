@@ -5,8 +5,22 @@
 //! path, and a path is below a directory if it begins with that and a `/`.
 //! Links are not followed: the editor would not know the file again.
 //!
+//! Both have a longest length (an interim reading, both), for what is done with
+//! one costs a multiple of it. The package of a file is looked for in every
+//! directory above it, whose names are nearly as long as its own: a path of more
+//! than [`LONGEST_PATH`] bytes names no file. The URI of a document is written
+//! for each of its symbols and wherever a diagnostic is related to it: one of
+//! more than [`LONGEST`] bytes is not taken.
+//!
 //! Rejected: *the URI as the name of a document*. One editor writes `%C3%A9`
 //! and the next `é`, and a file that is read from the disk has no URI at all.
+
+/// The longest path of a file, in bytes. Linux opens none by a longer one.
+const LONGEST_PATH: usize = 4095;
+
+/// The longest URI of a document, in bytes. The longest path fits, also with
+/// every byte of it escaped.
+pub(crate) const LONGEST: usize = 16 << 10;
 
 /// The path that a URI names: one of a file on this machine. `None` if it
 /// gives no absolute path in UTF-8 that a file can have. What stands behind a
@@ -44,7 +58,8 @@ pub(crate) fn path(uri: &str) -> Option<String> {
             name => names.push(name),
         }
     }
-    Some(format!("/{}", names.join("/")))
+    let path = format!("/{}", names.join("/"));
+    (path.len() <= LONGEST_PATH).then_some(path)
 }
 
 /// `text` without its percent-encoding. `None` if a `%` has no two digits
@@ -115,7 +130,7 @@ pub(crate) fn parent(path: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{below, of, parent, path, within};
+    use super::{LONGEST, LONGEST_PATH, below, of, parent, path, within};
 
     #[track_caller]
     fn names(uri: &str, expected: &str) {
@@ -150,6 +165,23 @@ mod tests {
         names("file:///w//a.ryo", "/w/a.ryo");
         names("file:///w/b/", "/w/b");
         names("file:///w/...", "/w/...");
+    }
+
+    #[test]
+    fn a_path_has_a_longest_length() {
+        let longest = "/ab".repeat(LONGEST_PATH / 3);
+        assert_eq!(longest.len(), LONGEST_PATH);
+        names(&format!("file://{longest}"), &longest);
+        assert_eq!(path(&format!("file://{longest}b")), None);
+        // It is the path that counts, not how it is written.
+        let escaped: String = longest.bytes().map(|b| format!("%{b:02X}")).collect();
+        let escaped = format!("file://localhost/{}", &escaped[3..]);
+        names(&escaped, &longest);
+        assert!(escaped.len() <= LONGEST);
+        names(&format!("file://{}/w", "/a/..".repeat(LONGEST_PATH)), "/w");
+        let accents = "/é".repeat(LONGEST_PATH / 3);
+        names(&format!("file://{accents}"), &accents);
+        assert_eq!(path(&format!("file://{accents}/é")), None);
     }
 
     #[test]

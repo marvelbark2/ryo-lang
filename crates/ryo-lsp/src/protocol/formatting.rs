@@ -182,6 +182,7 @@ mod tests {
             ([0, 0, 1, 0], "\u{feff}A\n"),
         );
         edited("a\rb\rc", "a\rB\rc", ([1, 0, 2, 0], "B\r"));
+        edited("a\rb\r", "a\rB\r", ([1, 0, 2, 0], "B\r"));
     }
 
     #[test]

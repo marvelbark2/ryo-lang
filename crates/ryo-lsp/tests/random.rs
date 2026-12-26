@@ -2,9 +2,10 @@
 //!
 //! A small package with a second one inside it, and a directory beside both.
 //! Files are opened, changed, closed, written and removed, `ryo.toml` too, under
-//! URIs that are spelled in two ways. After each step what is published has to
-//! be what [`ryo_driver::check()`] says of the packages that are kept, when it
-//! reads them from a directory that holds the same texts.
+//! URIs that are spelled in two ways, some of it faster than anything can be
+//! checked. When the editor waits, what is published has to be what
+//! [`ryo_driver::check()`] says of the packages that are kept, when it reads them
+//! from a directory that holds the same texts.
 //!
 //! The model is written apart from the server: it knows the packages from lists
 //! of names, counts columns character by character, and builds the directory
@@ -91,7 +92,8 @@ struct Run {
     utf_8: bool,
     /// Whether the editor has the folder open.
     folder: bool,
-    steps: Vec<Step>,
+    /// With each, whether the editor waits after it.
+    steps: Vec<(Step, bool)>,
 }
 
 fn run() -> impl Strategy<Value = Run> {
@@ -105,7 +107,7 @@ fn run() -> impl Strategy<Value = Run> {
         2 => file().prop_map(Step::Remove),
     ];
     let disk = proptest::collection::vec(proptest::option::of(text()), NAMES.len());
-    let steps = proptest::collection::vec(step, 1..20);
+    let steps = proptest::collection::vec((step, proptest::bool::weighted(0.6)), 1..20);
     (disk, any::<bool>(), proptest::bool::weighted(0.8), steps).prop_map(
         |(disk, utf_8, folder, steps)| Run {
             disk,
@@ -367,7 +369,7 @@ fn play(run: &Run) -> Result<(), TestCaseError> {
         "workspaceFolders": folders,
     }));
     settled(&mut client, &world, "the beginning")?;
-    for (version, step) in (1..).zip(&run.steps) {
+    for (version, (step, waits)) in (1..).zip(&run.steps) {
         match *step {
             Step::Open(file, one, other) => {
                 let (uri, text) = (world.uri(file, other), text(file, one));
@@ -396,7 +398,9 @@ fn play(run: &Run) -> Result<(), TestCaseError> {
                 client.watched(&[&world.uri(file, false)]);
             }
         }
-        settled(&mut client, &world, step)?;
+        if *waits {
+            settled(&mut client, &world, step)?;
+        }
     }
     // What was right a moment ago can be so by chance, between two messages or
     // two checks. A package that has seen these files, the last that are opened,
@@ -445,6 +449,8 @@ fn what_is_published_is_what_a_check_says_of_the_same_texts() {
     let config = || Config {
         cases,
         max_shrink_iters: 40,
+        // Each step of it waits for something that does not come.
+        max_shrink_time: 20_000,
         failure_persistence: None,
         ..Config::default()
     };

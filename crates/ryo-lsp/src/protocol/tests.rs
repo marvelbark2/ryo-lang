@@ -128,6 +128,24 @@ fn typing_without_a_pause_does_not_put_a_check_off() {
 }
 
 #[test]
+fn a_stream_of_requests_does_not_put_a_check_off() {
+    let files = files();
+    let uri = files.uri("a.ryo");
+    let mut client = with_check(Box::new(ryo_driver::check));
+    client.open(&uri, 1, &"fn a() { [1, 2].len() }\n".repeat(100));
+    let about = json!({"textDocument": {"uri": uri}});
+    let begun = Instant::now();
+    // Asking takes less time than answering, so there is always something that
+    // waits.
+    while client.lists(&uri).is_empty() {
+        assert!(begun.elapsed() < PATIENCE, "no check while somebody asks");
+        client.ask("textDocument/documentSymbol", about.clone());
+        client.catch_up();
+    }
+    client.shut_down();
+}
+
+#[test]
 fn a_package_that_is_gone_has_no_outcome() {
     let files = files();
     let uri = files.uri("a.ryo");
@@ -173,6 +191,8 @@ fn after_shutdown_nothing_is_published() {
 enum Order {
     Check,
     Panic(&'static str),
+    /// With a text that nothing is put into, which is another type.
+    PanicPlainly,
     Fail,
 }
 
@@ -187,6 +207,7 @@ fn a_check_that_fails_is_shown_once_until_that_changes() {
         match order.recv() {
             Ok(Order::Check) => ryo_driver::check(package),
             Ok(Order::Panic(why)) => panic!("{why}"),
+            Ok(Order::PanicPlainly) => panic!("no more words"),
             Ok(Order::Fail) => Err(CheckError::PackageFile(io::Error::other("no luck"))),
             Err(_) => panic!("nothing is ordered"),
         }
@@ -213,7 +234,8 @@ fn a_check_that_fails_is_shown_once_until_that_changes() {
         // After a success all is new.
         (Order::Check, 4, 2),
         (Order::Panic("one"), 5, 2),
-        (Order::Check, 5, 3),
+        (Order::PanicPlainly, 6, 2),
+        (Order::Check, 6, 3),
     ];
     let mut before = (0, 0);
     for (version, (order, messages, lists)) in (0..).zip(steps) {
@@ -232,9 +254,48 @@ fn a_check_that_fails_is_shown_once_until_that_changes() {
         (client.lists(&uri).len() == 3).then_some(())
     });
     let all = shown(&client);
-    for (text, why) in all.iter().zip(["one", "two", "no luck", "one", "one"]) {
+    let reasons = ["one", "two", "no luck", "one", "one", "no more words"];
+    for (text, why) in all.iter().zip(reasons) {
         assert!(text.contains(why), "{all:?}");
     }
+    client.shut_down();
+}
+
+#[test]
+fn what_a_check_found_counts_after_the_next_one_failed() {
+    let files = Files::new(&[("ryo.toml", MANIFEST), ("isle/ryo.toml", MANIFEST)]);
+    // Each of the two packages says its name of the same file, until the text
+    // makes the checker fall over the outer one.
+    let check = |package: &dyn FileLayer| {
+        let (name, who) = match package.read("isle/b.ryo") {
+            Ok(text) if text.starts_with(b"// 2") => panic!("a mistake"),
+            Ok(_) => ("isle/b.ryo", "outer"),
+            Err(_) => ("b.ryo", "inner"),
+        };
+        let mut checked = ryo_driver::check(package)?;
+        let file = checked.sources.find(name).unwrap();
+        let one = Diagnostic::new(codes::NAM0006, Span::empty(file, 0), who);
+        checked.diagnostics = vec![one];
+        Ok(checked)
+    };
+    let mut client = with_check(Box::new(check));
+    let (a, b) = (files.uri("a.ryo"), files.uri("isle/b.ryo"));
+    client.open(&b, 1, "// 1\n");
+    client.open(&a, 1, "");
+    client.until("both have seen it", |client| {
+        (client.published.get(&b)?.list.len() == 2).then_some(())
+    });
+    let before = client.lists(&b).len();
+    client.change(&b, 2, "// 2\n");
+    client.until("the inner one again", |client| {
+        (client.lists(&b).len() > before).then_some(())
+    });
+    assert_eq!(client.count("window/showMessage"), 1);
+    // The older text is behind one of the two, so its version is the one to say.
+    let last = &client.published[&b];
+    let messages = last.list.iter().map(|one| one["message"].as_str());
+    let said: Vec<&str> = messages.map(Option::unwrap).collect();
+    assert_eq!((said, last.version), (vec!["inner", "outer"], Some(1)));
     client.shut_down();
 }
 

@@ -62,6 +62,8 @@ pub struct Client {
     pub over: bool,
     /// Whether to answer the requests of the server.
     pub polite: bool,
+    /// How long [`Client::until`] waits.
+    pub patience: Duration,
     next: i64,
 }
 
@@ -103,6 +105,7 @@ impl Client {
             published: BTreeMap::new(),
             over: false,
             polite: true,
+            patience: PATIENCE,
             next: 1000,
         }
     }
@@ -196,7 +199,7 @@ impl Client {
     /// Reads on until this gives something, and fails if it does not.
     #[track_caller]
     pub fn until<T>(&mut self, what: &str, found: impl FnMut(&Client) -> Option<T>) -> T {
-        match self.wait(PATIENCE, found) {
+        match self.wait(self.patience, found) {
             Ok(found) => found,
             Err(why) => panic!("{what}: {why}"),
         }

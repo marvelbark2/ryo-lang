@@ -308,19 +308,28 @@ pub(crate) fn nested(symbols: &[Symbol], lines: &Lines<'_>) -> String {
 /// The answer for a client that does not.
 pub(crate) fn flat(symbols: &[Symbol], uri: &str, lines: &Lines<'_>) -> String {
     let uri = json(uri);
-    let one = |symbol: &Symbol| {
-        let within = symbol.parent.map(|parent| &symbols[parent].name);
-        let within = within.map(|name| format!(r#","containerName":{}"#, json(name)));
-        format!(
-            r#"{{"name":{},"kind":{},"location":{{"uri":{uri},"range":{}}}{}}}"#,
+    let mut out = "[".to_owned();
+    for (place, symbol) in symbols.iter().enumerate() {
+        out.push_str(if place == 0 { "" } else { "," });
+        out.push_str(&format!(
+            r#"{{"name":{},"kind":{},"location":{{"uri":"#,
             json(&symbol.name),
             symbol.kind as u8,
-            json(&lines.range(symbol.range)),
-            within.unwrap_or_default(),
-        )
-    };
-    let all: Vec<String> = symbols.iter().map(one).collect();
-    format!("[{}]", all.join(","))
+        ));
+        // It can be longer than all the rest, and is written many times.
+        out.push_str(&uri);
+        out.push_str(&format!(
+            r#","range":{}}}"#,
+            json(&lines.range(symbol.range))
+        ));
+        if let Some(parent) = symbol.parent {
+            out.push_str(r#","containerName":"#);
+            out.push_str(&json(&symbols[parent].name));
+        }
+        out.push('}');
+    }
+    out.push(']');
+    out
 }
 
 #[cfg(test)]
@@ -430,6 +439,33 @@ mod tests {
         let (range, selection) = of("\"a \\\"day\\\" is long\"");
         assert!(range.starts_with("test \"a ") && range.ends_with("\n}"));
         assert_eq!(selection, "\"a \\\"day\\\" is long\"");
+    }
+
+    #[test]
+    fn the_range_of_every_declaration_has_its_doc_lines() {
+        for (declaration, name) in [
+            ("let a = 1", "a"),
+            ("pub fn a() {}", "a"),
+            ("job a() { 1 }", "a"),
+            ("context a: int { 1 }", "a"),
+            ("type A = int", "A"),
+            ("enum A { a }", "A"),
+            ("error A(a: int) -> 409", "A"),
+            ("table A { a: int }", "A"),
+            ("get \"/a\" { 1 }", "get /a"),
+            ("group \"/a\" { get \"/b\" { 1 } }", "group /a"),
+            ("on A(b) { 1 }", "on A"),
+            (
+                "client a with { base: \"b\" } { fn c() -> str = get \"/c\" }",
+                "a",
+            ),
+            ("test \"a\" {}", "\"a\""),
+        ] {
+            let text = format!("let z = 1\n\n/// One,\n/// two.\n{declaration}\n");
+            let range = format!("/// One,\n/// two.\n{declaration}");
+            assert_eq!(Parsed::new(&text).errors, 0, "{declaration}");
+            assert_eq!(place(&text, name).0, range);
+        }
     }
 
     #[test]

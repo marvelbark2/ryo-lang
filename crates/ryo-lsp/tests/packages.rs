@@ -103,6 +103,22 @@ fn a_package_with_errors_in_three_files_is_published_whole() {
 }
 
 #[test]
+fn no_error_is_left_out_however_many_there_are() {
+    const MANY: usize = 3000;
+    let text: String = (0..MANY).map(|one| wrong(&format!("a{one}"))).collect();
+    let files = Files::new(&[("ryo.toml", MANIFEST), ("a.ryo", &text)]);
+    let mut client = with_folders(&[&files.uri("")]);
+    let a = files.uri("a.ryo");
+    let lines = client.until("the errors", |client| {
+        let list = client.problems().remove(&a)?;
+        let line = |one: &String| one.split([' ', ':']).nth(1)?.parse::<usize>().ok();
+        list.iter().map(line).collect::<Option<Vec<usize>>>()
+    });
+    assert_eq!(lines, (0..MANY).collect::<Vec<usize>>());
+    client.shut_down();
+}
+
+#[test]
 fn a_diagnostic_has_all_that_the_check_says() {
     let files = Files::new(&[
         ("ryo.toml", MANIFEST),
@@ -254,6 +270,9 @@ fn a_file_is_published_under_one_uri() {
     // A change under any of its names is one of the document.
     client.change(&made, 3, &wrong("aa"));
     assert_eq!(version(&mut client, &second, 3), ["NAM0006 0:11-0:15"]);
+    // Closed with the text that the disk has: only the name of the list changes.
+    client.change(&made, 4, &wrong("a"));
+    assert_eq!(version(&mut client, &second, 4), list);
     client.close(&first);
     expect(&mut client, &[(&made, &list)]);
     // No list was ever under two of them.
@@ -412,6 +431,59 @@ fn the_folders_count_from_initialized_on() {
     client.shut_down();
 }
 
+#[test]
+fn initialized_asks_for_a_check_of_what_is_kept_already() {
+    let files = Files::new(&[("ryo.toml", MANIFEST), ("a.ryo", "")]);
+    let mut client = start();
+    let root = files.uri("");
+    client
+        .get("initialize", json!({"capabilities": {}, "rootUri": root}))
+        .unwrap();
+    let (a, b) = (files.uri("a.ryo"), files.uri("b.ryo"));
+    client.open(&a, 1, "");
+    version(&mut client, &a, 1);
+    // Nobody says a word of this one.
+    files.write("b.ryo", &wrong("b"));
+    client.notify("initialized", json!({}));
+    expect(&mut client, &[(&b, &[BOAT])]);
+    client.shut_down();
+}
+
+#[test]
+fn what_is_only_called_like_the_manifest_makes_no_package() {
+    let files = Files::new(&[
+        ("ryo.toml", MANIFEST),
+        ("isle/ryo.toml/x", ""),
+        ("isle/b.ryo", ""),
+    ]);
+    let mut client = with_folders(&[]);
+    client.open(&files.uri("isle/old-ryo.toml"), 1, MANIFEST);
+    let b = files.uri("isle/b.ryo");
+    client.open(&b, 1, &wrong("b"));
+    // Were `isle` one, its check would fail, and the version would be missing.
+    assert_eq!(version(&mut client, &b, 1), [BOAT]);
+    assert_eq!(client.count("window/showMessage"), 0);
+    client.shut_down();
+}
+
+#[test]
+fn a_file_in_directories_that_are_not_there_yet_is_in_the_package_above() {
+    let files = Files::new(&[("isle/ryo.toml", MANIFEST), ("isle/a.ryo", "fn a() {}\n")]);
+    let mut client = with_folders(&[]);
+    let c = files.uri("isle/docks/north/c.ryo");
+    client.open(&c, 1, &wrong("c"));
+    // Alone in a package of its own it would have no `ryo.toml`.
+    assert_eq!(version(&mut client, &c, 1), [BOAT]);
+    assert_eq!(client.problems().len(), 1);
+    // The nearest is what counts, also if nobody has written it.
+    let manifest = files.uri("isle/docks/ryo.toml");
+    client.open(&manifest, 1, "[package]\n");
+    client.until("what is missing in it", |client| {
+        client.problems().contains_key(&manifest).then_some(())
+    });
+    client.shut_down();
+}
+
 /// A package with another one inside it.
 fn nested() -> Files {
     Files::new(&[
@@ -481,7 +553,11 @@ fn what_several_packages_say_is_said_once_and_sorted() {
 fn a_document_has_a_version_when_all_its_packages_were_given_it() {
     let files = nested();
     let mut client = with_folders(&[&files.uri("")]);
-    let b = files.uri("isle/b.ryo");
+    let (a, b) = (files.uri("a.ryo"), files.uri("isle/b.ryo"));
+    // The first check of the folder can be running when a document is opened,
+    // and would give one more list. After this none is left.
+    client.open(&a, 1, "fn a() {}\n");
+    version(&mut client, &a, 1);
     client.open(&b, 5, &wrong("b"));
     version(&mut client, &b, 5);
     let versions = |client: &Client| -> Vec<Option<i64>> {
@@ -541,6 +617,22 @@ fn a_manifest_can_come_and_go() {
 }
 
 #[test]
+fn a_package_that_takes_the_place_of_another_is_checked() {
+    let files = Files::new(&[("isle/ryo.toml", MANIFEST), ("isle/docks/c.ryo", "")]);
+    let mut client = with_folders(&[]);
+    let c = files.uri("isle/docks/c.ryo");
+    client.open(&c, 1, &wrong("c"));
+    expect(&mut client, &[(&c, &[BOAT])]);
+    // Without a package the document belongs to its own directory. What went
+    // away was above that, so nothing has happened to a file in it.
+    files.remove("isle/ryo.toml");
+    client.watched(&[&files.uri("isle/ryo.toml")]);
+    let missing = files.uri("isle/docks/ryo.toml");
+    expect(&mut client, &[(&missing, &["CFG0009 0:0-0:0"])]);
+    client.shut_down();
+}
+
+#[test]
 fn a_document_where_there_are_no_modules_has_an_empty_list() {
     let files = Files::new(&[("ryo.toml", MANIFEST), ("a.ryo", "fn a() {}\n")]);
     let mut client = with_folders(&[&files.uri("")]);
@@ -561,6 +653,7 @@ fn a_file_that_is_saved_or_was_changed_elsewhere_is_read_again() {
     let (a, b) = (files.uri("a.ryo"), files.uri("b.ryo"));
     client.open(&b, 1, "fn b() {}\n");
     version(&mut client, &b, 1);
+    let before = client.lists(&b).len();
     files.write("a.ryo", &wrong("a"));
     client.watched(&["untitled:x", &a]);
     expect(&mut client, &[(&a, &[BOAT])]);
@@ -570,8 +663,9 @@ fn a_file_that_is_saved_or_was_changed_elsewhere_is_read_again() {
     // What is open is taken from the editor, whatever the disk has.
     files.write("b.ryo", &wrong("b"));
     client.watched(&[&b]);
+    // After one for the first `a.ryo` and one for the second.
     client.until("another check", |client| {
-        (client.lists(&b).len() == 3).then_some(())
+        (client.lists(&b).len() == before + 3).then_some(())
     });
     assert!(client.problems().is_empty());
     client.shut_down();
@@ -610,18 +704,26 @@ fn positions_are_those_of_the_text_that_the_client_has() {
 fn a_package_that_cannot_be_checked_says_so_once() {
     // A directory of that name is no file, and so no package. It is one to the
     // check of the folder that a document falls back to.
-    let files = Files::new(&[("w/ryo.toml/x", ""), ("w/a.ryo", "")]);
+    let files = Files::new(&[
+        ("w/ryo.toml/x", ""),
+        ("w/a.ryo", ""),
+        ("x/ryo.toml", MANIFEST),
+    ]);
     let folder = files.uri("w");
     let mut client = with_folders(&[&folder]);
-    let a = files.uri("w/a.ryo");
+    let (a, x) = (files.uri("w/a.ryo"), files.uri("x/x.ryo"));
     let shown = |client: &Client| client.count("window/showMessage");
     client.open(&a, 1, &wrong("a"));
     client.until("a message", |client| (shown(client) == 1).then_some(()));
     let message = &client.all.last().unwrap().message;
     assert_eq!(message["params"]["type"], 1);
-    // The next check says the same, so nobody hears of it. When the reason goes
-    // away the package is checked again.
+    // The next check says the same, so nobody hears of it. It is over when that
+    // of another package is, which was asked for later.
     client.change(&a, 2, &wrong("a"));
+    client.open(&x, 1, "");
+    version(&mut client, &x, 1);
+    assert_eq!(shown(&client), 1);
+    // When the reason goes away the package is checked again.
     files.remove("w/ryo.toml/x");
     std::fs::remove_dir(files.path("w/ryo.toml")).unwrap();
     files.write("w/ryo.toml", MANIFEST);
@@ -636,7 +738,8 @@ fn what_is_not_checked_is_said_once_for_each_package() {
     let files = nested();
     let mut client = with_folders(&[&files.uri("")]);
     let b = files.uri("isle/b.ryo");
-    for number in 0..3 {
+    // Any number is a version.
+    for number in -1..2 {
         client.open(&b, number, "fn b() {}\n");
         version(&mut client, &b, number);
     }
