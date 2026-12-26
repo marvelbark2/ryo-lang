@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the record may be a parameter of the function behind the arrow"
+rules = ["R-12.8-T1-11", "R-12.1-3", "R-15.3-1"]

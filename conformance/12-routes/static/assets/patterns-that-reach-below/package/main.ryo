@@ -1,0 +1,3 @@
+get "/{folder}/{name}" (folder: str, name: str) with { public: true } { "{folder} {name}" }
+
+get "/{trail...}" (trail: str) with { public: true } { trail }

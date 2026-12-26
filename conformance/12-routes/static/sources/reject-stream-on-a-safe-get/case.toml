@@ -1,0 +1,8 @@
+# The mistake is at 2:19: the parameter.
+# The group switches the transaction off, so that nothing else is wrong.
+kind = "reject"
+title = "a read that does not act takes no body as it arrives"
+rules = ["R-12.4-T1-6", "R-12.4-8"]
+
+[expect]
+rejected_by = ["R-12.4-T1-6"]

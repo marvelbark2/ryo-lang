@@ -1,0 +1,3 @@
+kind = "accept"
+title = "two groups may have one path and share it out"
+rules = ["R-12.3-1", "R-12.2-8"]

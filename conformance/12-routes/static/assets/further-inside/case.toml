@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the word may stand further inside of a path"
+rules = ["R-14.9-1", "R-12.2-1"]

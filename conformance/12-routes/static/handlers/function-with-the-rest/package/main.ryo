@@ -1,0 +1,3 @@
+fn page(trail: str) -> str { trail }
+
+get "/pages/{trail...}" with { public: true } => page

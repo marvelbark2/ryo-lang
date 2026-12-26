@@ -1,0 +1,7 @@
+# The mistake is at 1:4: the route, whose list has no connection.
+kind = "reject"
+title = "a socket has to take its connection"
+rules = ["R-12.4-T1-3", "R-16.4-1"]
+
+[expect]
+rejected_by = ["R-12.4-T1-3"]

@@ -1,0 +1,5 @@
+let desk = "desk.library.test"
+
+get "/today" with { public: true, host: desk } { "the desk is open" }
+
+get "/today" with { public: true, host: desk } { "the desk is closed" }

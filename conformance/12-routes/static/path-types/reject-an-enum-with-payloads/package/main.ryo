@@ -1,0 +1,3 @@
+enum Seat { any, balcony, row(number: int) }
+
+get "/seats/{seat}" (seat: Seat) with { public: true } { "a seat" }

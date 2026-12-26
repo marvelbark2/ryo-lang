@@ -1,0 +1,5 @@
+kind = "accept"
+title = "a path may name two rows of one table"
+rules = ["R-12.2-3", "R-12.2-2"]
+issues = ["SFI-529"]
+needs = ["database"]

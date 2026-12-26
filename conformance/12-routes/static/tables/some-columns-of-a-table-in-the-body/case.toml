@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record made of some columns of a table may be sent"
+rules = ["R-12.4-10", "R-12.4-T1-5"]
+needs = ["database"]

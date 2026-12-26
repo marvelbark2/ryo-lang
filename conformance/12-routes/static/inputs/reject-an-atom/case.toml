@@ -1,0 +1,8 @@
+# The mistake is at 1:16: the parameter.
+kind = "reject"
+title = "state of the process is no input"
+rules = ["R-12.4-10"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

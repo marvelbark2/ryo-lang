@@ -1,0 +1,3 @@
+group "/orders" with { public: true, idempotent: true } {
+  post "/" { "ordered" }
+}

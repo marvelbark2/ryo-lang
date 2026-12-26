@@ -1,0 +1,3 @@
+type Note { title: str, text: html }
+
+post "/notes" (note: Note) with { public: true } { note.title }

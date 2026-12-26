@@ -1,0 +1,1 @@
+get "/shop" with { public: true, host: ["a.test", "b.test"] } { "the shop" }

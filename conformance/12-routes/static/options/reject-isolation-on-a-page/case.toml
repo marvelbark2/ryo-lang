@@ -1,0 +1,7 @@
+# The mistake is at 1:35: the option.
+kind = "reject"
+title = "a read that does not act chooses no isolation"
+rules = ["R-12.8-T1-4", "R-19.7-3"]
+
+[expect]
+rejected_by = ["R-12.8-T1-4"]

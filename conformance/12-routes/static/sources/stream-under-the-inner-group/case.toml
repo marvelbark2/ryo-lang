@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the inner of two groups may give up the transaction that the outer one asks for"
+rules = ["R-12.4-8", "R-12.3-3", "R-12.8-T1-3"]

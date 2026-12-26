@@ -1,0 +1,8 @@
+# The mistake is at 1:28: the field two records down.
+kind = "reject"
+title = "a file further inside of a record from the query is no better"
+rules = ["R-12.4-10"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

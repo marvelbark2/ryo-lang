@@ -1,0 +1,5 @@
+enum Genre { novel, poem, play }
+
+get "/books" (genres: [Genre], since: [date], shelves: [int(1..20)](..5)) with { public: true } {
+  genres.len() + since.len() + shelves.len()
+}

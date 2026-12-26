@@ -1,0 +1,7 @@
+group "/shelf" with { public: true, cors: cors.any() } {
+  get "/" { "a shelf" }
+
+  post "/" with { cors: cors.allow(["https://shop.test"]) } { "kept" }
+
+  ws "/live" (conn: Socket<str, str>) with { cors: cors.allow(["https://desk.test"]) } { conn.wait() }
+}

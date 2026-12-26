@@ -1,0 +1,3 @@
+type Isbn = str(re"[0-9]{13}")
+
+get "/books/{isbn}" (isbn: Isbn) with { public: true } { isbn }

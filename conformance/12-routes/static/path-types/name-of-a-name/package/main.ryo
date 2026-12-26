@@ -1,0 +1,5 @@
+type Day = date
+
+type Due = Day
+
+get "/loans/{due}" (due: Due) with { public: true } { due }

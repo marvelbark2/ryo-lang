@@ -1,0 +1,5 @@
+type Search { words: str(1..), year: int? }
+
+fn Again(form: Form<Search>) -> html { <p>{form.field_errors().len()} mistakes</p> }
+
+get "/books" (search: Search) with { public: true, invalid: Again } { search.words }

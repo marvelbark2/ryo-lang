@@ -1,0 +1,5 @@
+put "/files/{name}" (name: str, part: int = 0, data: stream<bytes>) with { public: true, transaction: false } {
+  var size = part
+  for piece in data { size += piece.len() }
+  "{name}: {size}"
+}

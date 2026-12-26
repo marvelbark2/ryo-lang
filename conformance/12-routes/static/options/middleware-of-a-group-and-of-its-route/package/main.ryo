@@ -1,0 +1,9 @@
+fn outer(request: Request, next: () -> Response) -> Response { next() }
+
+fn inner(request: Request, next: () -> Response) -> Response { next() }
+
+group "/shop" with { public: true, use: [outer] } {
+  get "/" with { use: [inner] } { "the shop" }
+
+  post "/orders" with { use: [inner] } { "ordered" }
+}

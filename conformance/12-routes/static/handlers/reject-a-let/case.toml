@@ -1,0 +1,7 @@
+# The mistake is at 3:39: the name behind the arrow.
+kind = "reject"
+title = "a value that holds a function is not a function with a name"
+rules = ["R-12.1-3"]
+
+[expect]
+rejected_by = ["R-12.1-3"]

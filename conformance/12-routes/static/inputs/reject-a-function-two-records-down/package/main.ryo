@@ -1,0 +1,5 @@
+type Offer { item: str, price: (int) -> int }
+
+type Sale { town: str, best: Offer }
+
+post "/sales" (sale: Sale) with { public: true } { sale.town }

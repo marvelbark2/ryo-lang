@@ -1,0 +1,6 @@
+type Offer { item: str, price: (int) -> int }
+
+get "/offers" (count: int) with { public: true } {
+  let offer: Offer = { item: "bread", price: n => n * 3 }
+  offer.price(count)
+}

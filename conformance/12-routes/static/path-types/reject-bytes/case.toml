@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the type of the parameter.
+kind = "reject"
+title = "a path parameter cannot be bytes"
+rules = ["R-12.4-1"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

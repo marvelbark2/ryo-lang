@@ -1,0 +1,3 @@
+type Member { number: int, name: str }
+
+put "/members/{number}" (input: Member) with { public: true } { input.name }

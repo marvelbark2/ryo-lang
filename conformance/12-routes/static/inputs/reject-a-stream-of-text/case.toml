@@ -1,0 +1,8 @@
+# The mistake is at 1:18: the parameter.
+kind = "reject"
+title = "a body arrives as bytes and not as a stream of text"
+rules = ["R-12.4-10", "R-12.4-T1-6"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

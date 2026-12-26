@@ -1,0 +1,7 @@
+group "/books" with { public: true, transaction: false } {
+  get "/" { "books" }
+
+  post "/" { "kept" }
+
+  ws "/live" (conn: Socket<str, str>) { conn.wait() }
+}

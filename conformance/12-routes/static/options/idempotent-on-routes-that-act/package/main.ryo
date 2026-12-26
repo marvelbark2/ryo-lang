@@ -1,0 +1,5 @@
+post "/orders" with { public: true, idempotent: true } { "ordered" }
+
+patch "/orders/{order}" (order: int) with { public: true, idempotent: false } { order }
+
+get "/orders/next" with { public: true, safe: false, idempotent: true } { "next" }

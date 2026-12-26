@@ -1,0 +1,5 @@
+enum Payment { cash, card(number: str) }
+
+type Order { buyer: str }
+
+post "/orders" (order: Order, payment: Payment?) with { public: true } { order.buyer }

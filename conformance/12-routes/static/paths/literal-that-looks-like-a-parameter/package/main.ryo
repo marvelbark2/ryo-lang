@@ -1,0 +1,1 @@
+get "/members/:member" (member: int) with { public: true } { member }

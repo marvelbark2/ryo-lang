@@ -1,0 +1,3 @@
+type Trip { timeout: int, transaction: str }
+
+post "/trips/{host}" (host: str, safe: bool, trip: Trip) with { public: true } { "{host} {safe} {trip.timeout}" }

@@ -1,0 +1,1 @@
+post "/files" (input: json) with { public: true, max_body: "5mb" } { "kept" }

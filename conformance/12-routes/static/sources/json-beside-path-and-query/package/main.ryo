@@ -1,0 +1,1 @@
+post "/hooks/{name}" (name: str, attempt: int = 1, payload: json) with { public: true } { "{name} {attempt}" }

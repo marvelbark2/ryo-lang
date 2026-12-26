@@ -1,0 +1,8 @@
+# The mistake is at 1:47: the second time limit.
+kind = "reject"
+title = "an option cannot be given twice"
+rules = ["R-5.4-5", "R-12.8-P1"]
+issues = ["SFI-314", "SFI-448"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

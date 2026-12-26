@@ -1,0 +1,13 @@
+enum Payment { cash, card(number: str) }
+
+type Account {
+  password: secret
+  site: Url?
+  start: Path
+  picture: bytes
+  payment: Payment
+  limits: map<str, decimal>
+  extra: json
+}
+
+post "/accounts" (account: Account) with { public: true } { account.limits.len() }

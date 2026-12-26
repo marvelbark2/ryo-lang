@@ -1,0 +1,7 @@
+# The mistake is at 1:47: the option.
+kind = "reject"
+title = "a get that says it is safe has no transaction either"
+rules = ["R-12.8-T1-3", "R-12.8-T1-2"]
+
+[expect]
+rejected_by = ["R-12.8-T1-3"]

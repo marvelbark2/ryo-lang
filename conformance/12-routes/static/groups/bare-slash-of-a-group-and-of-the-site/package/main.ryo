@@ -1,0 +1,5 @@
+group "/shop" with { public: true } {
+  get "/" { "the shop" }
+}
+
+get "/" with { public: true } { "the front page" }

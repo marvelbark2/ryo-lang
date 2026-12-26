@@ -1,0 +1,9 @@
+post "/books" with { public: true, transaction: false } { "kept" }
+
+put "/books/{book}" (book: int) with { public: true, transaction: false } { book }
+
+patch "/books/{book}" (book: int) with { public: true, transaction: true } { book }
+
+delete "/books/{book}" (book: int) with { public: true, transaction: false } { book }
+
+get "/books/refresh" with { public: true, safe: false, transaction: false } { "refreshed" }

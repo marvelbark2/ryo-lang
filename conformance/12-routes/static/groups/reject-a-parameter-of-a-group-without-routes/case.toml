@@ -1,0 +1,7 @@
+# The mistake is at 1:7: the parameter in the path of the group.
+kind = "reject"
+title = "the path of a group is looked at even if no route is in it"
+rules = ["R-12.2-1", "R-12.3-1"]
+
+[expect]
+rejected_by = ["R-12.2-1"]

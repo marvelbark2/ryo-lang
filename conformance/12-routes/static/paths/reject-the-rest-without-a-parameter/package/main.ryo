@@ -1,0 +1,1 @@
+get "/manual/{page...}" with { public: true } { "a page" }

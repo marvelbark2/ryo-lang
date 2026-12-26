@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the path of a group may have several segments, and the parameter stands in the route"
+rules = ["R-12.2-1", "R-12.2-3"]

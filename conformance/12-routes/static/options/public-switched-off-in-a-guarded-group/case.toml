@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a route may say that it is not public"
+rules = ["R-12.8-T1-1"]
+issues = ["SFI-271"]

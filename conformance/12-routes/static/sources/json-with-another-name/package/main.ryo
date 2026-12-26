@@ -1,0 +1,3 @@
+type Payload = json
+
+post "/hooks" (payload: Payload) with { public: true } { "taken" }

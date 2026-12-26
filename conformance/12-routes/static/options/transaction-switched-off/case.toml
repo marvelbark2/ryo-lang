@@ -1,0 +1,3 @@
+kind = "accept"
+title = "every route that acts may give up its transaction"
+rules = ["R-12.8-T1-3", "R-12.9-5"]

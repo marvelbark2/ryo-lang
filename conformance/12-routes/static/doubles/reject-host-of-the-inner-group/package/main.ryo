@@ -1,0 +1,7 @@
+group with { public: true, host: "desk.library.test" } {
+  group with { host: "hall.library.test" } {
+    get "/new" { "a new play" }
+  }
+}
+
+get "/new" with { public: true, host: "hall.library.test" } { "a new film" }

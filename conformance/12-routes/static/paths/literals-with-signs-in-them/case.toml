@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a literal may hold dots, a tilde and other signs"
+rules = ["R-12.2-2"]

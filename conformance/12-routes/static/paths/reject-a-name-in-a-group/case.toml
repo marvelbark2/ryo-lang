@@ -1,0 +1,7 @@
+# The mistake is at 4:7: the path that names the missing parameter.
+kind = "reject"
+title = "a route in a group needs the parameters of its path in its own list"
+rules = ["R-12.2-3", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

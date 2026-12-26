@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a page whose record comes from the query may name a page for what it rejects"
+rules = ["R-12.8-T1-11", "R-12.4-T1-5"]

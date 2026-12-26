@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a socket may have a date and an enum in its path"
+rules = ["R-12.4-1"]

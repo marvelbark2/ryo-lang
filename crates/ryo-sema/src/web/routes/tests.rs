@@ -1,8 +1,12 @@
-//! Where parameters come from, and how the routes are kept.
+//! Where parameters come from, how the routes are kept, and what is said of the
+//! routes of whole programs.
 
-use super::{Route, Routes, fill_origins, origin};
-use crate::hir::{DefKind, Origin, Program, Verb, fixtures};
-use crate::ty::DefId;
+use super::params::{Role, base, role, roles, short};
+use super::{
+    InForce, Piece, Route, RouteOption, Routes, Segment, check, fill_origins, origin, site_type,
+};
+use crate::hir::{BodyOwner, DefKind, Origin, Program, SiteKind, Verb, fixtures};
+use crate::ty::{Condition, DefId, Ty, TyKind};
 use std::collections::BTreeSet;
 use std::mem::discriminant;
 
@@ -179,11 +183,14 @@ fn the_origins_of_all_parameters_are_filled_in() {
 #[test]
 fn a_route_is_found_by_its_definition() {
     let fixture = fixtures::harbour();
+    // Each path is there twice.
+    let word = |n: usize| (n / 2).to_string();
     let given: Vec<Route> = routes(&fixture.program)
-        .map(|(def, route)| Route {
+        .enumerate()
+        .map(|(n, (def, route))| Route {
             def,
             verb: route.verb,
-            path: Vec::new(),
+            path: vec![Segment::Literal(word(n).into())],
             span: route.path.span,
             groups: Vec::new(),
             guards: Vec::new(),
@@ -209,6 +216,151 @@ fn a_route_is_found_by_its_definition() {
     for route in &given {
         assert_eq!(kept.get(route.def), Some(route));
     }
+    // A path leads to the first of its two routes by their definitions, and not
+    // to the first that was given.
+    for n in 0..given.len() {
+        let led = kept.led(&[Piece::Literal(&word(n))]);
+        assert_eq!(led.map(|led| led.route), Some(given[n / 2 * 2].def));
+    }
     let mut others = fixture.program.defs().ids().filter(|id| !ids.contains(id));
     assert!(others.all(|id| kept.get(id).is_none()));
+}
+
+/// The headers of whole programs are right, and each route has all that is
+/// written around it.
+#[test]
+fn the_routes_of_whole_programs() {
+    for fixture in [fixtures::reading_room(), fixtures::harbour()] {
+        let program = &fixture.program;
+        let (all, reports) = check(program);
+        let said: Vec<&str> = reports.iter().map(|one| one.message()).collect();
+        assert_eq!(said, [""; 0], "{}", fixture.name);
+        let written = routes(program).map(|(id, _)| id);
+        assert!(all.all().iter().map(|route| route.def).eq(written));
+        for route in all.all() {
+            // The printed name of a route has its path in the parts of it.
+            let path = program.types.path(route.def);
+            assert_eq!(path.matches("group").count(), route.groups.len(), "{path}");
+            let one = |option| route.options.iter().filter(move |one| one.option == option);
+            for InForce { option, .. } in &route.options {
+                let count = one(*option).count();
+                assert!(
+                    count == 1 || *option == RouteOption::Use,
+                    "{path}: {option:?}"
+                );
+            }
+        }
+        let guarded = all.all().iter().filter(|route| !route.guards.is_empty());
+        assert!(guarded.count() > 0, "{}", fixture.name);
+    }
+}
+
+/// Mistakes that others report bring no more, and nothing stops the pass.
+#[test]
+fn the_routes_of_a_wrong_program() {
+    let fixture = fixtures::leftovers();
+    let (all, reports) = check(&fixture.program);
+    assert_eq!(all.all().len(), routes(&fixture.program).count());
+    for report in &reports {
+        let is_own = report.rule().starts_with("R-12.") || report.rule() == "R-14.9-1";
+        assert!(is_own, "{}: {}", report.rule(), report.message());
+    }
+}
+
+/// A site is asked for the type that the finished program has there, and only
+/// a site of a header is.
+#[test]
+fn a_site_is_asked_for_the_type_that_it_has() {
+    let mut asked = 0;
+    for fixture in fixtures::all() {
+        let mut builder = fixture.program.clone().reopen();
+        for site in fixture.program.sites().ids() {
+            let own = fixture.program.sites()[site];
+            let found = site_type(&mut builder, site);
+            let types = builder.types();
+            let is_header = matches!(
+                fixture.program.def(own.owner).kind,
+                DefKind::Route(_) | DefKind::Group(_)
+            );
+            let place = types.path(own.owner);
+            if !is_header || !matches!(own.kind, SiteKind::Option(_) | SiteKind::Scope(_)) {
+                assert_eq!(found, None, "{place}: {:?}", own.kind);
+                continue;
+            }
+            let Some(body) = fixture.program.body_of(BodyOwner::Site(site), &[]) else {
+                continue;
+            };
+            let body = &fixture.program.bodies()[body];
+            let root = body.expr(body.root).ty;
+            let (Some(found), false) = (found, root == crate::ty::Ty::ERROR) else {
+                continue;
+            };
+            let (found, root) = (types.resolve(found), types.resolve(body.result));
+            assert_eq!(
+                types.show(found).to_string(),
+                types.show(root).to_string(),
+                "{place}"
+            );
+            asked += 1;
+        }
+    }
+    assert!(asked > 20, "{asked}");
+}
+
+/// The shortest writing of a type is the same type, and only one with
+/// refinements is written anew.
+#[test]
+fn the_shortest_writing_is_the_same_type() {
+    let mut program = fixtures::reading_room().program;
+    let mut all: Vec<Ty> = routes(&program)
+        .flat_map(|(_, route)| route.params.iter().map(|param| param.ty.ty))
+        .collect();
+    all.extend([Ty::ERROR, Ty::STR, Ty::INT]);
+    let types = &mut program.types;
+    for ty in &all {
+        assert_eq!(short(types, *ty), *ty, "{}", types.show(*ty));
+    }
+    let list = types.list(Ty::HTML);
+    for (first, is_null) in [(Ty::STR, false), (list, false), (Ty::INT, true)] {
+        let mut ty = first;
+        for n in (1..200).rev() {
+            let condition = Condition::Count {
+                low: None,
+                high: Some(n),
+                inclusive: true,
+            };
+            ty = types.refined(ty, &[condition]);
+        }
+        if is_null {
+            ty = types.nullable(ty);
+        }
+        let found = short(types, ty);
+        assert!(types.same(found, ty));
+        assert_eq!(types.is_nullable(found), is_null);
+        let TyKind::Refined(inner, _) = types.kind(types.without_null(found)) else {
+            panic!("{}", types.show(found));
+        };
+        assert_eq!(inner, first);
+        assert!(types.same(base(types, ty), types.base(ty)));
+    }
+}
+
+/// What a parameter is does not depend on how the header is gone through.
+#[test]
+fn a_role_is_that_of_the_whole_header() {
+    let mut seen = 0;
+    for fixture in fixtures::all() {
+        for (id, route) in routes(&fixture.program) {
+            for (n, found) in roles(&fixture.program, route).into_iter().enumerate() {
+                if found != Role::Skipped {
+                    let path = fixture.program.types.path(id);
+                    let origin = origin::of_param(&fixture.program, route, n);
+                    let whole = role(&fixture.program.types, route.params[n].ty.ty, origin);
+                    assert_eq!(found, whole, "{path}: {n}");
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 30, "{seen}");
 }

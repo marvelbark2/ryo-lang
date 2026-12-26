@@ -1,0 +1,5 @@
+table Boat { mark: str unique, metres: int }
+
+type Boarding = Boat.{ mark, metres }
+
+post "/boats" (boat: Boarding) with { public: true } { boat.metres }

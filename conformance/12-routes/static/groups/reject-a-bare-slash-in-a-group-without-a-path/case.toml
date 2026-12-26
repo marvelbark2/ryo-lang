@@ -1,0 +1,8 @@
+# The mistake is at 7:5: the path of the outer group written out.
+kind = "reject"
+title = "a group without a path leaves the bare slash to the group around it"
+rules = ["R-12.2-8", "R-12.2-1"]
+issues = ["SFI-386"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

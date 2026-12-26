@@ -1,0 +1,5 @@
+type Pair<T> { left: T, right: T }
+
+fn doubles() -> Pair<(int) -> int> { { left: n => n * 2, right: n => n + n } }
+
+post "/pairs" (pair: Pair<int>) with { public: true } { doubles().left(pair.left) }

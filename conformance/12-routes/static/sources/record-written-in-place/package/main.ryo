@@ -1,0 +1,1 @@
+patch "/rooms/{room}" (room: int, change: { name: str?, seats: int? }) with { public: true } { change.name ?? "{room}" }

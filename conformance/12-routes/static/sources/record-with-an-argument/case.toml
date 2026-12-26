@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a record type with an argument may be the record of a route"
+rules = ["R-12.4-T1-5", "R-5.4-9"]

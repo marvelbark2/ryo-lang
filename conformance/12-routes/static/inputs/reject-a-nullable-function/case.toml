@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the parameter.
+kind = "reject"
+title = "a function that may be left out is still no input"
+rules = ["R-12.4-10"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

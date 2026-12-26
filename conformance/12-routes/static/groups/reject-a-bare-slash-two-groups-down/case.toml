@@ -1,0 +1,7 @@
+# The mistake is at 7:5: the path that the two groups have together.
+kind = "reject"
+title = "the bare slash in a nested group is the path of both groups together"
+rules = ["R-12.2-8", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

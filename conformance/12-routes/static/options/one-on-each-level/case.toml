@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route may replace what its group and the group around it say"
+rules = ["R-12.3-3"]

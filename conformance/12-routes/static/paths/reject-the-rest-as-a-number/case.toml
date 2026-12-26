@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the type of the parameter that takes the rest.
+kind = "reject"
+title = "the rest of a path is text and no number"
+rules = ["R-12.2-2", "R-12.4-T1-1"]
+
+[expect]
+rejected_by = ["R-12.2-2"]

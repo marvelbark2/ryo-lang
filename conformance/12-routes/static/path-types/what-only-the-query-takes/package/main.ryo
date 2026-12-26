@@ -1,0 +1,3 @@
+get "/lamps" (lit: bool, watts: float, price: decimal, warm_up: duration, off_at: time) with { public: true } {
+  "{lit} {watts} {price} {warm_up} {off_at}"
+}

@@ -1,0 +1,1 @@
+get "/visits" (visits: Atom<int>) with { public: true } { "many" }

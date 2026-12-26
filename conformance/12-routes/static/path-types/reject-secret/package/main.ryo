@@ -1,0 +1,1 @@
+get "/doors/{code}" (code: secret) with { public: true } { "closed" }

@@ -1,0 +1,5 @@
+type Note { text: str }
+
+fn leave_note(shelf: int, note: Note, loud: bool = false) -> str { "{shelf}: {note.text} {loud}" }
+
+post "/shelves/{shelf}/notes" with { public: true } => leave_note

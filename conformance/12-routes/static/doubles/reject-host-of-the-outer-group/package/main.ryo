@@ -1,0 +1,7 @@
+group "/stock" with { public: true, host: "desk.library.test" } {
+  group with { timeout: 5s } {
+    get "/new" { "new at the desk" }
+  }
+}
+
+get "/stock/new" with { public: true, host: "desk.library.test" } { "new" }

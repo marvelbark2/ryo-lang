@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a group may give up the transaction although some of its routes have none"
+rules = ["R-12.8-T1-3", "R-12.3-3"]
+issues = ["SFI-414"]

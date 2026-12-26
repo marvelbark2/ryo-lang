@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a field may hold any JSON beside the other fields"
+rules = ["R-12.4-T1-5", "R-24.4-T1-13"]

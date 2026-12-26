@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the group around a route may give up the transaction for it"
+rules = ["R-12.4-8", "R-12.3-3", "R-12.8-T1-3"]

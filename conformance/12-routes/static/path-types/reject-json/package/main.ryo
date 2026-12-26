@@ -1,0 +1,1 @@
+post "/drafts/{doc}" (doc: json) with { public: true } { "kept" }

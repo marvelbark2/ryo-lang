@@ -1,0 +1,11 @@
+fn Sorry(error: Error) -> html { <p>{error.status}</p> }
+
+fn Closed(error: Error) -> html { <p>closed</p> }
+
+group "/shop" with { public: true, error_page: Sorry } {
+  get "/" { "the shop" }
+
+  post "/orders" with { error_page: Closed } { "ordered" }
+
+  ws "/live" (conn: Socket<str, str>) { conn.wait() }
+}

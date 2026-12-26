@@ -1,0 +1,7 @@
+# The mistake is at 1:47: the value.
+kind = "reject"
+title = "a limit says in which time, so a number is not enough"
+rules = ["R-5.11-P1", "R-12.8-T1-7", "R-12.14-1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

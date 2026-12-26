@@ -1,0 +1,5 @@
+fn same<T>(value: T) -> T { value }
+
+fn number(value: int) -> int { same(value) }
+
+get "/same" with { public: true } => number

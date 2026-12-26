@@ -1,0 +1,3 @@
+type Line { text: str }
+
+post "/live" (line: Line, conn: Socket<str, str>) with { public: true } { line.text }

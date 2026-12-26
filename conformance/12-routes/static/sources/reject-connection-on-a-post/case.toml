@@ -1,0 +1,7 @@
+# The mistake is at 3:27: the connection of a route that is no socket.
+kind = "reject"
+title = "a submission has no connection to take"
+rules = ["R-12.4-T1-3"]
+
+[expect]
+rejected_by = ["R-12.4-T1-3"]

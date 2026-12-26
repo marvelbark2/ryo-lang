@@ -1,0 +1,9 @@
+get "/books" with { public: true } { "books" }
+
+delete "/books/{book}" (book: int) with { public: true } { book }
+
+ws "/desk" (conn: Socket<str, str>) with { public: true } { conn.wait() }
+
+group "/films" with { public: true } {
+  get "/" { "films" }
+}

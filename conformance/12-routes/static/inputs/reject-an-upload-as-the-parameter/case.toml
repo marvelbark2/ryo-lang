@@ -1,0 +1,8 @@
+# The mistake is at 1:17: the parameter.
+kind = "reject"
+title = "a file is a field of a record and no parameter by itself"
+rules = ["R-12.4-10", "R-15.5-1"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

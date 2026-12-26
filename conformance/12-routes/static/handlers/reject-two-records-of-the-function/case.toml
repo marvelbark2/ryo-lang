@@ -1,0 +1,7 @@
+# The mistake is at 5:24: the second record of the function.
+kind = "reject"
+title = "a function with two records does not fit behind an arrow"
+rules = ["R-12.4-T1-5", "R-12.1-3"]
+
+[expect]
+rejected_by = ["R-12.4-T1-5"]

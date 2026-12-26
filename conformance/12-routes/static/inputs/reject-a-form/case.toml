@@ -1,0 +1,8 @@
+# The mistake is at 3:18: the parameter.
+kind = "reject"
+title = "a form is what a page shows and not what a route takes"
+rules = ["R-12.4-10", "R-15.1-1"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the same type is an input with another argument"
+rules = ["R-12.4-T1-5", "R-5.4-9"]

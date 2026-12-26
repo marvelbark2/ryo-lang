@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the option.
+kind = "reject"
+title = "the answer to a submission is not kept"
+rules = ["R-12.8-T1-10", "R-13.7-2"]
+
+[expect]
+rejected_by = ["R-12.8-T1-10"]

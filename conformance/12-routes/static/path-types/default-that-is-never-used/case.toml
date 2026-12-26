@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a parameter of the path may have a default"
+rules = ["R-12.4-T1-1", "R-12.2-3"]

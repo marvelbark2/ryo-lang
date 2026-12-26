@@ -1,0 +1,7 @@
+# The mistake is at 2:22: the type of the parameter.
+kind = "reject"
+title = "a group changes nothing about the types of a path"
+rules = ["R-12.4-1"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

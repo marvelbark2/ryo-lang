@@ -1,0 +1,7 @@
+# The mistake is at 3:5: the second route for the report.
+kind = "reject"
+title = "another time limit does not make another route"
+rules = ["R-12.2-8", "R-12.8-T1-5", "R-12.1-4"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

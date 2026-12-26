@@ -1,0 +1,1 @@
+get "/prices" (rule: (int) -> int) with { public: true } { rule(100) }

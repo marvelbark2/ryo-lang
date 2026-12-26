@@ -1,0 +1,1 @@
+get "/date" with { public: true } => today

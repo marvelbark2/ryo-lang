@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the route below the prefix of the files.
+kind = "reject"
+title = "a host does not free the prefix"
+rules = ["R-14.9-1", "R-12.8-T1-14"]
+
+[expect]
+rejected_by = ["R-14.9-1"]

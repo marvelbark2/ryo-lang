@@ -1,0 +1,1 @@
+get "/Assets/house" with { public: true } { "a house" }

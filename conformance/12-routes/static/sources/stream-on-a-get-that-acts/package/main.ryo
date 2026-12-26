@@ -1,0 +1,5 @@
+get "/measure" (data: stream<bytes>) with { public: true, safe: false, transaction: false } {
+  var size = 0
+  for part in data { size += part.len() }
+  size
+}

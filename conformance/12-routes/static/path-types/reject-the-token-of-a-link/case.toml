@@ -1,0 +1,8 @@
+# The mistake is at 6:26: the type of the parameter.
+# The group asks for somebody who is signed in, so that the route is guarded without the token.
+kind = "reject"
+title = "the token of a signed link is not read from the path"
+rules = ["R-12.4-1", "R-12.4-T1-1", "R-12.4-T1-4"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

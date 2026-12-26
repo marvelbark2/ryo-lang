@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a list of records is not the body and does not count as a second record"
+rules = ["R-12.4-T1-5", "R-12.4-T1-8"]
+issues = ["SFI-509"]

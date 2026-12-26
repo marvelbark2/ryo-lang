@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a submission may take any JSON through a name for its type"
+rules = ["R-12.4-T1-7"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "what would be two records may be sent as one that holds both"
+rules = ["R-12.4-T1-5"]

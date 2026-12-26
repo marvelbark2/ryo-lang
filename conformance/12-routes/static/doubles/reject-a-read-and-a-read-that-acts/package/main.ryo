@@ -1,0 +1,3 @@
+get "/counter" with { public: true } { "a look at it" }
+
+get "/counter" with { public: true, safe: false } { "one more" }

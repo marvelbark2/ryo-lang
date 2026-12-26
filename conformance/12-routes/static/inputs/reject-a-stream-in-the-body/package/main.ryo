@@ -1,0 +1,3 @@
+type Recording { title: str, data: stream<bytes> }
+
+post "/recordings" (recording: Recording) with { public: true, transaction: false } { recording.title }

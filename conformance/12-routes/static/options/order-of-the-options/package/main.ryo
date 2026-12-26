@@ -1,0 +1,1 @@
+get "/books/refresh" with { transaction: false, idempotent: true, safe: false, public: true } { "refreshed" }

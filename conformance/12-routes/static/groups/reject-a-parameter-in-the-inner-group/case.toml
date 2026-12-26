@@ -1,0 +1,7 @@
+# The mistake is at 2:9: the parameter in the path of the inner group.
+kind = "reject"
+title = "the path of a nested group holds no parameter either"
+rules = ["R-12.2-1", "R-12.2-2"]
+
+[expect]
+rejected_by = ["R-12.2-1"]

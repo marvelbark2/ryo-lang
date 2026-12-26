@@ -1,0 +1,3 @@
+type Comment { text: str, replies: [Comment] }
+
+post "/comments" (comment: Comment) with { public: true } { comment.replies.len() }

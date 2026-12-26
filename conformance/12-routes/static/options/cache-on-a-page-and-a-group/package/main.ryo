@@ -1,0 +1,9 @@
+get "/prices" with { public: true, cache: cache.public(max_age: 5m) } { "prices" }
+
+group "/books" with { public: true, cache: cache.private(max_age: 1m) } {
+  get "/" { "books" }
+
+  post "/" { "kept" }
+
+  ws "/live" (conn: Socket<str, str>) { conn.wait() }
+}

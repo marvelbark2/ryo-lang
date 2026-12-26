@@ -1,0 +1,1 @@
+post "/photos" (photo: Upload) with { public: true } { photo.size }

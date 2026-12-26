@@ -1,0 +1,5 @@
+type Line { sku: str, count: int }
+
+type Order { buyer: str }
+
+post "/orders" (order: Order, lines: [Line]) with { public: true } { "{order.buyer}: {lines.len()}" }

@@ -1,0 +1,1 @@
+get "/books" (author: str?, limit: int(1..100) = 20, shelf: int? = 3) with { public: true } { limit }

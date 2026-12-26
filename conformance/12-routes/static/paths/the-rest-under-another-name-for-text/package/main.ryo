@@ -1,0 +1,3 @@
+type Trail = str
+
+get "/manual/{page...}" (page: Trail) with { public: true } { page }

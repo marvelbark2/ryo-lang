@@ -1,0 +1,7 @@
+# The mistake is at 5:4: the second socket for the hall.
+kind = "reject"
+title = "a socket in a group and one written out share their path"
+rules = ["R-12.2-8", "R-12.2-1", "R-12.1-2"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

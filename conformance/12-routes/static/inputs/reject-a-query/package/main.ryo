@@ -1,0 +1,1 @@
+get "/numbers" (numbers: query<int>) with { public: true } { "none" }

@@ -1,0 +1,1 @@
+post "/assets/new" (file: json) with { public: true } { "kept" }

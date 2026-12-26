@@ -1,0 +1,3 @@
+fn Again(input: json) -> html { <p>once more</p> }
+
+post "/notes" (input: json) with { public: true, invalid: Again } { "kept" }

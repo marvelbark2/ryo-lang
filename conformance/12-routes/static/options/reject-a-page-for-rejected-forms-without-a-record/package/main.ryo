@@ -1,0 +1,3 @@
+fn Again(shelf: int) -> html { <p>shelf {shelf}</p> }
+
+post "/shelves/{shelf}" (shelf: int) with { public: true, invalid: Again } { shelf }

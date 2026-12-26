@@ -1,0 +1,7 @@
+# The mistake is at 5:7: the name behind the arrow.
+kind = "reject"
+title = "a name that two functions share does not say which one the route means"
+rules = ["R-8.1-4", "R-12.1-3", "R-4.6-4"]
+
+[expect]
+rejected_by = ["R-8.1-4"]

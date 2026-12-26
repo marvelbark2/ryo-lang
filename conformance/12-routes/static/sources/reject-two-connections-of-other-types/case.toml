@@ -1,0 +1,7 @@
+# The mistake is at 1:39: the second connection.
+kind = "reject"
+title = "two connections stay two if they carry other messages"
+rules = ["R-12.4-T1-3"]
+
+[expect]
+rejected_by = ["R-12.4-T1-3"]

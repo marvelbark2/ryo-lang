@@ -1,0 +1,5 @@
+error SoldOut(item: str) -> 409
+
+fn shown(note: html, failure: SoldOut) -> html { <div>{note}{failure.item}</div> }
+
+get "/sold-out" with { public: true } { shown(<b>sorry</b>, SoldOut("bread")) }

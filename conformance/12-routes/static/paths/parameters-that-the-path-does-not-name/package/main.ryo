@@ -1,0 +1,1 @@
+get "/shelves/{shelf}" (shelf: str, page: int = 1, order: str?) with { public: true } { "{shelf}, page {page}" }

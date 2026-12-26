@@ -1,0 +1,7 @@
+# The mistake is at 7:5: the path that the two groups give as well.
+kind = "reject"
+title = "the paths of two groups, one in the other, stand in front of the route"
+rules = ["R-12.2-8", "R-12.2-1", "R-12.3-1"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

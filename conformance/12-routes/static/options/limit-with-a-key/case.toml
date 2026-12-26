@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a limit may count by a key that reads the request"
+rules = ["R-12.8-T1-7", "R-12.14-3"]
+issues = ["SFI-272"]

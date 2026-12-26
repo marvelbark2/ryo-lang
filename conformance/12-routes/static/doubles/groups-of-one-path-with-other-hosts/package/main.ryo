@@ -1,0 +1,7 @@
+group "/today" with { public: true, host: "desk.library.test" } {
+  get "/" { "the desk is open" }
+}
+
+group "/today" with { public: true, host: "hall.library.test" } {
+  get "/" { "a concert" }
+}

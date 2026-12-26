@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the order in which options are written does not matter"
+rules = ["R-12.8-P1", "R-12.8-T1-2", "R-12.8-T1-3"]

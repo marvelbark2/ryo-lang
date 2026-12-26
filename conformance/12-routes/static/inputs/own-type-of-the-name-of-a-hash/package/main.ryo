@@ -1,0 +1,5 @@
+type Password = str(12..)
+
+type Signup { name: str, password: Password }
+
+post "/signup" (input: Signup) with { public: true } { input.name }

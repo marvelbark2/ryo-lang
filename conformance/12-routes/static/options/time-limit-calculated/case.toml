@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a time limit may be calculated when the application starts"
+rules = ["R-12.8-P1", "R-12.8-T1-5"]
+issues = ["SFI-271"]

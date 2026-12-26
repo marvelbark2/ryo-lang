@@ -1,0 +1,4 @@
+kind = "accept"
+title = "files may lie in lists and records of the record that is sent"
+rules = ["R-12.4-5", "R-15.5-1", "R-12.4-10"]
+issues = ["SFI-509"]

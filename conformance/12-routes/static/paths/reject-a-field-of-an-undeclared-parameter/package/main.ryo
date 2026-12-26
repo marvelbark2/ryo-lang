@@ -1,0 +1,1 @@
+get "/books/{book.isbn}" with { public: true } { "a book" }

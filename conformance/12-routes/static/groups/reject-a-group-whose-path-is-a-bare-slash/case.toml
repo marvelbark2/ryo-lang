@@ -1,0 +1,8 @@
+# The mistake is at 5:5: the same path outside of the group.
+kind = "reject"
+title = "a group whose path is the bare slash adds nothing to the routes in it"
+rules = ["R-12.2-8", "R-12.2-1"]
+issues = ["SFI-386"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

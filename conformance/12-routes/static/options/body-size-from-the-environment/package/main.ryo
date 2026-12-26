@@ -1,0 +1,7 @@
+let small = 64kb
+
+group "/files" with { public: true, max_body: env("FILES_MAX", default: 20mb) } {
+  post "/" (input: json) { "kept" }
+
+  put "/" (input: json) with { max_body: small * 4 } { "kept" }
+}

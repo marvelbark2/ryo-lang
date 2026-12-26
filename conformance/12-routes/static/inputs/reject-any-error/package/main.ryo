@@ -1,0 +1,1 @@
+post "/failures" (failure: Error) with { public: true } { failure.message }

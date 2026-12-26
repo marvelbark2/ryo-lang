@@ -1,0 +1,5 @@
+group "/hall" with { public: true } {
+  ws "/live" (conn: Socket<str, str>) { conn.wait() }
+}
+
+ws "/hall/live" (conn: Socket<str, str>) with { public: true } { conn.wait() }

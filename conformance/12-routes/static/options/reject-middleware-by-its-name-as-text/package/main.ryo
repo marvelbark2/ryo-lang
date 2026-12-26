@@ -1,0 +1,3 @@
+fn outer(request: Request, next: () -> Response) -> Response { next() }
+
+get "/shop" with { public: true, use: "outer" } { "the shop" }

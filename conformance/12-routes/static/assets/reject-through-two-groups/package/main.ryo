@@ -1,0 +1,5 @@
+group "/assets" with { public: true } {
+  group "/icons" {
+    get "/logo" { "a logo" }
+  }
+}

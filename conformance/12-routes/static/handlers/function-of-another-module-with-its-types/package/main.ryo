@@ -1,0 +1,1 @@
+post "/halls/{hall}/loans" with { public: true } => desk.lend

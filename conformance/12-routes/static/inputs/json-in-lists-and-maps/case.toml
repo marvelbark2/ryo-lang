@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a record that is sent may hold lists, maps and any JSON"
+rules = ["R-12.4-10", "R-24.4-T1-13"]

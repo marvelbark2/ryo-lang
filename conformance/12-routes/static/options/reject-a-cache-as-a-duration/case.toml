@@ -1,0 +1,7 @@
+# The mistake is at 1:43: the value.
+kind = "reject"
+title = "how long a page is kept is not yet a rule for keeping it"
+rules = ["R-5.11-P1", "R-12.8-T1-10", "R-13.7-2"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

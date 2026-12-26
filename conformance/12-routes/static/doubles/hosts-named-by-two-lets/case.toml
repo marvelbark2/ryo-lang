@@ -1,0 +1,4 @@
+kind = "accept"
+title = "hosts that two names give are not taken for one"
+rules = ["R-12.2-8", "R-12.8-T1-14"]
+issues = ["SFI-384", "SFI-510"]

@@ -1,0 +1,1 @@
+get "/houses/{house}/flats/{flat}" (house: int) with { public: true } { house }

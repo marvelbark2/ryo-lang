@@ -1,0 +1,3 @@
+let kept = false
+
+post "/books" with { public: true, transaction: kept } { "kept" }

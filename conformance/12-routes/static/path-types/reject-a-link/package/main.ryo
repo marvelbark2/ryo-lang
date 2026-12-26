@@ -1,0 +1,1 @@
+get "/go/{target}" (target: Path) with { public: true } { "gone" }

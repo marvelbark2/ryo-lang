@@ -1,0 +1,7 @@
+group "/shop" with { public: true } {
+  group with { timeout: 5s } {
+    get "/" { "the shop" }
+  }
+}
+
+get "/shop" with { public: true } { "the shop again" }

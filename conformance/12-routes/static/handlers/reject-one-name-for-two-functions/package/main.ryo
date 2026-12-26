@@ -1,0 +1,5 @@
+fn total(count: int) -> int { count }
+
+fn total(weight: decimal) -> decimal { weight }
+
+get "/total" with { public: true } => total

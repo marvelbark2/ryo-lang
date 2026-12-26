@@ -1,0 +1,1 @@
+get "/books" with { public: true, safe: true } { "books" }

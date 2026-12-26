@@ -1,0 +1,1 @@
+get "/assets/{name}" (name: str) with { public: true } { name }

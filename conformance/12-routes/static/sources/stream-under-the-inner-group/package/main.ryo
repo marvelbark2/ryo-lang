@@ -1,0 +1,9 @@
+group with { public: true, transaction: true } {
+  group "/recordings" with { transaction: false } {
+    post "/new" (data: stream<bytes>) {
+      var size = 0
+      for part in data { size += part.len() }
+      size
+    }
+  }
+}

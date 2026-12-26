@@ -1,0 +1,7 @@
+# The mistake is at 3:5: the second route for the counter.
+kind = "reject"
+title = "two reads of one path are doubles, even if one of them acts"
+rules = ["R-12.2-8", "R-12.9-1", "R-12.8-T1-2"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

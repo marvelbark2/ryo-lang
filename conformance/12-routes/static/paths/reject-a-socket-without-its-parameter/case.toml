@@ -1,0 +1,7 @@
+# The mistake is at 1:4: the path that names the missing parameter.
+kind = "reject"
+title = "the path of a socket needs its parameters in the list as well"
+rules = ["R-12.2-3"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

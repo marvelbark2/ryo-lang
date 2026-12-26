@@ -1,0 +1,8 @@
+# The mistake is at 1:15: the parameter.
+kind = "reject"
+title = "a socket takes no list of connections beside its own"
+rules = ["R-12.4-10", "R-12.4-T1-3"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

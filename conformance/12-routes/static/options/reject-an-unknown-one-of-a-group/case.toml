@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the option.
+kind = "reject"
+title = "an unknown option of a group is refused even if no route is in it"
+rules = ["R-12.8-P1"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

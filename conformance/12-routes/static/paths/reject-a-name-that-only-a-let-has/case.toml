@@ -1,0 +1,7 @@
+# The mistake is at 3:5: the path that names a parameter which is not declared.
+kind = "reject"
+title = "a value of the module does not stand in for the parameter"
+rules = ["R-12.2-3", "R-4.4-T1-3"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

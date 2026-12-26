@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route in a group takes the same types from its path"
+rules = ["R-12.4-1", "R-12.2-1"]

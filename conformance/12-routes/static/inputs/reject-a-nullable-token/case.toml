@@ -1,0 +1,9 @@
+# The mistake is at 6:17: the parameter.
+# The group asks for somebody who is signed in, so that the route is guarded without the token.
+kind = "reject"
+title = "the token of a signed link cannot be left out"
+rules = ["R-12.4-10", "R-12.4-T1-4", "R-12.4-7"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

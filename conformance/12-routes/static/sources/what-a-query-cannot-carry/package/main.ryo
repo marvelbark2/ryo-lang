@@ -1,0 +1,1 @@
+get "/stock" (counts: map<str, int>?, seal: bytes?) with { public: true } { "in stock" }

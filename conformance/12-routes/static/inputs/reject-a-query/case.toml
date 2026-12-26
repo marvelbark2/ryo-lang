@@ -1,0 +1,8 @@
+# The mistake is at 1:17: the parameter.
+kind = "reject"
+title = "a query of the database is no input"
+rules = ["R-12.4-10", "R-5.1-T1-17"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

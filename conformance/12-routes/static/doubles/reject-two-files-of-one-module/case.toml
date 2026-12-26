@@ -1,0 +1,7 @@
+# The mistake is at 1:5 of south.ryo: the second route for the menu.
+kind = "reject"
+title = "two files of one directory cannot both have a route for one path"
+rules = ["R-12.2-8", "R-12.1-4"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

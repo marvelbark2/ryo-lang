@@ -1,0 +1,7 @@
+# The mistake is at 1:5 of main.ryo: the route below the prefix of the files.
+kind = "reject"
+title = "another directory for the files leaves their prefix as it is"
+rules = ["R-14.9-1", "R-25.2-T1-14"]
+
+[expect]
+rejected_by = ["R-14.9-1"]

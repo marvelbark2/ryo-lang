@@ -1,0 +1,3 @@
+fn priced(count: int, rule: (int) -> int = n => n) -> int { rule(count) }
+
+get "/prices" with { public: true } => priced

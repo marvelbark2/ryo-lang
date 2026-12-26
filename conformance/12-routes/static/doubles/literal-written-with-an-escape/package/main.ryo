@@ -1,0 +1,3 @@
+get "/caf%C3%A9" with { public: true } { "percent signs" }
+
+get "/café" with { public: true } { "coffee" }

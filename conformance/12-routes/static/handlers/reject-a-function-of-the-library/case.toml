@@ -1,0 +1,7 @@
+# The mistake is at 1:38: the name behind the arrow.
+kind = "reject"
+title = "a function of the library is not the function of a route"
+rules = ["R-12.1-3"]
+
+[expect]
+rejected_by = ["R-12.1-3"]

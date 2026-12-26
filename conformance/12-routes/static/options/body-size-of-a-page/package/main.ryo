@@ -1,0 +1,1 @@
+get "/books" with { public: true, max_body: 0 } { "books" }

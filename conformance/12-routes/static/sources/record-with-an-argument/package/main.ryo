@@ -1,0 +1,3 @@
+type Pair<T> { left: T, right: T }
+
+get "/compare" (pair: Pair<str>) with { public: true } { pair.left + pair.right }

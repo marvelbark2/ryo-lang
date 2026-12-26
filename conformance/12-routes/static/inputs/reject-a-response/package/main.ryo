@@ -1,0 +1,1 @@
+get "/relay" (answer: Response) with { public: true } { "relayed" }

@@ -1,0 +1,7 @@
+type Shelf { name: str, boxes: [Box] }
+
+type Box { label: str, shelves: [Shelf] }
+
+type Room { first: Shelf }
+
+post "/rooms" (room: Room) with { public: true } { room.first.name }

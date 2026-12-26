@@ -1,0 +1,5 @@
+let level = Isolation.read_committed
+
+post "/books" with { public: true, isolation: .repeatable_read } { "kept" }
+
+delete "/books" with { public: true, isolation: level } { "gone" }

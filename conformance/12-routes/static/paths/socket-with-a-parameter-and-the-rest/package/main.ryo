@@ -1,0 +1,3 @@
+ws "/rooms/{room}/{topic...}" (topic: str, room: int, conn: Socket<str, str>) with { public: true } {
+  conn.send("{room}: {topic}")
+}

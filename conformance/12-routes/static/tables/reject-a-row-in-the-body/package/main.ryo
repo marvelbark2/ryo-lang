@@ -1,0 +1,5 @@
+table Boat { mark: str unique }
+
+type Booking { boat: Boat, guests: int }
+
+post "/bookings" (booking: Booking) with { public: true } { booking.guests }

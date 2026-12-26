@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a read that acts takes its record from the query"
+rules = ["R-12.4-T1-5", "R-12.9-5"]

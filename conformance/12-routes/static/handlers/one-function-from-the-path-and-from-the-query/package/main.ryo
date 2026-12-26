@@ -1,0 +1,5 @@
+fn book(number: int) -> str { "book {number}" }
+
+get "/books/{number}" with { public: true } => book
+
+get "/book" with { public: true } => book

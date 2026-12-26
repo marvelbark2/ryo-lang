@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function that only its file can name may stand behind an arrow in that file"
+rules = ["R-12.1-3", "R-4.3-T1-1"]

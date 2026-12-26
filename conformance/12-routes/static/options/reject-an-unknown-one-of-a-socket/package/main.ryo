@@ -1,0 +1,1 @@
+ws "/live" (conn: Socket<str, str>) with { public: true, heartbeat: 20s } { conn.wait() }

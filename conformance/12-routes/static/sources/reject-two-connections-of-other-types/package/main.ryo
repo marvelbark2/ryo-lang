@@ -1,0 +1,1 @@
+ws "/bridge" (into: Socket<str, int>, out: Socket<int, str>) with { public: true } { into.wait() }

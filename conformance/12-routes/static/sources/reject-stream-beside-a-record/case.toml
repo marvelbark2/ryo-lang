@@ -1,0 +1,7 @@
+# The mistake is at 3:21: the record beside the stream.
+kind = "reject"
+title = "a body that is read as it arrives fills no record"
+rules = ["R-12.4-8", "R-12.4-T1-5", "R-12.4-T1-6"]
+
+[expect]
+rejected_by = ["R-12.4-8"]

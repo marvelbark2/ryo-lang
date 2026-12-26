@@ -1,0 +1,3 @@
+type Batch { rows: [map<str, json>], sizes: map<str, [int]>, seen: [date?] }
+
+post "/batches" (batch: Batch) with { public: true } { batch.rows.len() }

@@ -1,0 +1,1 @@
+post "/prices" with { public: true, cache: cache.private(max_age: 1m) } { "prices" }

@@ -1,0 +1,1 @@
+get "/{assets}/list" (assets: str) with { public: true } { assets }

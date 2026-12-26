@@ -1,0 +1,7 @@
+# The mistake is at 1:28: the type of the parameter.
+kind = "reject"
+title = "a value that the path names is not the body, even if its type is json"
+rules = ["R-12.4-1", "R-12.4-T1-1", "R-12.4-T1-7"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

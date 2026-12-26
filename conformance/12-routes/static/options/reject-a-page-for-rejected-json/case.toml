@@ -1,0 +1,7 @@
+# The mistake is at 3:50: the option.
+kind = "reject"
+title = "a body taken as it is makes no form"
+rules = ["R-12.8-T1-11", "R-12.4-T1-7"]
+
+[expect]
+rejected_by = ["R-12.8-T1-11"]

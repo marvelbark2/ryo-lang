@@ -1,0 +1,5 @@
+type View { lines: int = 20, colour: bool }
+
+ws "/rooms/{room}" (room: str, since: int = 0, view: View, conn: Socket<str, str>) with { public: true } {
+  conn.send("{room} from {since}, {view.lines} lines")
+}

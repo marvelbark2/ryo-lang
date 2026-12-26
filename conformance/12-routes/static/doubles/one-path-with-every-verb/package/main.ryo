@@ -1,0 +1,13 @@
+group "/board" with { public: true } {
+  get "/" { "the board" }
+
+  post "/" { "written" }
+
+  put "/" { "replaced" }
+
+  patch "/" { "mended" }
+
+  delete "/" { "wiped" }
+
+  ws "/" (conn: Socket<str, str>) { conn.wait() }
+}

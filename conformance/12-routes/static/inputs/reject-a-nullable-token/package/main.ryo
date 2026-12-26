@@ -1,0 +1,7 @@
+context reader: str? { req.cookie("reader") }
+
+group with { timeout: 5s } {
+  require reader != null else Unauthorized()
+
+  get "/loans" (link: LinkToken?) { "the loans" }
+}

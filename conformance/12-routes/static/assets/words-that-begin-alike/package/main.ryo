@@ -1,0 +1,5 @@
+get "/assets-of-the-club/{number}" (number: int) with { public: true } { number }
+
+get "/asset/{number}" (number: int) with { public: true } { number }
+
+get "/assets.json" with { public: true } { "none" }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a group may choose the isolation although some of its routes have none"
+rules = ["R-12.8-T1-4", "R-12.3-3", "R-19.7-3"]
+issues = ["SFI-414"]

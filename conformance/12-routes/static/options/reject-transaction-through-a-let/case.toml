@@ -1,0 +1,8 @@
+# The mistake is at 3:49: the value, which is no literal.
+kind = "reject"
+title = "a route gives up its transaction by a literal and not by a name"
+rules = ["R-12.8-P1", "R-12.8-T1-3"]
+issues = ["SFI-271"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

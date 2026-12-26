@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the parameter, in a route with a transaction.
+kind = "reject"
+title = "a route that reads its body as it arrives has to give up its transaction"
+rules = ["R-12.4-8", "R-12.4-T1-6", "R-12.8-T1-3"]
+
+[expect]
+rejected_by = ["R-12.4-8"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:40: the value.
+kind = "reject"
+title = "a route is bound to one host and not to several"
+rules = ["R-5.11-P1", "R-12.8-T1-14"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

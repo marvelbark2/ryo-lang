@@ -1,0 +1,3 @@
+group "/assets" with { public: true } {
+  get "/" { "houses and land" }
+}

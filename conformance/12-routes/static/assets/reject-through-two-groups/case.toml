@@ -1,0 +1,7 @@
+# The mistake is at 3:9: the route whose full path is below the prefix of the files.
+kind = "reject"
+title = "the prefix counts in the full path, wherever its parts are written"
+rules = ["R-14.9-1", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-14.9-1"]

@@ -1,0 +1,3 @@
+type Visitor { name: str, other: Socket<str, str> }
+
+ws "/lobby" (visitor: Visitor, conn: Socket<str, str>) with { public: true } { conn.send(visitor.name) }

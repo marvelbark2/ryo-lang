@@ -1,0 +1,1 @@
+get "/prices" (rules: [(int) -> int]) with { public: true } { rules.len() }

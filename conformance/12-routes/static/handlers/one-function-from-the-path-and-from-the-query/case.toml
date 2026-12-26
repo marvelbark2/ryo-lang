@@ -1,0 +1,3 @@
+kind = "accept"
+title = "two routes may read one parameter of a function from two places"
+rules = ["R-12.1-3", "R-12.4-T1-1", "R-12.4-T1-8"]

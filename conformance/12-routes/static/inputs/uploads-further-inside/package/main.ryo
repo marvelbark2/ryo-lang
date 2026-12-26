@@ -1,0 +1,5 @@
+type Sheet { caption: str, scan: Upload }
+
+type Album { title: str, cover: Upload?, pages: [Sheet], extra: [Upload] }
+
+put "/albums/{album}" (album: int, input: Album) with { public: true } { input.pages.len() + album }

@@ -1,0 +1,1 @@
+ws "/desk" (conn: Socket<str, str>) with { public: true, transaction: false } { conn.wait() }

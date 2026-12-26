@@ -1,0 +1,1 @@
+get "/albums/{album}" (album: int, link: LinkToken) { album }

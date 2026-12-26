@@ -1,0 +1,1 @@
+ws "/scales/{limit}" (limit: float, conn: Socket<str, float>) with { public: true } { conn.send(limit) }

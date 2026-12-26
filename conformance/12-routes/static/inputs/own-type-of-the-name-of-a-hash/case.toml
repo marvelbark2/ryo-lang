@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a type of the program with the name of the library's password is an ordinary one"
+rules = ["R-12.4-10", "R-4.4-1"]

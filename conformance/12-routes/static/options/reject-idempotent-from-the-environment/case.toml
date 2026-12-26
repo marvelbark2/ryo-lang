@@ -1,0 +1,8 @@
+# The mistake is at 1:49: the value, which is no literal.
+kind = "reject"
+title = "whether a key makes a route repeatable is not left to the environment"
+rules = ["R-12.8-P1", "R-12.8-T1-8", "R-25.3-2"]
+issues = ["SFI-271"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the option.
+kind = "reject"
+title = "only a get can be called safe or not"
+rules = ["R-12.8-T1-2", "R-12.9-1"]
+
+[expect]
+rejected_by = ["R-12.8-T1-2"]

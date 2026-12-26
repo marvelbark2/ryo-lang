@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the parameter for the rest may be declared through a name for text"
+rules = ["R-12.2-2"]

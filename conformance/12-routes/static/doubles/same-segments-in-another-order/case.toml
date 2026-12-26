@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a parameter before a literal is another pattern than one behind it"
+rules = ["R-12.2-8", "R-12.2-7"]

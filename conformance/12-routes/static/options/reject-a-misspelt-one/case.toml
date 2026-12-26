@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the option.
+kind = "reject"
+title = "an option with a letter too few is refused"
+rules = ["R-12.8-P1", "R-12.8-T1-7"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

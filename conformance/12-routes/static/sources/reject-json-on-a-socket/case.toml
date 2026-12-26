@@ -1,0 +1,7 @@
+# The mistake is at 1:13: the parameter.
+kind = "reject"
+title = "a handshake has no body to take as it is"
+rules = ["R-12.4-T1-7", "R-12.9-1"]
+
+[expect]
+rejected_by = ["R-12.4-T1-7"]

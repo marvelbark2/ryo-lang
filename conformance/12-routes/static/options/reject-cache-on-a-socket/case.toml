@@ -1,0 +1,8 @@
+# The mistake is at 1:60: the option.
+kind = "reject"
+title = "a socket has no answer to keep"
+rules = ["R-12.8-T1-10", "R-16.4-11"]
+issues = ["SFI-414"]
+
+[expect]
+rejected_by = ["R-12.8-T1-10"]

@@ -1,0 +1,3 @@
+get "/books/{book}/cover" (book: int) with { public: true } { book }
+
+get "/books/new/{part}" (part: str) with { public: true } { part }

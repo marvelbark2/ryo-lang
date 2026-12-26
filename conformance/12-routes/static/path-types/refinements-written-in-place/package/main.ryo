@@ -1,0 +1,3 @@
+get "/towns/{town}/{street}/{house}" (town: str(1..40), street: str(re"[a-z-]+"), house: int(1..999)) with { public: true } {
+  "{town} {street} {house}"
+}

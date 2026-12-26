@@ -1,0 +1,7 @@
+type Span {
+  first: int
+  last: int
+  require first <= last else "the first comes first"
+}
+
+post "/spans" (span: Span) with { public: true } { span.last - span.first }

@@ -1,0 +1,7 @@
+# The mistake is at 5:32: the second record.
+kind = "reject"
+title = "a record type with an argument counts like any record"
+rules = ["R-12.4-T1-5", "R-5.4-9"]
+
+[expect]
+rejected_by = ["R-12.4-T1-5"]

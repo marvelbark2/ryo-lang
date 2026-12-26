@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a parameter of the query may be a list of lists"
+rules = ["R-12.4-T1-8"]
+issues = ["SFI-509"]

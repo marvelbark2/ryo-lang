@@ -1,0 +1,3 @@
+type Profile { name: str, photo?: Upload, scans: map<str, Upload> }
+
+patch "/profile" (profile: Profile) with { public: true } { profile.name }

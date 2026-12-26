@@ -1,0 +1,7 @@
+type Buyer { name: str }
+
+type Address { town: str }
+
+fn order(buyer: { who: Buyer, at: Address }) -> str { buyer.who.name + buyer.at.town }
+
+post "/orders" with { public: true } => order

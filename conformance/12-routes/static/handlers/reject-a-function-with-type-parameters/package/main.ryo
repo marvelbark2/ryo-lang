@@ -1,0 +1,3 @@
+fn same<T>(value: T) -> T { value }
+
+get "/same" with { public: true } => same

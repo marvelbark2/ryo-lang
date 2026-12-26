@@ -1,0 +1,7 @@
+# The mistake is at 1:24: the field.
+kind = "reject"
+title = "a function is found among the values of a map"
+rules = ["R-12.4-10"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

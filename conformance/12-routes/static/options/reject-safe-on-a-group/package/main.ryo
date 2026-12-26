@@ -1,0 +1,3 @@
+group "/counters" with { public: true, safe: false } {
+  get "/next" { "one more" }
+}

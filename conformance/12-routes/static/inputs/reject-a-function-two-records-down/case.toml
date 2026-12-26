@@ -1,0 +1,7 @@
+# The mistake is at 1:25: the field two records down.
+kind = "reject"
+title = "a function is found inside a record of a record"
+rules = ["R-12.4-10"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

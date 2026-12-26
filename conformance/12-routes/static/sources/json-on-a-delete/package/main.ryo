@@ -1,0 +1,1 @@
+delete "/entries" (reason: json) with { public: true } { "gone" }

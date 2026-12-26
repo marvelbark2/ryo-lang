@@ -1,0 +1,3 @@
+let timeout = 5s
+
+get "/shop" with { public: true, timeout, timeout: 9s } { "the shop" }

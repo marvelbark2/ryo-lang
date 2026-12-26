@@ -1,0 +1,7 @@
+# The mistake is at 1:58: the option.
+kind = "reject"
+title = "a socket is neither safe nor unsafe and cannot say so"
+rules = ["R-12.8-T1-2", "R-12.9-1", "R-16.4-11"]
+
+[expect]
+rejected_by = ["R-12.8-T1-2"]

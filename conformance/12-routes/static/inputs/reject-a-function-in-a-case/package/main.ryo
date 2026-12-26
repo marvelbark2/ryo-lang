@@ -1,0 +1,5 @@
+enum Discount { none, half, special(rule: (int) -> int) }
+
+type Sale { town: str, discount: Discount }
+
+post "/sales" (sale: Sale) with { public: true } { sale.town }

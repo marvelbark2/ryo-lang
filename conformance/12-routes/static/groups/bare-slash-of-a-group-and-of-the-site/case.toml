@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the bare slash of a group is not that of the site"
+rules = ["R-12.2-1", "R-12.2-8"]

@@ -1,0 +1,1 @@
+get "/logo" with { public: true, host: "assets.shop.test" } { "a logo" }

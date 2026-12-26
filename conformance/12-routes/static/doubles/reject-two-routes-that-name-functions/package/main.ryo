@@ -1,0 +1,7 @@
+fn summer() -> str { "nine to eight" }
+
+fn winter() -> str { "ten to four" }
+
+get "/hours" with { public: true } => summer
+
+get "/hours" with { public: true } => winter

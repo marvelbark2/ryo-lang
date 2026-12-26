@@ -1,0 +1,7 @@
+# The mistake is at 3:28: the type of the parameter.
+kind = "reject"
+title = "a plain enum in a path is not nullable either"
+rules = ["R-12.4-1"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

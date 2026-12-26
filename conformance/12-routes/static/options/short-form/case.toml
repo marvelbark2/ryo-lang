@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an option may be given by a name that is the same as its own"
+rules = ["R-12.8-P1", "R-5.4-7"]
+issues = ["SFI-302"]

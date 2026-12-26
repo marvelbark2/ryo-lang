@@ -1,0 +1,1 @@
+get "/prices" with { public: true, cache: 5m } { "prices" }

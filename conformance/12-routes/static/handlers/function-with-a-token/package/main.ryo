@@ -1,0 +1,3 @@
+fn leave(link: LinkToken) -> str { "you have left" }
+
+get "/newsletter/leave" with { safe: false } => leave

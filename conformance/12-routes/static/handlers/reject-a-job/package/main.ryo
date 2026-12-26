@@ -1,0 +1,3 @@
+job sweep(room: int) { log.info("room {room} is swept") }
+
+post "/sweep" with { public: true } => sweep

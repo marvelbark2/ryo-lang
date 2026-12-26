@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a function that calls one with type parameters is an ordinary one"
+rules = ["R-12.1-3", "R-8.1-4"]
+issues = ["SFI-453"]

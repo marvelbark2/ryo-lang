@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a type that holds a function is fine where nothing is sent"
+rules = ["R-12.4-10"]

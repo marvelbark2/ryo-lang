@@ -1,0 +1,5 @@
+type Filter { author: str?, year: int? }
+
+type Window { offset: int = 0, limit: int = 20 }
+
+get "/books" (filter: Filter, page: Window) with { public: true } { page.limit }

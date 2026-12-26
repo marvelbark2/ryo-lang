@@ -1,0 +1,7 @@
+group "/adults" with { public: true } {
+  get "/new" { "novels" }
+}
+
+group "/children" with { public: true } {
+  get "/new" { "picture books" }
+}

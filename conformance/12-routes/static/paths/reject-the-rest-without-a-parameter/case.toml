@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the path that names the missing parameter.
+kind = "reject"
+title = "the rest of a path needs its parameter in the list"
+rules = ["R-12.2-3", "R-12.2-2"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

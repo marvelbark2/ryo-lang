@@ -1,0 +1,3 @@
+kind = "accept"
+title = "types of the program with the names of handles are ordinary ones"
+rules = ["R-12.4-10", "R-4.4-1"]

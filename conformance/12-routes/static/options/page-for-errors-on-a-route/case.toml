@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a route may have a page for errors of its own"
+rules = ["R-12.8-T1-12", "R-12.3-3"]
+issues = ["SFI-414"]

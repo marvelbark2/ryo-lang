@@ -1,0 +1,7 @@
+# The mistake is at 3:30: the type of the parameter.
+kind = "reject"
+title = "a name does not make a decimal fit for a path"
+rules = ["R-12.4-1", "R-5.5-2"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

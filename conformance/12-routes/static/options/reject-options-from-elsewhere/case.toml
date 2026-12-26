@@ -1,0 +1,8 @@
+# The mistake is at 3:34: the spread.
+kind = "reject"
+title = "options are written out and not spread from a value"
+rules = ["R-12.8-P1"]
+issues = ["SFI-506"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

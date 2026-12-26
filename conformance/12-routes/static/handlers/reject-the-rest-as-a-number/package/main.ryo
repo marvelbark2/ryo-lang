@@ -1,0 +1,3 @@
+fn page(number: int) -> int { number }
+
+get "/pages/{number...}" with { public: true } => page

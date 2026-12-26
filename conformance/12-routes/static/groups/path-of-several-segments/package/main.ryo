@@ -1,0 +1,5 @@
+group "/shops/north" with { public: true } {
+  get "/{shop}/orders" (shop: str) { shop }
+
+  get "/{shop}/returns" (shop: str) { shop }
+}

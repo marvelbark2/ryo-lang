@@ -1,0 +1,5 @@
+get "/.well-known/security.txt" with { public: true } { "write to the desk" }
+
+get "/~anna/notes,2026;final" with { public: true } { "notes" }
+
+get "/feed...older" with { public: true } { "older" }

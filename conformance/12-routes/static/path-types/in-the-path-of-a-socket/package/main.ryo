@@ -1,0 +1,5 @@
+enum Hall { north, south }
+
+ws "/plan/{day}/{hall}" (day: date, hall: Hall, conn: Socket<str, str>) with { public: true } {
+  conn.send("{day} {hall}")
+}

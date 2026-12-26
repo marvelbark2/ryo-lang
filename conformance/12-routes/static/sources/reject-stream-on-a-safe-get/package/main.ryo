@@ -1,0 +1,3 @@
+group with { public: true, transaction: false } {
+  get "/measure" (data: stream<bytes>) { "nothing" }
+}

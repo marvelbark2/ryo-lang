@@ -1,0 +1,7 @@
+# The mistake is at 3:39: the value.
+kind = "reject"
+title = "middleware is given as a function and not as text"
+rules = ["R-5.11-P1", "R-12.8-T1-13"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

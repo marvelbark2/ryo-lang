@@ -1,0 +1,7 @@
+group "/shop" with { public: true } {
+  group "/orders" {
+    get "/" { "all orders" }
+  }
+}
+
+get "/shop/orders" with { public: true } { "orders" }

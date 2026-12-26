@@ -1,0 +1,1 @@
+get "/books/refresh" with { public: true, safe: false, isolation: .read_committed } { "refreshed" }

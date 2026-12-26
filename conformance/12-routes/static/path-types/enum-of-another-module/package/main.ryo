@@ -1,0 +1,1 @@
+get "/plan/{floor}" (floor: house.Floor) with { public: true } { floor }

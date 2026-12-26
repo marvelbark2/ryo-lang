@@ -1,0 +1,9 @@
+# The mistake is at 3:20: the second segment for the parameter boat.
+kind = "reject"
+title = "a path names one row once and not by key and by field"
+rules = ["R-12.2-3", "R-12.2-2"]
+issues = ["SFI-529"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

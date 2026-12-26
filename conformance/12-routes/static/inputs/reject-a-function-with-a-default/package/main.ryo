@@ -1,0 +1,3 @@
+type Offer { item: str, price: (int) -> int = n => n * 2 }
+
+post "/offers" (offer: Offer) with { public: true } { offer.item }

@@ -1,0 +1,1 @@
+ws "/live" (hello: json, conn: Socket<str, str>) with { public: true } { conn.wait() }

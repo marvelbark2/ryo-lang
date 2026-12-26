@@ -1,0 +1,5 @@
+pub enum Hall { north, south }
+
+pub type Slip { reader: str, books: [int] }
+
+pub fn lend(hall: Hall, slip: Slip) -> str { "{hall}: {slip.reader}" }

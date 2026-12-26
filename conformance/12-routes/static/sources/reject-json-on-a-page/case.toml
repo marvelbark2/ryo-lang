@@ -1,0 +1,7 @@
+# The mistake is at 1:15: the parameter.
+kind = "reject"
+title = "a read that does not act takes no body as it is"
+rules = ["R-12.4-T1-7"]
+
+[expect]
+rejected_by = ["R-12.4-T1-7"]

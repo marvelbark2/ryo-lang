@@ -1,0 +1,8 @@
+# The mistake is at 3:16: the field.
+kind = "reject"
+title = "a record that is sent holds no row"
+rules = ["R-12.4-10", "R-12.4-T1-5"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

@@ -1,0 +1,11 @@
+group "/eu" with { public: true } {
+  group "/fr" {
+    group "/lyon" {
+      group "/shops" {
+        group "/north" {
+          get "/{shelf}/{place}" (shelf: str, place: int) { "{shelf} {place}" }
+        }
+      }
+    }
+  }
+}

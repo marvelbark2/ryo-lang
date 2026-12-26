@@ -1,0 +1,9 @@
+# The mistake is at 8:26: the value, which is no literal.
+# The line in the group guards the route, so that nothing else is wrong.
+kind = "reject"
+title = "whether a route is public has to be written where the route is"
+rules = ["R-12.8-P1", "R-12.8-T1-1"]
+issues = ["SFI-271"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

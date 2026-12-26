@@ -1,0 +1,7 @@
+group "/shop" with { public: true } {
+  get "/orders" { "orders" }
+}
+
+group "/shop" with { public: true, timeout: 5s } {
+  get "/returns" { "returns" }
+}

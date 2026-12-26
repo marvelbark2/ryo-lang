@@ -1,0 +1,5 @@
+group "/shop" with { public: true, timeout: 5s, max_body: 10kb, host: "shop.test" } {
+  group "/orders" with { timeout: 9s, max_body: 20kb, host: "orders.shop.test" } {
+    post "/" (order: json) with { timeout: 20s, max_body: 1mb, host: "desk.shop.test" } { "ordered" }
+  }
+}

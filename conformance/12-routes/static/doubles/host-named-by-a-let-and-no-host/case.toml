@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a route whose host is a name stands beside one for all hosts"
+rules = ["R-12.2-8", "R-12.2-7"]
+issues = ["SFI-510"]

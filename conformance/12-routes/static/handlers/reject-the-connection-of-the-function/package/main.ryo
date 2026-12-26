@@ -1,0 +1,3 @@
+fn greet(conn: Socket<str, str>) -> str { "hello" }
+
+get "/greet" with { public: true } => greet

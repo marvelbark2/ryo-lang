@@ -1,0 +1,7 @@
+# The mistake is at 3:34: the type of the parameter.
+kind = "reject"
+title = "a value that the path names is not read from the query, even if it is a record"
+rules = ["R-12.4-1", "R-12.4-T1-1", "R-12.4-T1-5"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

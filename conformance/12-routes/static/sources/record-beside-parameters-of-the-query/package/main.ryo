@@ -1,0 +1,5 @@
+type Order { item: str, count: int }
+
+post "/orders" (dry_run: bool, order: Order, tags: [str]) with { public: true } {
+  "{order.count} {order.item} {dry_run} {tags.len()}"
+}

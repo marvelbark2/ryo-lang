@@ -1,0 +1,3 @@
+table Boat { mark: str unique, radio: str unique }
+
+get "/boats/{boat.mark}/{boat.radio}" (boat: Boat) with { public: true } { boat.mark }

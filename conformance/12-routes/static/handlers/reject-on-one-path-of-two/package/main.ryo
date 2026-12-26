@@ -1,0 +1,5 @@
+fn below(price: decimal) -> str { "below {price}" }
+
+get "/below" with { public: true } => below
+
+get "/below/{price}" with { public: true } => below

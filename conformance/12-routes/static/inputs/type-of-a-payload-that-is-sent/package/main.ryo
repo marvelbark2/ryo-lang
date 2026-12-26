@@ -1,0 +1,7 @@
+type Card { number: str, until: date }
+
+enum Payment { cash, card(card: Card), split(parts: [Payment]) }
+
+type Order { item: str, payment: Payment }
+
+post "/orders" (order: Order) with { public: true } { order.item }

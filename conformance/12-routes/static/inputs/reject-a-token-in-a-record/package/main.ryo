@@ -1,0 +1,3 @@
+type Leave { reason: str, link: LinkToken }
+
+post "/newsletter/leave" (leave: Leave) with { public: true } { leave.reason }

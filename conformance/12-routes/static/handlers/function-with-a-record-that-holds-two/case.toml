@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function with one record fits behind an arrow"
+rules = ["R-12.1-3", "R-12.4-T1-5"]

@@ -1,0 +1,7 @@
+type Recording = stream<bytes>
+
+post "/recordings" (recording: Recording) with { public: true, transaction: false } {
+  var size = 0
+  for part in recording { size += part.len() }
+  size
+}

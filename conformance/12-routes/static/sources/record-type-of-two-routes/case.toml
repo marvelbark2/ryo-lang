@@ -1,0 +1,3 @@
+kind = "accept"
+title = "two routes may take records of one type"
+rules = ["R-12.4-T1-5"]

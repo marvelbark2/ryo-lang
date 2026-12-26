@@ -1,0 +1,8 @@
+# The mistake is at 1:27: the field of a record that comes from the query string.
+kind = "reject"
+title = "a read that acts takes its record from the query as well, so no file"
+rules = ["R-12.4-10", "R-12.4-T1-5", "R-12.9-5"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

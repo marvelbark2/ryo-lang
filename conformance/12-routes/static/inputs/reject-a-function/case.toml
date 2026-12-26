@@ -1,0 +1,7 @@
+# The mistake is at 1:16: the parameter.
+kind = "reject"
+title = "nobody can send a function"
+rules = ["R-12.4-10"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

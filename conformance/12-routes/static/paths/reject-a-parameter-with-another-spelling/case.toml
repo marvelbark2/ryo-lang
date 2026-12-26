@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the path whose name the list spells in another way.
+kind = "reject"
+title = "the path and the list have to spell a name alike"
+rules = ["R-12.2-3", "R-12.4-T1-8"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

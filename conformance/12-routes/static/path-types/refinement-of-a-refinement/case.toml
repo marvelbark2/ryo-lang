@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a refinement of a named refinement may stand in a path"
+rules = ["R-12.4-1", "R-5.5-T1-8"]

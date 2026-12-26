@@ -1,0 +1,7 @@
+# The mistake is at 1:41: the value.
+kind = "reject"
+title = "the address of a site is not yet a rule for other sites"
+rules = ["R-5.11-P1", "R-12.8-T1-9", "R-12.13-3"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

@@ -1,0 +1,3 @@
+type Visit { page: str, seconds: int }
+
+get "/count" (visit: Visit) with { public: true, safe: false } { visit.seconds }

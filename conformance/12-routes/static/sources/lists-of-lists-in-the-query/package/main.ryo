@@ -1,0 +1,1 @@
+get "/grid" (rows: [[int]]) with { public: true } { rows.len() }

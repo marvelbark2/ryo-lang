@@ -1,0 +1,3 @@
+group "/shop" with { public: true, timeout: 5s, public: true } {
+  get "/" { "the shop" }
+}

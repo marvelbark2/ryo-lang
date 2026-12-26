@@ -1,0 +1,7 @@
+get "/rooms/{room}" (room: int) with { public: true } { room }
+
+post "/rooms/{room}" (room: int) with { public: true } { room }
+
+get "/rooms/{number}/plan" (number: int) with { public: true } { number }
+
+get "/rooms/{number}" (number: int) with { public: true } { number }

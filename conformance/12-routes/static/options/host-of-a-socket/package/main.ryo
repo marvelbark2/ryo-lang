@@ -1,0 +1,3 @@
+ws "/live" (conn: Socket<str, str>) with { public: true, host: "desk.shop.test" } { conn.wait() }
+
+ws "/live" (conn: Socket<str, str>) with { public: true } { conn.wait() }

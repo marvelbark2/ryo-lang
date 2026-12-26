@@ -1,0 +1,1 @@
+post "/orders" with { public: true, rate_limt: rate(5, per: 1m) } { "ordered" }

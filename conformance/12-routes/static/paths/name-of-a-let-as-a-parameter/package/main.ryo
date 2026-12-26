@@ -1,0 +1,3 @@
+let town = "Lyon"
+
+get "/towns/{town}" (town: str) with { public: true } { town }

@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the field of the case.
+kind = "reject"
+title = "a function is found in the payload of an enum"
+rules = ["R-12.4-10"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

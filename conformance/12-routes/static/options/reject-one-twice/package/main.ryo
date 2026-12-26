@@ -1,0 +1,1 @@
+get "/shop" with { public: true, timeout: 5s, timeout: 9s } { "the shop" }

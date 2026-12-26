@@ -1,0 +1,8 @@
+# The mistake is at 1:49: the second one.
+kind = "reject"
+title = "an option given twice is refused even if both say the same"
+rules = ["R-5.4-5", "R-12.8-P1"]
+issues = ["SFI-314", "SFI-448"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

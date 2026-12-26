@@ -1,0 +1,10 @@
+ws "/live" (conn: Socket<str, str>) with {
+  public: true
+  timeout: 5s
+  max_body: 16kb
+  rate_limit: rate(10, per: 1m)
+  cors: cors.any()
+  host: "desk.shop.test"
+} {
+  conn.wait()
+}

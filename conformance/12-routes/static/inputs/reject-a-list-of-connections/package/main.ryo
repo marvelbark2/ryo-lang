@@ -1,0 +1,1 @@
+ws "/bridge" (others: [Socket<str, str>], conn: Socket<str, str>) with { public: true } { conn.wait() }

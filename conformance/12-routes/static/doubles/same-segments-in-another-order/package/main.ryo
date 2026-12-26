@@ -1,0 +1,3 @@
+get "/{town}/weather" (town: str) with { public: true } { town }
+
+get "/weather/{town}" (town: str) with { public: true } { town }

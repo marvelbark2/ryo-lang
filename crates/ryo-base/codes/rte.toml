@@ -1,0 +1,189 @@
+# Area RTE: the headers of routes and groups, with their paths, parameters and
+# options (§12.1 to §12.4, §12.8, §14.9), as checked by
+# `ryo_sema::web::routes` (task T-WB-01).
+
+[[code]]
+id = "RTE0001"
+rule = "R-12.2-1"
+severity = "error"
+title = "a parameter in the path of a group"
+
+[[code]]
+id = "RTE0002"
+rule = "R-12.2-2"
+severity = "error"
+title = "something behind the part of a path that takes all the rest"
+
+[[code]]
+id = "RTE0003"
+rule = "R-12.2-2"
+severity = "error"
+title = "the rest of a path goes to a parameter that is no text"
+
+[[code]]
+id = "RTE0004"
+rule = "R-12.2-3"
+severity = "error"
+title = "a name in a path that no parameter has"
+
+[[code]]
+id = "RTE0005"
+rule = "R-12.2-3"
+severity = "error"
+title = "one parameter at two places in a path"
+
+[[code]]
+id = "RTE0006"
+rule = "R-12.2-8"
+severity = "error"
+title = "two routes that answer the same requests"
+
+[[code]]
+id = "RTE0007"
+rule = "R-12.4-1"
+severity = "error"
+title = "a parameter in a path whose type no segment can give"
+
+[[code]]
+id = "RTE0008"
+rule = "R-12.4-2"
+severity = "error"
+title = "a path that looks for a row by something that is not unique"
+
+[[code]]
+id = "RTE0009"
+rule = "R-12.4-3"
+severity = "error"
+title = "an `in` behind a parameter that is no row"
+
+[[code]]
+id = "RTE0010"
+rule = "R-12.4-3"
+severity = "error"
+title = "a parameter with both an `in` and a default"
+
+[[code]]
+id = "RTE0011"
+rule = "R-12.4-3"
+severity = "error"
+title = "an `in` that needs a parameter which is not there yet"
+
+[[code]]
+id = "RTE0012"
+rule = "R-12.4-T1-3"
+severity = "error"
+title = "a `ws` without its one connection, or a connection elsewhere"
+
+[[code]]
+id = "RTE0013"
+rule = "R-12.4-T1-5"
+severity = "error"
+title = "a second record among the parameters of a route"
+
+[[code]]
+id = "RTE0014"
+rule = "R-12.4-T1-6"
+severity = "error"
+title = "a raw body where a request has none"
+
+[[code]]
+id = "RTE0015"
+rule = "R-12.4-T1-7"
+severity = "error"
+title = "a `json` body where a request has none, or has it already"
+
+[[code]]
+id = "RTE0016"
+rule = "R-12.4-8"
+severity = "error"
+title = "a raw body with another body or inside a transaction"
+
+[[code]]
+id = "RTE0017"
+rule = "R-12.4-10"
+severity = "error"
+title = "a parameter of a type that no request can give"
+
+[[code]]
+id = "RTE0018"
+rule = "R-12.8-P1"
+severity = "error"
+title = "an unknown option of a route or a group"
+
+[[code]]
+id = "RTE0019"
+rule = "R-12.8-T1-1"
+severity = "error"
+title = "a `public` that is neither `true` nor `false`"
+
+[[code]]
+id = "RTE0020"
+rule = "R-12.8-T1-2"
+severity = "error"
+title = "a `safe` on something else than a `get`"
+
+[[code]]
+id = "RTE0021"
+rule = "R-12.8-T1-2"
+severity = "error"
+title = "a `safe` that is neither `true` nor `false`"
+
+[[code]]
+id = "RTE0022"
+rule = "R-12.8-T1-3"
+severity = "error"
+title = "a `transaction` on a route that never writes"
+
+[[code]]
+id = "RTE0023"
+rule = "R-12.8-T1-3"
+severity = "error"
+title = "a `transaction` that is neither `true` nor `false`"
+
+[[code]]
+id = "RTE0024"
+rule = "R-12.8-T1-4"
+severity = "error"
+title = "an `isolation` on a route that never writes"
+
+[[code]]
+id = "RTE0025"
+rule = "R-12.8-T1-8"
+severity = "error"
+title = "an `idempotent` on a group or on a route that never writes"
+
+[[code]]
+id = "RTE0026"
+rule = "R-12.8-T1-8"
+severity = "error"
+title = "an `idempotent` that is neither `true` nor `false`"
+
+[[code]]
+id = "RTE0027"
+rule = "R-12.8-T1-10"
+severity = "error"
+title = "a `cache` on a route that is no `get`"
+
+[[code]]
+id = "RTE0028"
+rule = "R-12.8-T1-11"
+severity = "error"
+title = "an `invalid` where no record is read"
+
+[[code]]
+id = "RTE0029"
+rule = "R-12.8-T1-14"
+severity = "error"
+title = "a `host` without a name"
+
+[[code]]
+id = "RTE0030"
+rule = "R-14.9-1"
+severity = "error"
+title = "a route below the path of the assets"
+
+[[code]]
+id = "RTE0031"
+rule = "R-1.4-P1"
+severity = "error"
+title = "a path with more segments than the implementation's limit"

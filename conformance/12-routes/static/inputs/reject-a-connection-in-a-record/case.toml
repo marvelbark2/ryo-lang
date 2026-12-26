@@ -1,0 +1,9 @@
+# The mistake is at 1:27: the field.
+# The route has the one connection that it needs, so that nothing else is wrong.
+kind = "reject"
+title = "a connection is a parameter by itself and no field"
+rules = ["R-12.4-10", "R-12.4-T1-3"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

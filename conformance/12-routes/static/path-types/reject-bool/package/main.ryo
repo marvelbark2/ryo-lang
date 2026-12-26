@@ -1,0 +1,1 @@
+get "/lamps/{lit}" (lit: bool) with { public: true } { lit }

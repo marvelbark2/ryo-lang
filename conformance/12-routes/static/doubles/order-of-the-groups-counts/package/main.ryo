@@ -1,0 +1,11 @@
+group "/staff" with { public: true } {
+  group "/hours" {
+    get "/today" { "nine to five" }
+  }
+}
+
+group "/hours" with { public: true } {
+  group "/staff" {
+    get "/today" { "all in" }
+  }
+}

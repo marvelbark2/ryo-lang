@@ -1,0 +1,7 @@
+context reader: str? { req.cookie("reader") }
+
+group "/invitations" {
+  require reader != null else Unauthorized()
+
+  get "/{token}" (token: LinkToken) { "welcome" }
+}

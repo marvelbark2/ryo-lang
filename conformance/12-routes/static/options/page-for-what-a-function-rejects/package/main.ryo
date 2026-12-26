@@ -1,0 +1,7 @@
+type Note { text: str(1..) }
+
+fn Again(form: Form<Note>) -> html { <p>{form.field_errors().len()} mistakes</p> }
+
+fn keep(note: Note) -> str { note.text }
+
+post "/notes" with { public: true, invalid: Again } => keep

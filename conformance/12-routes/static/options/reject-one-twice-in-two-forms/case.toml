@@ -1,0 +1,8 @@
+# The mistake is at 3:43: the second time limit.
+kind = "reject"
+title = "the short form and the long one give the same option"
+rules = ["R-5.4-5", "R-5.4-7"]
+issues = ["SFI-302", "SFI-314", "SFI-448"]
+
+[expect]
+rejected_by = ["R-5.4-5"]

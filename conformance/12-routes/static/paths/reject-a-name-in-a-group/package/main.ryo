@@ -1,0 +1,5 @@
+group "/houses" with { public: true } {
+  get "/{house}/garden" (house: int) { house }
+
+  get "/{house}" { "a house" }
+}

@@ -1,0 +1,3 @@
+fn Sorry() -> html { <p>sorry</p> }
+
+get "/shop" with { public: true, error_page: Sorry } { "the shop" }

@@ -1,0 +1,8 @@
+# The mistake is at 1:49: the value, which is no literal.
+kind = "reject"
+title = "a get says that it acts by a literal and not by a calculation"
+rules = ["R-12.8-P1", "R-12.8-T1-2"]
+issues = ["SFI-271"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

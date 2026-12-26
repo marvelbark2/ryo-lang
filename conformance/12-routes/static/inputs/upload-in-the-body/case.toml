@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record that is sent may hold a file"
+rules = ["R-12.4-5", "R-15.5-1", "R-12.4-10"]
+issues = ["SFI-509"]

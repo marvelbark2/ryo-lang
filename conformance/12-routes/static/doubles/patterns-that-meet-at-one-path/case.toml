@@ -1,0 +1,3 @@
+kind = "accept"
+title = "two patterns may both fit one path and are no doubles"
+rules = ["R-12.2-8", "R-12.2-7"]

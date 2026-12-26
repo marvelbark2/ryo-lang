@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a parameter whose value no query can carry is still legal"
+rules = ["R-12.4-T1-8", "R-15.4-7"]
+issues = ["SFI-509", "SFI-372"]

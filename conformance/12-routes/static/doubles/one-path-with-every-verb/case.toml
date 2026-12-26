@@ -1,0 +1,3 @@
+kind = "accept"
+title = "one path may have a route for each verb and a socket"
+rules = ["R-12.2-8", "R-12.1-2"]

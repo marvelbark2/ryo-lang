@@ -1,0 +1,3 @@
+type Event { kind: str, detail: json }
+
+post "/events" (event: Event) with { public: true } { event.kind }

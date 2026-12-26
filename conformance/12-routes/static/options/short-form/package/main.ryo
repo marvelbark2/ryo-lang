@@ -1,0 +1,5 @@
+let timeout = 5s
+
+let host = "shop.test"
+
+get "/shop" with { public: true, timeout, host } { "the shop" }

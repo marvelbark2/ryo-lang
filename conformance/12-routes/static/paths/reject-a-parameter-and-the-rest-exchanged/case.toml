@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the path that names rest, which is not declared.
+kind = "reject"
+title = "a rest parameter fills only the parameter of its own name"
+rules = ["R-12.2-3"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

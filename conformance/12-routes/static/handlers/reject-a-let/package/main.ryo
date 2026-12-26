@@ -1,0 +1,3 @@
+let opening = () => "nine to five"
+
+get "/hours" with { public: true } => opening

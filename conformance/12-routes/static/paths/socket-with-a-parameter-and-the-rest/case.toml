@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the path of a socket may have parameters and end in the rest"
+rules = ["R-12.2-2", "R-12.2-3"]

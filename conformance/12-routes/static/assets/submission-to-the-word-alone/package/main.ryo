@@ -1,0 +1,3 @@
+post "/assets" (value: int) with { public: true } { value }
+
+ws "/assets" (conn: Socket<str, str>) with { public: true } { conn.wait() }

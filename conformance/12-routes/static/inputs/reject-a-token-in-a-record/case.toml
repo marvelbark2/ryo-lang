@@ -1,0 +1,9 @@
+# The mistake is at 1:27: the field.
+# A field guards nothing, so the route says that it is public.
+kind = "reject"
+title = "the token of a signed link is a parameter by itself and no field"
+rules = ["R-12.4-10", "R-12.4-T1-4"]
+issues = ["SFI-509"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

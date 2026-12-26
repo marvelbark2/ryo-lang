@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an enum whose cases carry values is no second record"
+rules = ["R-12.4-T1-5", "R-12.4-T1-8"]
+issues = ["SFI-509"]

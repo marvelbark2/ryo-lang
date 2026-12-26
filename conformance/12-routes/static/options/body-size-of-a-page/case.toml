@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a page may state the largest body, although it reads none"
+rules = ["R-12.8-T1-6"]

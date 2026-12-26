@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route that acts may choose its isolation, by a name for it too"
+rules = ["R-12.8-T1-4", "R-19.7-1"]

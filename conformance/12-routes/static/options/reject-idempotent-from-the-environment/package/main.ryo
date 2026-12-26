@@ -1,0 +1,1 @@
+post "/orders" with { public: true, idempotent: env("BY_KEY", default: true) } { "ordered" }

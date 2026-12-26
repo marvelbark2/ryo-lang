@@ -1,0 +1,7 @@
+# The mistake is at 7:5: the last route, whose pattern is that of the first.
+kind = "reject"
+title = "a double need not stand beside its twin"
+rules = ["R-12.2-8"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

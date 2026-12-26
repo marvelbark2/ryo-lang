@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record of the program may hold a row where nothing is sent"
+rules = ["R-12.4-10"]
+needs = ["database"]

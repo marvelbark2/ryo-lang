@@ -1,0 +1,9 @@
+table Boat { mark: str unique }
+
+type Booking { boat: Boat, guests: int }
+
+fn text_of(booking: Booking) -> str { "{booking.boat.mark}: {booking.guests}" }
+
+post "/boats/{boat}/bookings" (boat: Boat, guests: int) with { public: true } {
+  text_of(Booking(boat: boat, guests: guests))
+}

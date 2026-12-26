@@ -1,0 +1,3 @@
+fn priced(count: int, rule: (int) -> int) -> int { rule(count) }
+
+get "/prices" (count: int) with { public: true } { priced(count, n => n * 3) }

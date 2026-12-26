@@ -1,0 +1,7 @@
+# The mistake is at 3:46: the value.
+kind = "reject"
+title = "a page for errors has to take the error"
+rules = ["R-5.11-P3", "R-12.8-T1-12"]
+
+[expect]
+rejected_by = ["R-5.11-P3"]

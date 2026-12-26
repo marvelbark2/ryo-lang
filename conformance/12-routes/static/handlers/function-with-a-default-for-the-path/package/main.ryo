@@ -1,0 +1,5 @@
+fn shelf(number: int = 1) -> str { "shelf {number}" }
+
+get "/shelves/{number}" with { public: true } => shelf
+
+get "/shelves" with { public: true } { shelf() }

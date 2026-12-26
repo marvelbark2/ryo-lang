@@ -1,0 +1,1 @@
+get "/projects/{project}/files/{file...}" (project: int, file: str) with { public: true } { "{project}: {file}" }

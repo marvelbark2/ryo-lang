@@ -1,0 +1,7 @@
+fn measure(data: stream<bytes>) -> int {
+  var size = 0
+  for part in data { size += part.len() }
+  size
+}
+
+post "/measure" with { public: true, transaction: false } => measure

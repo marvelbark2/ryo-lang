@@ -1,0 +1,7 @@
+group "/library" with { public: true } {
+  group "/shelves" {
+    get "/new" { "new on the shelves" }
+  }
+}
+
+get "/library/shelves/new" with { public: true } { "new books" }

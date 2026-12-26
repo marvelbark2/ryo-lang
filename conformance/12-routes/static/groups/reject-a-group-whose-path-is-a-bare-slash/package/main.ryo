@@ -1,0 +1,5 @@
+group "/" with { public: true } {
+  get "/orders" { "orders" }
+}
+
+get "/orders" with { public: true } { "orders again" }

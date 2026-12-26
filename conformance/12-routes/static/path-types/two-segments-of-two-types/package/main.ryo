@@ -1,0 +1,3 @@
+enum Hall { north, south }
+
+get "/plan/{day}/{hall}" (day: date, hall: Hall) with { public: true } { "{day} {hall}" }

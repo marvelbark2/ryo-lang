@@ -1,0 +1,1 @@
+ws "/prices" (conn: Socket<str, str>) with { public: true, cache: cache.private(max_age: 1m) } { conn.wait() }

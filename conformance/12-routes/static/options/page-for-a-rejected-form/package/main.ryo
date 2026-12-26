@@ -1,0 +1,5 @@
+type Note { text: str(1..) }
+
+fn Again(shelf: int, form: Form<Note>) -> html { <p>shelf {shelf}: {form.field_errors().len()} mistakes</p> }
+
+post "/shelves/{shelf}/notes" (shelf: int, note: Note) with { public: true, invalid: Again } { note.text }

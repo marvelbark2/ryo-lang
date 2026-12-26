@@ -1,0 +1,3 @@
+group "/loans" with { public: true } {
+  get "/{fee}" (fee: decimal) { fee }
+}

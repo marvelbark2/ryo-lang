@@ -1,0 +1,9 @@
+let patience = 10s
+
+fn longer(limit: duration) -> duration { limit * 2 }
+
+get "/report" with { public: true, timeout: patience } { "short" }
+
+post "/report" with { public: true, timeout: longer(patience) + 5s } { "long" }
+
+ws "/report" (conn: Socket<str, str>) with { public: true, timeout: patience } { conn.wait() }

@@ -1,0 +1,7 @@
+# The mistake is at 3:23: the list of the route.
+kind = "reject"
+title = "a list in front of the arrow is refused, even the right one"
+rules = ["R-12.1-3"]
+
+[expect]
+rejected_by = ["R-12.1-3"]

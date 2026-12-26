@@ -1,0 +1,5 @@
+group "/desk" with { public: true, rate_limit: rate(100, per: 1m) } {
+  post "/bell" with { rate_limit: rate(3, per: 10s) } { "ring" }
+
+  ws "/live" (conn: Socket<str, str>) with { rate_limit: rate(5, per: 1m) } { conn.wait() }
+}

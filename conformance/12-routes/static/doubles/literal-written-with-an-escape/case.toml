@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a literal with a percent sign is not the letter that it would stand for"
+rules = ["R-12.2-8", "R-12.2-6"]
+issues = ["SFI-379"]

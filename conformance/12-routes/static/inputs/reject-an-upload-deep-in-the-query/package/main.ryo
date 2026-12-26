@@ -1,0 +1,5 @@
+type Sheet { caption: str, scan: Upload }
+
+type Search { words: str, like: [Sheet] }
+
+get "/pages" (search: Search) with { public: true } { search.words }

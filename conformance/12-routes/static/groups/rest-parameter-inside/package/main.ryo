@@ -1,0 +1,3 @@
+group "/manual" with { public: true } {
+  get "/{page...}" (page: str) { page }
+}

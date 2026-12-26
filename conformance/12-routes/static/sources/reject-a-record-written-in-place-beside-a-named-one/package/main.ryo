@@ -1,0 +1,3 @@
+type Room { number: int }
+
+post "/bookings" (room: Room, note: { text: str }) with { public: true } { note.text }

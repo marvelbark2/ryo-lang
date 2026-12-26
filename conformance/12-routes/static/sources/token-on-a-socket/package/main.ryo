@@ -1,0 +1,1 @@
+ws "/support/{number}" (number: int, link: LinkToken, conn: Socket<str, str>) { conn.wait() }

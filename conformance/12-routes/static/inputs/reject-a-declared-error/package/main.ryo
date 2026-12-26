@@ -1,0 +1,3 @@
+error SoldOut(item: str) -> 409
+
+post "/failures" (failure: SoldOut) with { public: true } { failure.item }

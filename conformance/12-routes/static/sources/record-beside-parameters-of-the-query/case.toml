@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a submission reads its plain parameters from the query and its record from the body"
+rules = ["R-12.4-T1-5", "R-12.4-T1-8"]

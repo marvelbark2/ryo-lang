@@ -1,0 +1,7 @@
+context reader: str? { req.cookie("reader") }
+
+group "/books" {
+  require reader != null else Unauthorized()
+
+  get "/" with { public: false } { "books" }
+}

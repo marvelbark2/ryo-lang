@@ -1,0 +1,1 @@
+get "/diary/{year}/{month}" (month: int, year: int) with { public: true } { "{year}: {month}" }

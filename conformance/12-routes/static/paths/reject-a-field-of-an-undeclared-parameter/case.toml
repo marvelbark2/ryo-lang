@@ -1,0 +1,7 @@
+# The mistake is at 1:5: the path that names the missing parameter book.
+kind = "reject"
+title = "a segment that names a field needs its parameter too"
+rules = ["R-12.2-3", "R-12.2-2"]
+
+[expect]
+rejected_by = ["R-12.2-3"]

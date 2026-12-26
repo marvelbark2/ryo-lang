@@ -36,3 +36,8 @@ harness = false
 [[bench]]
 name = "errors"
 harness = false
+
+# The headers of 2,000 routes and of 4,000: their types, origins and check.
+[[bench]]
+name = "routes"
+harness = false

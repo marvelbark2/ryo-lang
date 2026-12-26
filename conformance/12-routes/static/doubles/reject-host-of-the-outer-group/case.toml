@@ -1,0 +1,7 @@
+# The mistake is at 7:5: the route written out for the host of the outer group.
+kind = "reject"
+title = "the host of an outer group reaches a route in the inner one"
+rules = ["R-12.2-8", "R-12.3-3", "R-12.8-T1-14"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

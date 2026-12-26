@@ -1,0 +1,7 @@
+# The mistake is at 3:15: the parameter.
+kind = "reject"
+title = "a name for the type changes nothing about its source"
+rules = ["R-12.4-T1-7"]
+
+[expect]
+rejected_by = ["R-12.4-T1-7"]

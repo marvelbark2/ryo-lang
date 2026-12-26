@@ -1,0 +1,1 @@
+get "/newsletter/leave" (link: LinkToken) with { safe: false } { "you have left" }

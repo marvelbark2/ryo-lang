@@ -1,0 +1,1 @@
+get "/plan/{day}/{at}" (day: date, at: time) with { public: true } { day }

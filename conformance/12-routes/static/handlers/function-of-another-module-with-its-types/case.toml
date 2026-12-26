@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function of another module brings the types of that module"
+rules = ["R-12.1-3", "R-12.4-T1-5", "R-4.3-T1-3"]

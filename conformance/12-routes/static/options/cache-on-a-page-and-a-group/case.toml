@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a page may be kept for a time, and a group may say so for its pages"
+rules = ["R-12.8-T1-10", "R-13.7-2"]
+issues = ["SFI-414"]

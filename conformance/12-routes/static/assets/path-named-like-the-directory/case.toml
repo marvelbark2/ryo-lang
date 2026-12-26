@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a path with the name of the files' directory is free if it is not the prefix"
+rules = ["R-14.9-1", "R-25.2-T1-14"]

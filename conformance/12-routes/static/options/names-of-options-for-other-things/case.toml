@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the words of the options are free for parameters and fields"
+rules = ["R-12.8-P1", "R-12.2-3"]

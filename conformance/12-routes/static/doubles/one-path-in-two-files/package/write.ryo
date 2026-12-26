@@ -1,0 +1,1 @@
+put "/menu" (dish: str) with { public: true } { dish }

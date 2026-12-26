@@ -1,0 +1,3 @@
+table Boat { mark: str unique }
+
+get "/compare/{first.mark}/{second.mark}" (first: Boat, second: Boat) with { public: true } { first.mark + second.mark }

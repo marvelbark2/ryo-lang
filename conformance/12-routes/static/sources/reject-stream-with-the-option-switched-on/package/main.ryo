@@ -1,0 +1,5 @@
+post "/recordings" (data: stream<bytes>) with { public: true, transaction: true } {
+  var size = 0
+  for part in data { size += part.len() }
+  size
+}

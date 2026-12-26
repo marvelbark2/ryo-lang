@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a removal may take its body as it is"
+rules = ["R-12.4-T1-7"]

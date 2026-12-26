@@ -1,0 +1,5 @@
+type Guest { name: str }
+
+type Seat { number: int }
+
+ws "/show" (guest: Guest, seat: Seat, conn: Socket<str, str>) with { public: true } { conn.send(guest.name) }

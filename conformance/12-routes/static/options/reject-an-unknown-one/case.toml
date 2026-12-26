@@ -1,0 +1,7 @@
+# The mistake is at 1:37: the option.
+kind = "reject"
+title = "an option that no table lists is refused"
+rules = ["R-12.8-P1"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

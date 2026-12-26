@@ -1,0 +1,7 @@
+# The mistake is at 5:31: the second record.
+kind = "reject"
+title = "a query string fills one record and not two"
+rules = ["R-12.4-T1-5"]
+
+[expect]
+rejected_by = ["R-12.4-T1-5"]

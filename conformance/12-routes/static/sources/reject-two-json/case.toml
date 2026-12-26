@@ -1,0 +1,7 @@
+# The mistake is at 1:31: the second parameter.
+kind = "reject"
+title = "a body is taken once and not twice"
+rules = ["R-12.4-T1-7"]
+
+[expect]
+rejected_by = ["R-12.4-T1-7"]

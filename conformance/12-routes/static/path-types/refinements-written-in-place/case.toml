@@ -1,0 +1,3 @@
+kind = "accept"
+title = "refined texts and numbers may stand in a path"
+rules = ["R-12.4-1"]

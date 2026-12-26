@@ -1,0 +1,7 @@
+type Response { answer: str, sure: bool }
+
+type Upload = str(..80)
+
+type Request { question: str, answers: [Response], files: [Upload] }
+
+post "/polls" (request: Request) with { public: true } { request.answers.len() }

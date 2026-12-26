@@ -1,0 +1,1 @@
+get "/shelves/{shelf}" (shelf: str?) with { public: true } { shelf ?? "none" }

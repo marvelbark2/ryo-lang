@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a secret may be read from the query"
+rules = ["R-12.4-T1-8", "R-24.2-T1-6"]
+issues = ["SFI-509"]

@@ -1,0 +1,5 @@
+type Buyer { name: str }
+
+type Address { street: str, town: str }
+
+post "/orders" (buyer: Buyer, address: Address) with { public: true } { buyer.name }

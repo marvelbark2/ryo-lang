@@ -1,0 +1,7 @@
+group "/films" with { public: true, isolation: .repeatable_read } {
+  get "/" { "films" }
+
+  delete "/" { "gone" }
+
+  ws "/live" (conn: Socket<str, str>) { conn.wait() }
+}

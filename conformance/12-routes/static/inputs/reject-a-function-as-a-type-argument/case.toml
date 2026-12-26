@@ -1,0 +1,7 @@
+# The mistake is at 3:22: the type of the parameter.
+kind = "reject"
+title = "a function is found through the argument of a type"
+rules = ["R-12.4-10", "R-5.4-9"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

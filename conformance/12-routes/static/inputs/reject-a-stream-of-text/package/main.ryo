@@ -1,0 +1,1 @@
+post "/letters" (lines: stream<str>) with { public: true, transaction: false } { "read" }

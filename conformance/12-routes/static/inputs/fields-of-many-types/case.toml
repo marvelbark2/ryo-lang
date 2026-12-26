@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record that is sent may hold what a decoder reads"
+rules = ["R-12.4-T1-5", "R-12.4-10", "R-24.4-T1-13"]
+issues = ["SFI-509"]

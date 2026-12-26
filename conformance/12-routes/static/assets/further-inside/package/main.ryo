@@ -1,0 +1,5 @@
+group "/club" with { public: true } {
+  get "/assets/house" { "a house" }
+}
+
+get "/accounts/{account}/assets/{number}" (account: int, number: int) with { public: true } { account + number }

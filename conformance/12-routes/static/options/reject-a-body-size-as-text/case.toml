@@ -1,0 +1,7 @@
+# The mistake is at 1:60: the value.
+kind = "reject"
+title = "the largest body is a number and no text"
+rules = ["R-5.11-P1", "R-12.8-T1-6"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

@@ -1,0 +1,8 @@
+# The mistake is at 5:5: the second route for the host that desk names.
+kind = "reject"
+title = "a host that both routes take from the same name is one host"
+rules = ["R-12.2-8", "R-12.8-T1-14"]
+issues = ["SFI-384", "SFI-510"]
+
+[expect]
+rejected_by = ["R-12.2-8"]

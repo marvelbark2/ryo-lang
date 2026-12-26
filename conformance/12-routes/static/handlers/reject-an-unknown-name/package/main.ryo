@@ -1,0 +1,3 @@
+fn opening_hours() -> str { "nine to five" }
+
+get "/hours" with { public: true } => open_hours

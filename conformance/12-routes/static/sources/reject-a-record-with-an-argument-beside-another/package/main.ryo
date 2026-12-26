@@ -1,0 +1,5 @@
+type Room { number: int }
+
+type Pair<T> { left: T, right: T }
+
+post "/bookings" (first: Room, second: Pair<int>) with { public: true } { second.left }

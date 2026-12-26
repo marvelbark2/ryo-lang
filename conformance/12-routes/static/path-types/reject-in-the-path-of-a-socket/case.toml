@@ -1,0 +1,7 @@
+# The mistake is at 1:30: the type of the parameter.
+kind = "reject"
+title = "the path of a socket takes the same types as that of a page"
+rules = ["R-12.4-1"]
+
+[expect]
+rejected_by = ["R-12.4-1"]

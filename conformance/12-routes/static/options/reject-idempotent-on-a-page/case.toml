@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the option.
+kind = "reject"
+title = "a read that does not act needs no key to be repeatable"
+rules = ["R-12.8-T1-8", "R-12.14-5"]
+
+[expect]
+rejected_by = ["R-12.8-T1-8"]

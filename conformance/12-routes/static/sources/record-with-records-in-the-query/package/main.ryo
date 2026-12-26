@@ -1,0 +1,5 @@
+type Period { from: date, to: date }
+
+type Search { words: str, period: Period?, genres: [str] }
+
+get "/books" (search: Search) with { public: true } { search.genres.len() }

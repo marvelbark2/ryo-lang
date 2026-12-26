@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a refined text with a name of its own may stand in a path"
+rules = ["R-12.4-1", "R-5.5-2"]

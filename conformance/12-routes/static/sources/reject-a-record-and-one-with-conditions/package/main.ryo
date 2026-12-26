@@ -1,0 +1,9 @@
+type Room { number: int }
+
+type Span {
+  first: int
+  last: int
+  require first <= last else "the first comes first"
+}
+
+post "/bookings" (room: Room, span: Span) with { public: true } { room.number }

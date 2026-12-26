@@ -1,0 +1,1 @@
+get "/compare/{books}" (books: [int]) with { public: true } { books }

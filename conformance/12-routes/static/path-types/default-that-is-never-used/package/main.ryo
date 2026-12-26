@@ -1,0 +1,1 @@
+get "/shelves/{shelf}" (shelf: int = 1) with { public: true } { shelf }

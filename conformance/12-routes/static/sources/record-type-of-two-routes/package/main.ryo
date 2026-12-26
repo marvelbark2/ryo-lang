@@ -1,0 +1,5 @@
+type Note { text: str }
+
+post "/notes" (note: Note) with { public: true } { note.text }
+
+put "/notes/{number}" (number: int, note: Note) with { public: true } { "{number}: {note.text}" }

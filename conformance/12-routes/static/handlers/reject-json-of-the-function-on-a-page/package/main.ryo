@@ -1,0 +1,5 @@
+fn check(payload: json) -> str { "checked" }
+
+post "/check" with { public: true } => check
+
+get "/check" with { public: true } => check

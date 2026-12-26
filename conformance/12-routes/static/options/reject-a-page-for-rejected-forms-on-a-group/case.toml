@@ -1,0 +1,7 @@
+# The mistake is at 5:37: the option.
+kind = "reject"
+title = "a group cannot name the page for what its routes reject"
+rules = ["R-12.8-T1-11", "R-12.3-3", "R-15.3-1"]
+
+[expect]
+rejected_by = ["R-12.8-T1-11"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a date and a case of an enum may stand in one path"
+rules = ["R-12.4-1"]

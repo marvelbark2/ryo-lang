@@ -1,0 +1,7 @@
+# The mistake is at 1:45: the field behind the one that leads back.
+kind = "reject"
+title = "what follows a field of the type itself is looked at as well"
+rules = ["R-12.4-10"]
+
+[expect]
+rejected_by = ["R-12.4-10"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:4: the route below the prefix of the files.
+kind = "reject"
+title = "a socket below the assets is refused as well"
+rules = ["R-14.9-1", "R-12.1-2"]
+
+[expect]
+rejected_by = ["R-14.9-1"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the word of the prefix without anything behind it is a path like any other"
+rules = ["R-14.9-1"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:38: the option.
+kind = "reject"
+title = "a group cannot make its routes repeatable by a key"
+rules = ["R-12.8-T1-8", "R-12.14-5", "R-12.3-3"]
+
+[expect]
+rejected_by = ["R-12.8-T1-8"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:40: the second connection.
+kind = "reject"
+title = "a socket has one connection and not two"
+rules = ["R-12.4-T1-3"]
+
+[expect]
+rejected_by = ["R-12.4-T1-3"]

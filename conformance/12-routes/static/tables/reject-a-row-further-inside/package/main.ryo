@@ -1,0 +1,5 @@
+table Boat { mark: str unique }
+
+type Fleet { name: str, boats: [Boat] }
+
+post "/fleets" (fleet: Fleet) with { public: true } { fleet.name }

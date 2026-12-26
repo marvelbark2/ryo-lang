@@ -1,0 +1,3 @@
+let common = { timeout: 5s }
+
+get "/shop" with { public: true, ...common } { "the shop" }

@@ -1,0 +1,3 @@
+fn version() -> str { "7" }
+
+get "/assets/version" with { public: true } => version

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a read that acts may take its body as it is"
+rules = ["R-12.4-T1-7", "R-12.9-5"]

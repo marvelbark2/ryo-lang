@@ -1,0 +1,1 @@
+get "/keys/{key}" (key: bytes) with { public: true } { key.len() }
