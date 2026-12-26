@@ -42,8 +42,8 @@ const MAX_INT: u64 = (1 << 53) - 1;
 /// the output and all it needs, so dropping it gives everything back.
 ///
 /// The fault `encoding` for a number that JSON cannot carry, and `internal`
-/// for a value that is not of its type, or of one that has no JSON. Then the
-/// output is lost.
+/// for a value that is not of its type, or of one that has no JSON, and if a
+/// function that writes a part of it writes nothing. Then the output is lost.
 pub fn write<'r>(
     cx: &mut NativeCx<'_, 'r>,
     programs: &Rc<dyn Programs<'r> + 'r>,
@@ -264,6 +264,8 @@ struct Writer<'r> {
     programs: Rc<dyn Programs<'r> + 'r>,
     boundary: Boundary,
     out: Vec<u8>,
+    /// How much of it there was when a hook got it last.
+    before: usize,
     /// For text forms, one after the other.
     text: TextBuilder,
     /// The innermost array or object, and those around it.
@@ -277,6 +279,7 @@ impl<'r> Writer<'r> {
             programs: programs.clone(),
             boundary,
             out: out.into_bytes(),
+            before: 0,
             text: TextBuilder::new(),
             frame: None,
             around: Vec::new(),
@@ -303,10 +306,10 @@ impl<'r> Writer<'r> {
         WriteStep::wait(async move {
             let next = pending.wait().await;
             WriteNext::new(move |cx| match cx.go_on(next) {
-                WriteStep::Done(out) => {
-                    self.out = out.into_bytes();
-                    self.go(cx)
-                }
+                WriteStep::Done(out) => match self.hooked(out) {
+                    Ok(()) => self.go(cx),
+                    Err(fault) => failed(fault),
+                },
                 WriteStep::NoForm(_) => failed(no_form()),
                 WriteStep::Failed(failure) => WriteStep::Failed(failure),
                 WriteStep::Waiting(pending) => self.wait(pending),
@@ -440,15 +443,23 @@ impl<'r> Writer<'r> {
             Form::Column => Format::Column,
             _ => Format::Json,
         };
+        self.before = self.out.len();
         let out = Output::from(std::mem::take(&mut self.out));
         match cx.write_owned(value, format, out) {
-            WriteStep::Done(out) => {
-                self.out = out.into_bytes();
-                Ok(())
-            }
+            WriteStep::Done(out) => Ok(self.hooked(out)?),
             WriteStep::NoForm(_) => Err(no_form().into()),
             WriteStep::Failed(failure) => Err(Stop::Failed(failure)),
             WriteStep::Waiting(pending) => Err(Stop::Waiting(pending)),
+        }
+    }
+
+    /// Takes the output back from a hook that is done with it. Nothing at all
+    /// is no JSON, and would leave a member without a value.
+    fn hooked(&mut self, out: Output) -> Result<(), Fault> {
+        self.out = out.into_bytes();
+        match self.out.len() > self.before {
+            true => Ok(()),
+            false => Err(internal("a value was written as nothing")),
         }
     }
 

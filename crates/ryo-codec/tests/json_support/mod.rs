@@ -314,6 +314,12 @@ pub enum End {
     NoForm,
     /// It writes something that is no JSON.
     Garbage,
+    /// It writes two values, one after the other.
+    Two,
+    /// It writes an object with two members of one name.
+    Again,
+    /// It writes nothing, and says that it is done.
+    Nothing,
 }
 
 /// Types with their codec programs, and what the programs need.
@@ -1217,6 +1223,12 @@ fn wait_and_write<'r>(v: Owned<'r>, format: Format, mut out: Output, left: u8) -
         });
     } else if end == End::Garbage as u8 {
         out.push_str("{no json");
+    } else if end == End::Two as u8 {
+        out.push_str("1 2");
+    } else if end == End::Again as u8 {
+        out.push_str(r#"{"a":1,"a":1}"#);
+    } else if end == End::Nothing as u8 {
+        // It says that it is done, and is not.
     } else if end == End::NoForm as u8 {
         return WriteStep::NoForm(out);
     } else {

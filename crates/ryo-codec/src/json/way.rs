@@ -31,6 +31,16 @@ pub(super) enum Step<'r, 't> {
 pub(super) const TAG: &str = "type";
 
 impl Step<'_, '_> {
+    /// The number of the element or member that it leads to. The path of
+    /// anything else is paid for with what it lies in.
+    fn place(&self) -> Option<usize> {
+        match self {
+            Step::Whole | Step::Field(..) => None,
+            Step::Element(i) => Some(*i),
+            Step::Member(place, _) => Some(*place as usize),
+        }
+    }
+
     /// How long the path is of what this leads to from `at`.
     fn len(&self, at: PathLen) -> PathLen {
         match self {
@@ -60,6 +70,9 @@ pub(super) struct Level<'r, 't> {
     pub(super) parts: usize,
     /// Where it stands, once that was asked for.
     position: Option<Position<'r>>,
+    /// Whether its path was paid for before it was entered: for what was told
+    /// of its key.
+    paid: bool,
     len: PathLen,
 }
 
@@ -152,8 +165,9 @@ pub(super) struct Way<'r, 't> {
     /// Set once a path was too much.
     exceeded: Option<Exceeded>,
     /// The position that was told of last in the last level, by the number of
-    /// its element or member: one path is paid for once, however much is told
-    /// at its end.
+    /// its element or member: what is told of a key and of its value has one
+    /// position, and one path to pay for. A member that comes again has one
+    /// more ([`Way::told_again`]).
     made: Option<(usize, Position<'r>)>,
 }
 
@@ -195,10 +209,8 @@ impl<'r, 't> Way<'r, 't> {
     /// The same for something to tell, or for an `id`. The path of a field was
     /// paid for with its record; any other is now.
     pub(super) fn told(&mut self, step: &Step<'r, '_>) -> Position<'r> {
-        let place = match step {
-            Step::Whole | Step::Field(..) => return self.position(step),
-            Step::Element(i) => *i,
-            Step::Member(place, _) => *place as usize,
+        let Some(place) = step.place() else {
+            return self.position(step);
         };
         if let Some((made, position)) = &self.made
             && *made == place
@@ -210,7 +222,8 @@ impl<'r, 't> Way<'r, 't> {
         position
     }
 
-    /// The same for a member that comes again, whatever it is.
+    /// The same for a member that comes again, whatever it is. That makes a
+    /// path of its own, also if there is one to the first of its name.
     pub(super) fn told_again(&mut self, step: &Step<'r, '_>) -> Position<'r> {
         if self.budget.is_some() {
             let len = self.len(step);
@@ -247,12 +260,15 @@ impl<'r, 't> Way<'r, 't> {
             Some(_) => self.len(&step),
             None => PathLen::whole(),
         };
-        self.made = None;
+        let made = self.made.take();
+        let made = made.filter(|(place, _)| step.place() == Some(*place));
+        let position = made.map(|(_, position)| position);
         self.levels.push(Level {
             step,
             of,
             parts,
-            position: None,
+            paid: position.is_some(),
+            position,
             len,
         });
     }
@@ -273,6 +289,9 @@ impl<'r, 't> Way<'r, 't> {
 
     /// The same for something to tell.
     pub(super) fn told_of_level(&mut self, level: &Level<'r, 't>) -> Position<'r> {
-        self.told(&level.step)
+        match level.paid {
+            true => self.of_level(level),
+            false => self.told(&level.step),
+        }
     }
 }

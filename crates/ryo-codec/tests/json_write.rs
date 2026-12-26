@@ -10,7 +10,7 @@ use json_support::*;
 use ryo_codec::json;
 use ryo_codec::text::{Code, Position, Problem, Problems};
 use ryo_plan::codec::Boundary::{self, Body, Client, Message, Response, Row, Topic, Work};
-use ryo_rt::abi::{Output, Value, WriteStep};
+use ryo_rt::abi::{FaultKind, Output, Value, WriteStep};
 use ryo_rt::layout::Scalar;
 
 #[track_caller]
@@ -649,11 +649,36 @@ fn problems_become_an_invalid_that_can_be_thrown() {
     let second = r#"{"field":"","code":"type","message":""#;
     let (a, b) = (json.find(first).unwrap(), json.find(second).unwrap());
     assert!(a < b, "{json}");
-    // An image without that error cannot throw it.
-    let world = World::new([], [T::Int]);
-    inside(&world, |cx, _, programs| {
-        assert!(json::invalid(cx, &**programs, &mut Problems::new()).is_err());
-    });
+    // An image without that error cannot throw it, nor one that has something
+    // else by its name.
+    let list_of = |of: T| req("errors", list(of));
+    for invalid in [
+        None,
+        Some(error("Invalid", 422, [])),
+        Some(error("Invalid", 422, [req("errors", T::Str)])),
+        Some(error("Invalid", 422, [list_of(T::Str)])),
+        Some(error("Invalid", 422, [opt("faults", T::Str)])),
+        Some(error(
+            "Invalid",
+            422,
+            [list_of(named("FieldError")), opt("more", T::Int)],
+        )),
+        Some(record("Invalid", [list_of(named("FieldError"))])),
+    ] {
+        let [field_error, _] = invalid_and_its_list();
+        let shown = format!("{invalid:?}");
+        let decls: Vec<Decl> = [field_error].into_iter().chain(invalid).collect();
+        let world = World::new(decls, [T::Int]);
+        inside(&world, |cx, _, programs| {
+            let mut problems = Problems::new();
+            problems.add(Problem::new(Position::whole(0), Code::Type));
+            let made = json::invalid(cx, &**programs, &mut problems);
+            assert!(
+                made.is_err_and(|f| f.kind == FaultKind::Internal),
+                "{shown}"
+            );
+        });
+    }
 }
 
 #[test]
@@ -727,6 +752,51 @@ fn an_error_without_a_program_is_a_fault() {
         let none: Rc<dyn json::Programs<'_> + '_> = Rc::new(Nothing);
         let step = json::write_error(cx, &none, gone, None, Output::new());
         assert!(written(cx, step).0.unwrap_err().starts_with("Internal"));
+    });
+}
+
+#[test]
+fn an_error_by_the_program_of_another_is_a_fault() {
+    // An image that mixes its programs up must not make one error out of the
+    // name of one and the fields of another.
+    let world = World::new([error("Gone", 410, []), error("Lost", 404, [])], []);
+    struct Mixed(&'static ryo_codec::text::Program);
+    impl<'r> ryo_codec::text::Image<'r> for Mixed {
+        fn codec(&self, _: ryo_plan::id::CodecId) -> Option<&ryo_plan::codec::CodecPlan> {
+            None
+        }
+        fn constant(&self, _: ryo_plan::id::ConstId) -> Option<Value<'r>> {
+            None
+        }
+        fn function(&self, _: ryo_plan::id::FuncId) -> Option<ryo_rt::abi::Owned<'r>> {
+            None
+        }
+    }
+    impl<'r> json::Programs<'r> for Mixed {
+        fn program(
+            &self,
+            _: &'r ryo_rt::desc::TypeDesc,
+            _: ryo_rt::desc::Direction,
+        ) -> Option<&'r ryo_codec::text::Program> {
+            Some(self.0)
+        }
+        fn invalid(&self) -> Option<&'r ryo_rt::desc::TypeDesc> {
+            None
+        }
+    }
+    let world: &'static World = Box::leak(Box::new(world));
+    inside(world, |cx, _, _| {
+        let mixed: Rc<dyn json::Programs<'_> + '_> = Rc::new(Mixed(world.program(&named("Gone"))));
+        for (name, fits) in [("Gone", true), ("Lost", false)] {
+            let Value::Obj(error) = make(cx, world, &named(name), &V::Fields(vec![])) else {
+                panic!("an object")
+            };
+            let step = json::write_error(cx, &mixed, error, None, Output::new());
+            match written(cx, step).0 {
+                Ok(json) => assert!(fits, "{name}: {json}"),
+                Err(fault) => assert!(!fits && fault.starts_with("Internal"), "{fault}"),
+            }
+        }
     });
 }
 
@@ -811,6 +881,13 @@ fn a_hook_that_fails_ends_the_writing() {
         // One that has no form after all is a defect of the program.
         let v = with_hooks(&[(waits, End::NoForm)]);
         assert!(run(&v, Response).0.unwrap_err().starts_with("Internal"));
+        // Nothing would leave `"slow":` without a value, in a row as well.
+        for boundary in [Response, Row] {
+            let v = with_hooks(&[(1, End::Text), (waits, End::Nothing), (0, End::Text)]);
+            let (written, waited) = run(&v, boundary);
+            assert!(written.unwrap_err().starts_with("Internal"));
+            assert_eq!(waited, 1 + u32::from(waits));
+        }
     }
     // A type that nobody writes.
     let v = V::Null;

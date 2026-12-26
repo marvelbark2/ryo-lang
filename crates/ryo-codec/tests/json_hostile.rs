@@ -519,6 +519,42 @@ fn parsing_text_and_decoding_cost_what_the_text_does() {
     });
 }
 
+#[test]
+fn comparing_values_that_are_written_differently_costs_what_the_texts_do() {
+    // Equal, and no two of their numbers with the same digits, so both are
+    // gone through to the end.
+    type OfLen = fn(usize) -> String;
+    let pairs: [[OfLen; 2]; 4] = [
+        [
+            |n| format!("[{}]", vec!["1.50e3"; n / 7].join(",")),
+            |n| format!("[{}]", vec!["1500.0"; n / 7].join(",")),
+        ],
+        [|n| "7".repeat(n), |n| format!("{}.0", "7".repeat(n))],
+        [
+            |n| format!("1e{}", "9".repeat(n)),
+            |n| format!("10e{}8", "9".repeat(n - 1)),
+        ],
+        [
+            |n| members(n, 12, |i| format!(r#""u{i:08}":0"#)),
+            |n| members(n / 13 * 14, 13, |i| format!(r#""u{i:08}":-0"#)),
+        ],
+    ];
+    for [one, other] in pairs {
+        let (one, other) = (Inputs::new(one), Inputs::new(other));
+        inside(&WORLD, |cx, _, _| {
+            let values = [MIB / 16, MIB].map(|n| {
+                let pair = [&one, &other].map(|inputs| json_of(cx, inputs.of(n)));
+                (n, pair)
+            });
+            costs_what_its_bytes_do(|n| {
+                let (_, [a, b]) = values.iter().find(|v| v.0 == n).unwrap();
+                let (a, b) = (Item::Obj(a.val()), Item::Obj(b.val()));
+                assert!(cmp::eq(&OwnerBodies, a, b).unwrap());
+            });
+        });
+    }
+}
+
 /// A hasher that only counts, to see that nothing is handed over byte by byte
 /// for each level.
 #[derive(Default)]

@@ -5,9 +5,11 @@
 mod json_support;
 
 use json_support::*;
-use ryo_codec::json::NotJson;
+use ryo_codec::json::{self, NotJson, Refused};
+use ryo_codec::text::Findings;
 use ryo_plan::codec::Boundary::{self, Body, Client, Message, Row, Topic, Work};
 use ryo_plan::codec::{Check, Limit, Number};
+use ryo_rt::abi::Value;
 
 /// The boundaries at which a value comes from outside, or from this program.
 const ALL: [Boundary; 6] = [Body, Message, Client, Work, Topic, Row];
@@ -195,6 +197,10 @@ fn a_scale_counts_the_digits_that_were_written() {
         };
         assert_eq!(read(&world, &ty, Row, json).codes(), expected, "{json}");
     }
+    // What is told is the scale, also if no `decimal` has so many digits.
+    let message = |json: &str| read(&world, &ty, Body, json).problems[0].2.clone();
+    assert_eq!(message("1.2500000000000000000"), message("1.250"));
+    assert_ne!(message("1000000000000000000000"), message("1.250"));
     // Other checks of the same value are told beside it.
     let most = Check::Limit(Limit::Range {
         low: None,
@@ -778,6 +784,46 @@ fn an_invariant_is_tested_once_the_record_is_whole() {
 }
 
 #[test]
+fn an_invariant_is_not_tested_of_a_record_with_a_problem_in_it() {
+    // One of a record that is sound itself would be asked about a value that
+    // the input does not have: a member came again, or belongs to no field.
+    let pay = cases("Pay", [("cash", vec![opt("sum", T::Int)])]);
+    let trip = record("Trip", [req("from", T::Int), opt("pay", named("Pay"))]);
+    let trip = trip.require(0, "No such trip.");
+    let test = Function {
+        param: Some(named("Trip")),
+        result: T::Bool,
+        answers: vec![no()],
+    };
+    let ty = list(named("Trip"));
+    let world = World::with([pay, trip], [ty.clone()], [], [test], &[]);
+    for (json, problem) in [
+        (r#"{"from":1,"from":1}"#, ("0.from", "type")),
+        (r#"{"from":1,"to":1}"#, ("0.to", "unknown")),
+        (
+            r#"{"from":1,"pay":{"type":"cash","type":"cash"}}"#,
+            ("0.pay.type", "type"),
+        ),
+        (
+            r#"{"from":1,"pay":{"type":"cash","sum":1,"sum":1}}"#,
+            ("0.pay.sum", "type"),
+        ),
+        (
+            r#"{"from":1,"pay":{"type":"cash","x":1}}"#,
+            ("0.pay.x", "unknown"),
+        ),
+    ] {
+        let got = read(&world, &ty, Body, format!("[{json}]"));
+        assert_eq!(got.codes(), [problem], "{json}");
+        assert_eq!(got.calls, [0; 0], "{json}");
+        // The next one has none of that, and is tested as if it stood alone.
+        let got = read(&world, &ty, Body, format!(r#"[{json},{{"from":1}}]"#));
+        assert_eq!(got.codes(), [problem, ("", "require")], "{json}");
+        assert_eq!(got.calls, [0], "{json}");
+    }
+}
+
+#[test]
 fn what_is_wrong_is_told_field_by_field_and_then_what_is_unknown() {
     let decls = [
         record("Line", [req("sku", T::Str), req("count", T::Int)]),
@@ -921,6 +967,10 @@ fn a_text_that_is_no_json_is_refused_as_a_whole() {
         b"\"\\ud83c\\ud83c\"",
         b"\"\\udf88\\ud83c\"",
         b"\"\\ud83cx\"",
+        // Four digits of a second half, but no escape before them.
+        b"\"\\ud83c--df88\"",
+        b"\"\\ud83c\\ndf88\"",
+        b"\"\\ud83c\\Udf88\"",
         // No UTF-8, wherever it stands: a wrong byte, a half, an overlong
         // form, half a pair.
         b"\"\xff\"",
@@ -1004,6 +1054,67 @@ fn what_has_no_json_is_a_fault_of_the_program() {
     assert!(failed.unwrap().starts_with("Internal"));
 }
 
+// More than one input for one answer.
+
+#[test]
+fn what_is_told_of_the_inputs_of_one_request_comes_in_the_order_of_their_numbers() {
+    let ty = record("R", [req("a", T::Int), opt("id", T::IdStr)]);
+    let world = World::new([ty], []);
+    let ids = |findings: &mut Findings<'_>| {
+        let ids = findings.ids_in_order().iter();
+        let key = |v: &Value<'_>| match v {
+            Value::Obj(o) => o.val().str().unwrap().to_owned(),
+            v => panic!("{v:?}"),
+        };
+        ids.map(|id| key(&id.key)).collect::<Vec<_>>()
+    };
+    inside(&world, |cx, world, _| {
+        let program = world.program(&named("R"));
+        let mut findings = Findings::new();
+        // The last one is read first, as no caller promises an order.
+        let third = br#"{"id":"3","x":0}"#;
+        assert!(json::read(cx, program, Body, 2, third, &mut findings).is_ok());
+        let second = br#"{"k":1,"l":[{"m":1,"m":2}],"k":2}"#;
+        let read = json::read_value(cx, 1, second, &mut findings);
+        assert!(read.unwrap().is_none());
+        let first = br#"{"z":0,"a":"","id":"1"}"#;
+        assert!(json::read(cx, program, Body, 0, first, &mut findings).is_ok());
+        let expected = [
+            ("a", "type"),
+            ("z", "unknown"),
+            ("k", "type"),
+            ("l.0.m", "type"),
+            ("a", "required"),
+            ("x", "unknown"),
+        ];
+        let as_expected = |findings: &mut Findings<'_>| {
+            let told = told(&mut findings.problems);
+            let told: Vec<_> = told.iter().map(|p| (&*p.0, p.1)).collect();
+            assert_eq!(told, expected);
+            assert_eq!(ids(findings), ["1", "3"]);
+        };
+        as_expected(&mut findings);
+        // A sound one adds nothing but its `id`s, and one that is refused, or
+        // whose program is at fault, nothing at all.
+        let sound = json::read_value(cx, 3, b"[1]", &mut findings);
+        assert!(sound.unwrap().is_some());
+        let half = br#"{"a":"","id":"4","x":1"#;
+        for boundary in [Body, Client, Row] {
+            let refused = json::read(cx, program, boundary, 3, half, &mut findings);
+            assert!(matches!(refused, Err(Refused::NotJson(NotJson::Malformed))));
+        }
+        let refused = json::read_value(cx, 3, br#"{"a":1,"a":2"#, &mut findings);
+        assert!(matches!(refused, Err(Refused::NotJson(NotJson::Malformed))));
+        let failed = json::read(cx, program, Boundary::Query, 3, third, &mut findings);
+        assert!(matches!(failed, Err(Refused::Fault(_))));
+        as_expected(&mut findings);
+        let sound = br#"{"a":1,"id":"2"}"#;
+        assert!(json::read(cx, program, Body, 1, sound, &mut findings).is_ok());
+        assert_eq!(ids(&mut findings), ["1", "2", "3"]);
+        assert_eq!(findings.problems.len(), expected.len());
+    });
+}
+
 // The limits of an input.
 
 #[test]
@@ -1046,6 +1157,42 @@ fn the_paths_that_are_told_may_only_be_so_long() {
     let got = read_as(ids.clone(), Body, of(r#""a""#, 300));
     assert_eq!(got.refused, Some(NotJson::PathsTooLong));
     assert_eq!(read_as(ids, Topic, of(r#""a""#, 300)).ids.len(), 300);
+}
+
+#[test]
+fn what_is_told_of_a_key_and_of_its_value_is_paid_for_once() {
+    // An entry whose key is an `id`, or too short, and whose value has
+    // something to tell when it ends. Its path fits, but not twice.
+    let key = "k".repeat(5 << 20);
+    let too_few = list(T::Int).with([count(1, None)]);
+    let of = |keys: &[&str]| {
+        let entries: Vec<_> = keys.iter().map(|k| format!(r#""{k}":[]"#)).collect();
+        format!("{{{}}}", entries.join(","))
+    };
+    let ids = map(T::IdStr, too_few.clone());
+    let got = read_as(ids.clone(), Body, of(&[&key]));
+    assert_eq!(got.codes(), [(&*key, "length")]);
+    let short = map(T::Str.with([count(6 << 20, None)]), too_few);
+    let got = read_as(short, Body, of(&[&key]));
+    assert_eq!(got.codes(), [(&*key, "length"), (&*key, "length")]);
+    // The same for a value that has no parts.
+    let got = read_as(map(T::IdStr, T::Int), Body, of(&[&key]));
+    assert_eq!(got.codes(), [(&*key, "type")]);
+    // Two entries are two paths.
+    let other = "l".repeat(5 << 20);
+    let got = read_as(ids, Body, of(&[&key, &other]));
+    assert_eq!(got.refused, Some(NotJson::PathsTooLong));
+    // So are two lists below one entry, each told when it ends.
+    let lists = map(T::Str, list(list(T::Int).with([count(1, None)])));
+    let two = |inner: &str| format!(r#"{{"{key}":[{inner}]}}"#);
+    let got = read_as(lists.clone(), Body, two("[],[1]"));
+    assert_eq!(got.codes(), [(&*format!("{key}.0"), "length")]);
+    let got = read_as(lists, Body, two("[],[]"));
+    assert_eq!(got.refused, Some(NotJson::PathsTooLong));
+    // What was told of an entry is not taken for the next one.
+    let ids = map(T::IdStr, list(T::Int).with([count(1, None)]));
+    let got = read_as(ids, Body, r#"{"a":[],"b":[1],"c":[]}"#);
+    assert_eq!(got.codes(), [("a", "length"), ("c", "length")]);
 }
 
 #[test]

@@ -32,6 +32,7 @@ static WORLD: LazyLock<World> = LazyLock::new(|| {
         field_error,
         invalid,
         tree_decl(),
+        record("Node", [opt("all", list(named("Node")))]),
         record(
             "User",
             [req("name", T::Str.with([count(1, 5)])), opt("age", T::Int)],
@@ -253,8 +254,41 @@ fn to_json_fails_as_the_encoder_does() {
     assert!(failed(&T::Int, &V::Int(1 << 53)).starts_with("Encoding"));
     assert!(failed(&T::Secret, &text("hunter2")).starts_with("Internal"));
     // What a hook writes becomes a value only if it is JSON.
-    assert!(failed(&T::Slow, &V::Slow(0, End::Garbage)).starts_with("Internal"));
-    assert!(failed(&T::Slow, &V::Slow(1, End::Garbage)).starts_with("Internal"));
+    for end in [End::Garbage, End::Two, End::Again, End::Nothing] {
+        for waits in 0..2 {
+            let fault = failed(&T::Slow, &V::Slow(waits, end));
+            assert!(fault.starts_with("Internal"), "{end:?} {waits}: {fault}");
+        }
+    }
+}
+
+#[test]
+fn to_json_goes_by_the_type_argument_and_not_by_the_value() {
+    // Compiled code gives a value of the type. Anything else is a fault, and
+    // neither read as something that it is not nor written as what it is.
+    run(|cx, world| {
+        let user = V::Fields(vec![text("Ada"), V::Int(36)]);
+        let user = make(cx, world, &named("User"), &user);
+        let word = Value::Obj(new_str(cx, "a").unwrap());
+        let json = Value::Obj(json_of(cx, "1"));
+        for (v, ty) in [
+            (&user, named("Tree")),
+            (&user, named("Shape")),
+            (&user, named("Gone")),
+            (&user, T::AnyError),
+            (&user, T::Str),
+            (&user, T::Json),
+            (&word, T::Json),
+            (&json, T::Str),
+            (&json, list(T::Json)),
+            (&word, list(T::Int)),
+        ] {
+            let arg = of(world, &ty);
+            let types = CallTypes::new(&arg).with_result(DescId::JSON);
+            let failure = call::<ToJson>(cx, &[again(v)], types).0.unwrap_err();
+            assert!(show_failure(&failure).starts_with("Internal"), "{ty:?}");
+        }
+    });
 }
 
 #[test]
@@ -408,6 +442,84 @@ fn get_finds_a_member_by_its_characters() {
         let got = on::<Get>(other, Some(text("a")), &null(T::Json));
         assert_eq!(got, Ok(V::Null), "{other}");
     }
+    // The members of what lies in an array are none of the array.
+    for other in [r#"[{"":1}]"#, r#"[{"k":1},{"k":2}]"#, r#"["","k"]"#, "[[]]"] {
+        for key in ["", "k", "k\":1}"] {
+            let got = on::<Get>(other, Some(text(key)), &null(T::Json));
+            assert_eq!(got, Ok(V::Null), "{key:?} of {other}");
+        }
+    }
+}
+
+#[test]
+fn a_part_that_is_deeper_than_an_input_may_be_is_found_and_taken_apart() {
+    // Objects and arrays in turn, 200 levels, which only a program can make.
+    const DEPTH: usize = 100;
+    let json = |depth: usize| {
+        (0..depth).fold(String::from("{}"), |all, _| {
+            format!(r#"{{"all":[{all},{{}}]}}"#)
+        })
+    };
+    run(|cx, world| {
+        let ty = named("Node");
+        let empty = V::Fields(vec![V::Absent]);
+        let node = (0..DEPTH).fold(empty.clone(), |all, _| {
+            V::Fields(vec![V::List(vec![all, empty.clone()])])
+        });
+        let node = make(cx, world, &ty, &node);
+        let arg = of(world, &ty);
+        let types = CallTypes::new(&arg).with_result(DescId::JSON);
+        let mut v = call::<ToJson>(cx, &[node], types).0.unwrap();
+        let types = CallTypes::NONE.with_result(DescId::JSON);
+        for depth in (0..=DEPTH).rev() {
+            let Value::Obj(object) = &v else { panic!() };
+            assert_eq!(text_of_json(cx, object.clone()), json(depth));
+            let key = Value::Obj(new_str(cx, "all").unwrap());
+            let all = call::<Get>(cx, &[v, key], types).0.unwrap();
+            if depth == 0 {
+                assert_eq!(see(cx, world, &null(T::Json), &all), V::Null);
+                break;
+            }
+            let last = [again(&all), Value::Scalar(Scalar::Int(1))];
+            let last = call::<At>(cx, &last, types).0.unwrap();
+            assert_eq!(see(cx, world, &T::Json, &last), js("{}"));
+            let first = [all, Value::Scalar(Scalar::Int(0))];
+            v = call::<At>(cx, &first, types).0.unwrap();
+        }
+    });
+}
+
+#[test]
+fn a_value_that_a_function_gave_outlives_the_json_that_it_came_from() {
+    fn kept<N: Native>(json: &str, more: Option<&str>, result: &T) -> V {
+        run(|cx, world| {
+            let mut args = vec![Value::Obj(json_of(cx, json))];
+            args.extend(more.map(|key| Value::Obj(new_str(cx, key).unwrap())));
+            let types = CallTypes::NONE.with_result(world.desc(result));
+            let v = call::<N>(cx, &args, types).0;
+            drop(args);
+            // Blocks of every size that was given back are written over.
+            let sizes = 0..2 * json.len() + 64;
+            let over = sizes.map(|n| json_of(cx, &format!("\"{}\"", "#".repeat(n))));
+            let over: Vec<_> = over.collect();
+            let v = see(cx, world, result, v.as_ref().ok().unwrap());
+            drop(over);
+            v
+        })
+    }
+    let json = r#"{"a":[1.0,{"b":"x"}],"é":"\n"}"#;
+    let part = r#"[1.0,{"b":"x"}]"#;
+    let found = kept::<Get>(json, Some("a"), &null(T::Json));
+    assert_eq!(found, js(part));
+    assert_eq!(kept::<JsonText>(json, None, &T::Str), text(json));
+    let entries = vec![(text("a"), js(part)), (text("é"), js(r#""\n""#))];
+    let map = kept::<AsMap>(json, None, &null(map(T::Str, T::Json)));
+    assert_eq!(map, V::Map(entries));
+    let list = kept::<AsList>(part, None, &null(list(T::Json)));
+    assert_eq!(list, V::List(vec![js("1.0"), js(r#"{"b":"x"}"#)]));
+    let long = "a long text without an escape";
+    let quoted = format!("{long:?}");
+    assert_eq!(kept::<AsStr>(&quoted, None, &null(T::Str)), text(long));
 }
 
 #[test]
@@ -499,6 +611,13 @@ fn a_json_comes_apart_as_a_list_or_a_map() {
         (text("é"), js("1")),
     ]);
     assert_eq!(as_map(r#"{"é":1,"a\n":{"b":[]},"":null}"#), entries);
+    // Only what lies in it was out of order, at its front or further on.
+    let inner = js(r#"{"a":[2],"b":1}"#);
+    let parts = V::List(vec![inner.clone(), js("5"), inner.clone()]);
+    let json = r#"[{"b":1,"a":[2]},5,{"b":1,"a":[2]}]"#;
+    assert_eq!(as_list(json), parts);
+    let entries = V::Map(vec![(text("x"), inner), (text("y"), js("5"))]);
+    assert_eq!(as_map(r#"{"x":{"b":1,"a":[2]},"y":5}"#), entries);
     assert_eq!(as_map("{}"), V::Map(vec![]));
     for json in ["1", "null", r#""x""#, "true"] {
         assert_eq!((as_list(json), as_map(json)), (V::Null, V::Null), "{json}");
