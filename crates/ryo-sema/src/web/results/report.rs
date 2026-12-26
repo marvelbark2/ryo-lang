@@ -26,20 +26,28 @@ pub(super) fn refused(types: &Types, at: Span, refusal: &Refusal, form: Form) ->
     } = refusal;
     let whole = shown::ty(types, *asked);
     let part = shown::ty(types, found.part);
+    // An alias of a type, or a refinement of it, is that type and holds none.
+    let is_same = |one, other| types.base(one) == types.base(other);
+    let is_itself = match (why, types.kind(types.base(*asked))) {
+        // Here the part is the key, and what is refused is the map.
+        (Why::MapKey, TyKind::Map(key, _)) => is_same(key, found.part),
+        (Why::MapKey, _) => false,
+        _ => is_same(*asked, found.part),
+    };
     // `The value holds a secret in the field pin of Entry`.
     let holds = |what: &str| -> String {
         let place = place(types, found);
-        match (of, *asked == found.part) {
+        match (of, is_itself) {
             (Of::Value, true) => format!("this is {what}"),
             (Of::Value, false) => format!("this `{whole}` holds {what}{place}"),
             (Of::Stream, true) => format!("each item of this stream is {what}"),
             (Of::Stream, false) => {
-                format!("the items of this stream, each a `{whole}`, hold {what}{place}")
+                format!("each item of this stream, of the type `{whole}`, holds {what}{place}")
             }
             (Of::Query, true) => format!("each entry that this query finds is {what}"),
-            (Of::Query, false) => {
-                format!("what this query finds, each a `{whole}`, holds {what}{place}")
-            }
+            (Of::Query, false) => format!(
+                "each entry that this query finds, of the type `{whole}`, holds {what}{place}"
+            ),
         }
     };
     match why {
@@ -87,14 +95,15 @@ pub(super) fn refused(types: &Types, at: Span, refusal: &Refusal, form: Form) ->
             )
         }
         Why::NoData(kind) => {
-            let what = match kind {
-                Kind::Function if matches!(types.kind(found.part), TyKind::Function(..)) => {
-                    format!("a function, `{part}`")
-                }
-                Kind::Handle => format!("a `{part}`, which exists only while the program runs"),
-                _ => format!("a `{part}`"),
+            let what = match types.kind(found.part) {
+                TyKind::Function(..) => format!("a function, `{part}`"),
+                _ => format!("something of the type `{part}`"),
             };
-            let message = format!("{}; JSON has nothing for that", holds(&what));
+            let why = match kind {
+                Kind::Handle => ", which exists only while the program runs",
+                _ => "",
+            };
+            let message = format!("{}{why}; JSON has nothing for that", holds(&what));
             Diagnostic::new(codes::RSP0005, at, message)
                 .with_hint("send what the client needs of it: a text, a number, a record")
         }

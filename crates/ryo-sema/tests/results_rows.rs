@@ -10,7 +10,7 @@ mod support;
 use ryo_base::Diagnostic;
 use ryo_sema::hir::{BodyOwner, DefKind, ExprKind};
 use ryo_sema::ty::{EntryRef, LibraryPart, ParamForm, ParamOwner, Ty, TypeParam, Types};
-use support::{World, walked, world};
+use support::{World, walked, world, world_despite};
 
 /// The declarations that the types below name.
 const HEAD: &str = "\
@@ -279,6 +279,136 @@ fn a_secret_is_refused_wherever_it_is() {
     assert!(message.contains("`pin` of `app.Entry`"), "{message}");
 }
 
+/// Another name of a type is that type, and nothing is said to be in itself.
+/// What is in a type is said with its place, and only that.
+#[test]
+fn the_part_that_is_refused_is_named_with_its_place() {
+    let names = "\
+        table Row { room: str }\n\
+        type Pin = secret\n\
+        type Boat = Row\n\
+        type Run = () -> int\n\
+        type Wishes = Form<Good>\n\
+        type Good { n: int }\n\
+        type Same<T> = T\n\
+        type Odd = map<bool, int>\n\
+        type Never { of: Response, at: [Run] }\n";
+    let says = |ty: &str, message: &str| {
+        let mut world = world(&format!(
+            "{names}fn a(v: {ty}) -> Response {{ respond(^v) }}\n"
+        ));
+        let reports = world.convert();
+        assert_eq!(reports.len(), 1, "{ty}: {reports:#?}");
+        assert_eq!(reports[0].message(), message, "{ty}");
+    };
+    says("Pin", "this is a `secret`, which never leaves the program");
+    says(
+        "Same<Same<Pin>>",
+        "this is a `secret`, which never leaves the program",
+    );
+    says(
+        "[Pin]",
+        "this `[app.Pin]` holds a `secret` in `app.Pin`, which never leaves the program",
+    );
+    let columns = "and nothing says which of its columns are sent";
+    says("Boat", &format!("this is a row of `app.Row`, {columns}"));
+    says(
+        "stream<Boat>",
+        &format!("each item of this stream is a row of `app.Row`, {columns}"),
+    );
+    says(
+        "query<Same<Boat>>",
+        &format!("each entry that this query finds is a row of `app.Row`, {columns}"),
+    );
+    says(
+        "Run",
+        "this is a function, `() -> int`; JSON has nothing for that",
+    );
+    says(
+        "Wishes",
+        "this is a `Form<app.Good>`, which has no form in JSON",
+    );
+    // A map is what is refused where its keys are.
+    let entry = "an entry in JSON has a name, and no such value is one";
+    says(
+        "map<Same<bool>, int>",
+        &format!("this is a map whose keys are `app.Same<bool>`; {entry}"),
+    );
+    says(
+        "Odd",
+        &format!("this is a map whose keys are `bool`; {entry}"),
+    );
+    says(
+        "[Odd]",
+        &format!("this `[app.Odd]` holds a map whose keys are `bool` in `app.Odd`; {entry}"),
+    );
+    // Such a key was refused before, and the record is not the map.
+    let mut own = world_despite(
+        "type Own { at: map<Own, int> }\nfn a(v: Own) -> Response { respond(v) }\n",
+        &["R-5.3-2"],
+    );
+    assert_eq!(
+        own.convert()[0].message(),
+        format!(
+            "this `app.Own` holds a map whose keys are `app.Own` in the field `at` of `app.Own`; \
+             {entry}"
+        )
+    );
+    // The place stands beside the part, and not behind what is said of it.
+    let handle = "which exists only while the program runs; JSON has nothing for that";
+    says(
+        "Never",
+        &format!(
+            "this `app.Never` holds something of the type `Response` in the field `of` of \
+             `app.Never`, {handle}"
+        ),
+    );
+    says(
+        "stream<Same<Response>>",
+        &format!("each item of this stream is something of the type `Response`, {handle}"),
+    );
+    says(
+        "stream<[Response]>",
+        &format!(
+            "each item of this stream, of the type `[Response]`, holds something of the type \
+             `Response`, {handle}"
+        ),
+    );
+    says(
+        "query<{ all: Never }>",
+        &format!(
+            "each entry that this query finds, of the type `{{ all: app.Never }}`, holds \
+             something of the type `Response` in the field `of` of `app.Never`, {handle}"
+        ),
+    );
+}
+
+/// Neither a name nor a pattern in a type makes a report long, whatever its
+/// characters are. `convert` measures them all.
+#[test]
+fn long_types_are_cut() {
+    let name = "n".repeat(3_000);
+    for one in ["x", "é", "名", "🐚"] {
+        let text = format!("str(re\"{}\")", one.repeat(200));
+        for ty in [
+            format!("({text}) -> int"),
+            format!("{{ {name}: {text}, run: ({text}) -> {text} }}"),
+            format!("[{{ {name}: ({text}) -> int }}]"),
+            format!("stream<{{ {name}: ({text}) -> int }}>"),
+            format!("query<Long{name}>"),
+            format!("({text})?"),
+        ] {
+            let mut world = world(&format!(
+                "type Long{name} {{ {name}: ({text}) -> int }}\n\
+                 fn a(v: {ty}) -> Response {{ respond(^v) }}\n"
+            ));
+            let reports = world.convert();
+            assert_eq!(reports.len(), 1, "{reports:#?}");
+            assert!(reports[0].message().contains('…'), "{reports:#?}");
+        }
+    }
+}
+
 /// Also alone, and as what a query finds: an interim reading.
 #[test]
 fn a_row_is_refused_wherever_it_is() {
@@ -355,6 +485,19 @@ fn a_form_is_refused_wherever_it_is() {
         let reports = refuses(ty, "R-13.1-2", row);
         assert_eq!(reports[0].code().to_string(), "RSP0007", "{ty}");
     }
+    // Those of an enum are in what a case has, and those of an error in its own.
+    for declaration in [
+        "error Held(form: Form<Wish>) -> 409",
+        "enum Held { none, one(form: Form<Wish>) }",
+    ] {
+        let mut own = world(&format!(
+            "type Wish {{ title: str }}\n{declaration}\n\
+             get \"/a\" {{ 1 }}\nfn f(v: Held) -> Response {{ respond(^v) }}\n"
+        ));
+        let reports = own.convert();
+        own.expect(&reports, &[("R-13.1-2", "v")]);
+        assert_eq!(reports[0].code().to_string(), "RSP0007", "{declaration}");
+    }
     // What stands before it in a type is said instead.
     let reports = refuses("{ a: Form<Wish>, b: secret }", "R-6.1-3", "Data");
     assert_eq!(reports[0].code().to_string(), "RSP0003");
@@ -416,6 +559,38 @@ fn nothing_is_said_of_what_was_refused_before() {
         assert_eq!(own.conversions(own.body("c")).len(), usize::from(n > 0));
         let root = own.body("route");
         assert_eq!(own.program.types.show(root.result).to_string(), "Response");
+    }
+}
+
+/// Nobody can write such a type, and a checker might still find one. As a
+/// whole `void` is an empty answer, and in something else it is no data.
+#[test]
+fn void_inside_of_a_type_is_no_data() {
+    type Form = fn(&mut Types) -> Ty;
+    let forms: [(Form, &str, &str); 3] = [
+        (|types| types.list(Ty::VOID), "Data", "this `[void]` holds"),
+        (
+            |types| types.stream(Ty::VOID),
+            "Stream",
+            "each item of this stream is",
+        ),
+        (
+            |types| types.query(Ty::VOID),
+            "Query reads waits",
+            "each entry that this query finds is",
+        ),
+    ];
+    for (form, row, start) in forms {
+        let mut own = three("int", true);
+        let ty = form(&mut own.program.types);
+        retype(&mut own, ty);
+        let reports = own.convert();
+        own.expect(&reports, &[("R-13.1-2", "v"); 3]);
+        assert_eq!(
+            reports[0].message(),
+            format!("{start} something of the type `void`; JSON has nothing for that")
+        );
+        is_converted(&own, "void", &[row; 3]);
     }
 }
 

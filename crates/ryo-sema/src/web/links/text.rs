@@ -134,7 +134,105 @@ impl<'w> Path<'w> {
     }
 }
 
+/// Whether the piece leads nowhere, whatever a route has in its place: it is
+/// empty, `.` or `..`.
+pub(super) fn fits_nothing(piece: Piece<'_>) -> bool {
+    piece == Piece::Literal("") || is_dots(piece)
+}
+
 /// Whether the piece is `.` or `..`.
-pub(super) fn is_dots(piece: Piece<'_>) -> bool {
+fn is_dots(piece: Piece<'_>) -> bool {
     matches!(piece, Piece::Literal("." | ".."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Written;
+    use crate::web::routes::Piece;
+    use std::borrow::Cow;
+
+    /// A character, or a hole.
+    type Atom = Option<char>;
+
+    /// The segments of a path, each as what it is made of: `None` if it is
+    /// none, and no segment for `/` alone.
+    fn segments(own: &[Atom]) -> Option<Vec<Vec<Atom>>> {
+        let [Some('/'), rest @ ..] = own else {
+            return None;
+        };
+        let has = |one: char| own.contains(&Some(one));
+        if rest.first() == Some(&Some('/')) || has('#') || has('\\') {
+            return None;
+        }
+        let end = rest.iter().position(|&atom| atom == Some('?'));
+        let path = &rest[..end.unwrap_or(rest.len())];
+        if path.is_empty() {
+            return Some(Vec::new());
+        }
+        let all: Vec<Vec<Atom>> = path
+            .split(|&atom| atom == Some('/'))
+            .map(<[Atom]>::to_vec)
+            .collect();
+        let is_mixed = |one: &Vec<Atom>| one.len() > 1 && one.contains(&None);
+        (!all.iter().any(is_mixed)).then_some(all)
+    }
+
+    #[test]
+    fn every_short_text_is_split_as_it_is_written() {
+        const LONGEST: usize = 7;
+        const ATOMS: [Atom; 8] = [
+            Some('/'),
+            Some('?'),
+            Some('#'),
+            Some('\\'),
+            Some('.'),
+            Some('a'),
+            Some('é'),
+            None,
+        ];
+        let mut count = 0;
+        for length in 0..=LONGEST {
+            for n in 0..ATOMS.len().pow(length as u32) {
+                let own: Vec<Atom> = (0..length)
+                    .map(|at| ATOMS[n / ATOMS.len().pow(at as u32) % ATOMS.len()])
+                    .collect();
+                let mut text = String::new();
+                let mut holes = Vec::new();
+                for atom in &own {
+                    match atom {
+                        Some(one) => text.push(*one),
+                        None => holes.push(text.len()),
+                    }
+                }
+                let written = Written {
+                    text: Cow::Owned(text),
+                    holes,
+                };
+                let path = written.path();
+                let expected = segments(&own);
+                let found = path.as_ref().map(|path| {
+                    path.pieces
+                        .iter()
+                        .map(|piece| match piece {
+                            Piece::Literal(text) => text.chars().map(Some).collect(),
+                            Piece::Hole => vec![None],
+                        })
+                        .collect::<Vec<Vec<Atom>>>()
+                });
+                assert_eq!(found, expected, "{own:?}");
+                count += usize::from(expected.is_some());
+                let (Some(path), Some(all)) = (path, expected) else {
+                    continue;
+                };
+                let has = |one: &[Atom]| all.iter().any(|own| own == one);
+                let dot = Some('.');
+                assert_eq!(path.has_dots(), has(&[dot]) || has(&[dot, dot]), "{own:?}");
+                assert_eq!(path.has_hole, has(&[None]), "{own:?}");
+                let before = own.split(|&atom| atom == Some('?')).next();
+                let before = before.unwrap_or_default().iter().flatten();
+                assert_eq!(path.text, before.collect::<String>(), "{own:?}");
+            }
+        }
+        assert!(count > 20_000, "{count} of them are paths");
+    }
 }

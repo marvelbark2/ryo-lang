@@ -261,7 +261,7 @@ impl Pass<'_> {
                     at,
                     written: &written,
                     pieces: &path.pieces,
-                    file: path.below_assets(),
+                    file: path.below_assets().filter(|_| !path.has_dots()),
                     in_test: self.is_test(body),
                     has_routes: !self.routes.all().is_empty(),
                     near: near.flatten(),

@@ -14,7 +14,6 @@ use ryo_sema::hir::{Body, BodyOwner, DefKind, ExprKind, ResultRow, Verb};
 use ryo_sig::Effect;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::time::{Duration, Instant};
 use support::{World, walked, world};
 
 /// What stands in front of the bodies of every program.
@@ -39,9 +38,6 @@ const BODIES: usize = 12;
 const NODES: usize = 60;
 /// How often each kind of outcome comes in all of them, at least.
 const LEAST: usize = 40;
-/// How long all may take. A machine that is too slow for them has tried fewer,
-/// which is no mistake of the code.
-const LIMIT: Duration = Duration::from_secs(40);
 
 /// SplitMix64.
 struct Dice(u64);
@@ -829,14 +825,8 @@ fn is_kept(before: &World, after: &World) {
 
 #[test]
 fn random_bodies_agree_with_the_model() {
-    let start = Instant::now();
     let mut all = Model::default();
-    let mut done = 0;
     for seed in 0..PROGRAMS as u64 {
-        if start.elapsed() > LIMIT {
-            break;
-        }
-        done += 1;
         let run = std::panic::catch_unwind(|| one(seed));
         match run {
             Ok(seen) => {
@@ -849,10 +839,6 @@ fn random_bodies_agree_with_the_model() {
                 std::panic::resume_unwind(why);
             }
         }
-    }
-    if done < PROGRAMS {
-        eprintln!("only {done} programs in {LIMIT:?}");
-        return;
     }
     let mut expected: Vec<String> = Vec::new();
     for how in ["as a result", "given"] {

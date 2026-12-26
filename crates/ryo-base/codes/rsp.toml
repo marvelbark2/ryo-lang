@@ -60,7 +60,7 @@ title = "an address that begins with none of the schemes"
 id = "RSP0010"
 rule = "R-13.5-4"
 severity = "error"
-title = "an address with nothing behind its scheme"
+title = "an address with no host, or with nothing behind its scheme"
 
 [[code]]
 id = "RSP0011"

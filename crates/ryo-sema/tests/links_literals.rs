@@ -6,8 +6,11 @@
 #[path = "results_support.rs"]
 mod support;
 
-use ryo_base::Diagnostic;
-use ryo_sema::hir::ExprKind;
+use ryo_base::{Diagnostic, Span, TextRange};
+use ryo_sema::hir::{
+    ExprKind, Literal, LiteralKind, Template, TemplateKind, TemplatePart, Text, Value,
+};
+use ryo_sema::ty::Ty;
 use support::{World, walked, world};
 
 const DEAD: &str = "R-13.5-3";
@@ -432,6 +435,140 @@ fn what_can_be_seen_to_be_wrong_is_said() {
     assert!(last.contains("Path.parse"), "{last}");
 }
 
+/// The text of a literal is its value where that is known already, and what
+/// the source says where it is not. Reports come by their places, whatever the
+/// order of the nodes is.
+#[test]
+fn a_value_that_is_known_goes_before_the_source() {
+    let mut own = world(
+        "get \"/kelp\" { 1 }\nget \"/reef/{weed}\" (weed: str) { 1 }\n\
+         fn one() -> Path { \"/kelp\" }\nfn all() -> [Path] { [\"/kelp\"] }\n",
+    );
+    let (one, all) = (own.body("one").result, own.body("all").result);
+    let file = own.body("all").span.file;
+    let at = |n: u32| Span::new(file, TextRange::at(n, 1));
+    let text = |text: &str, value: Option<&str>, n: u32| Text {
+        text: text.into(),
+        value: value.map(Into::into),
+        span: at(n),
+    };
+    own.rewrite("all", |edit, _| {
+        let mut items = Vec::new();
+        for (n, source, value) in [
+            // Each has a place before that of the last.
+            (90, "\"/x\"", Some("/kelp")),
+            (80, "\"/kelp\"", Some("/x")),
+            (70, "\"/kelp\"", None),
+            (60, "\"/y\"", None),
+        ] {
+            let literal = Literal {
+                kind: LiteralKind::Str,
+                text: source.into(),
+                value: value.map(|own| Value::Text(own.into())),
+            };
+            items.push(edit.add(one, at(n), ExprKind::Literal(literal)));
+        }
+        for (n, source, value) in [
+            (50, "/x/", Some("/reef/")),
+            (40, "/reef/", Some("/x/")),
+            (30, "/reef/", None),
+            (20, "/y/", None),
+        ] {
+            let hole = Literal {
+                kind: LiteralKind::Str,
+                text: "\"a\"".into(),
+                value: None,
+            };
+            let hole = edit.add(Ty::STR, at(n + 2), ExprKind::Literal(hole));
+            let parts = vec![
+                TemplatePart::Text(text(source, value, n + 1)),
+                TemplatePart::Hole(hole),
+            ];
+            let kind = TemplateKind::Str;
+            let template = ExprKind::Template(Template { kind, parts });
+            items.push(edit.add(one, at(n), template));
+        }
+        edit.add(all, at(100), ExprKind::List(items))
+    });
+    let reports = own.check(&[]);
+    let found: Vec<_> = reports
+        .iter()
+        .map(|one| (one.span().start(), one.message()))
+        .collect();
+    let expected = [
+        (20, "no route has the path `/y/{…}`"),
+        (40, "no route has the path `/x/{…}`"),
+        (60, "no route has the path `/y`"),
+        (80, "no route has the path `/x`"),
+    ];
+    assert_eq!(found, expected);
+    let mut led: Vec<_> = walked(own.body("all"))
+        .into_iter()
+        .filter(|(_, expr)| matches!(expr.kind, ExprKind::Link { .. }))
+        .map(|(_, expr)| expr.span.start())
+        .collect();
+    led.sort_unstable();
+    assert_eq!(led, [30, 50, 70, 90]);
+}
+
+/// Only what was looked for is said to be missing. Where a path has dots, no
+/// file was, whatever the directory has.
+#[test]
+fn no_file_is_missed_that_was_not_looked_for() {
+    for literal in ["\"/assets/../logo.svg\"", "\"/assets/./logo.svg\""] {
+        let report = dead(literal);
+        assert!(
+            report.message().starts_with("no route has the path"),
+            "{report:?}"
+        );
+        let all = report.hints().join("\n");
+        assert!(all.contains("`.` and `..` mean nothing"), "{all}");
+        assert!(!all.contains("assets;"), "{all}");
+        let asked = std::cell::Cell::new(false);
+        let reports = there(literal).check_with(true, &|_| {
+            asked.set(true);
+            true
+        });
+        assert_eq!(reports, [report]);
+        assert!(!asked.get(), "{literal}");
+    }
+}
+
+/// Nobody is told to declare a route that cannot be written, or that no
+/// request would reach.
+#[test]
+fn a_route_is_asked_for_only_where_one_can_be() {
+    let declare = "declare one with this path";
+    let long = |count: usize| format!("\"{}\"", "/a".repeat(count));
+    for (literal, can_be) in [
+        ("\"/\"", true),
+        ("\"/kelp\"", true),
+        ("\"/kelp/{a}?page=2\"", true),
+        ("\"/kelp/{a}?q=a b\"", true),
+        ("\"/名/%20\"", true),
+        ("\"/kelp/\"", false),
+        ("\"/a//b\"", false),
+        ("\"/a/..\"", false),
+        ("\"/./a\"", false),
+        ("\"/a b\"", false),
+        ("\"/a\\tb\"", false),
+        ("\"/a\\nb\"", false),
+        ("\"/a\\\"b\"", false),
+        ("\"/a\\u{7B}b\"", false),
+        ("\"/a\\u{7D}b\"", false),
+        (long(256).as_str(), true),
+        (long(257).as_str(), false),
+    ] {
+        let hints = hints("", literal);
+        let last = hints.last().expect("it says that there are none");
+        assert!(
+            last.starts_with("the program has no routes"),
+            "{literal}: {hints:?}"
+        );
+        assert_eq!(last.contains(declare), can_be, "{literal}: {hints:?}");
+    }
+}
+
 /// Dead links do not cost routes times links.
 #[test]
 fn only_a_hundred_reports_look_for_a_route() {
@@ -493,6 +630,59 @@ fn address(literal: &str, code: Option<&str>) {
             }
             None => assert_eq!(reports, [], "{literal}"),
         }
+    }
+}
+
+/// What is said about an address, with the hint.
+fn said(literal: &str) -> (String, String) {
+    let mut own = world(&format!("fn there(a: str) -> Url {{ ^{literal} }}\n"));
+    let reports = own.check(&[]);
+    own.expect(&reports, &[(URL, literal)]);
+    let [hint] = reports[0].hints() else {
+        panic!("it has one hint: {reports:?}");
+    };
+    (reports[0].message().to_owned(), hint.clone())
+}
+
+/// What is said is true of the address, and the hint is about its mistake.
+#[test]
+fn the_mistake_in_an_address_is_said() {
+    for scheme in ["http://", "https://"] {
+        for rest in ["", "/a", "?a", "#a", "/{a}"] {
+            let (message, hint) = said(&format!("\"{scheme}{rest}\""));
+            assert_eq!(message, format!("no host stands behind `{scheme}`"));
+            assert!(hint.contains("`https://example.com/`"), "{hint}");
+        }
+    }
+    let (message, hint) = said("\"mailto:\"");
+    assert_eq!(message, "nothing stands behind `mailto:`");
+    assert!(hint.contains("whom"), "{hint}");
+    let (message, hint) = said("\"tel:\"");
+    assert_eq!(message, "nothing stands behind `tel:`");
+    assert!(hint.contains("number"), "{hint}");
+    for (literal, part) in [
+        ("\"/kelp\"", "`absolute(…)`"),
+        ("\"/{a}\"", "`absolute(…)`"),
+        // The host of another place, and none in the program.
+        ("\"//a.test/x\"", "in front of the `//`"),
+        ("\"{a}\"", "`Url.parse(…)`"),
+        ("\"http{a}://b.test\"", "`Url.parse(…)`"),
+        ("\"https:/{a}\"", "`Url.parse(…)`"),
+        ("\"tel{a}\"", "`Url.parse(…)`"),
+        ("\"//{a}/x\"", "`Url.parse(…)`"),
+        ("\"//a{a}\"", "`Url.parse(…)`"),
+        ("\"//a.test/{a}\"", "in front of the `//`"),
+        ("\"HTTPS://a.test\"", "small letters"),
+        ("\"Mailto:{a}\"", "small letters"),
+        ("\"\"", "has to begin with one of these"),
+        ("\"http\"", "has to begin with one of these"),
+        ("\"https:/a.test\"", "has to begin with one of these"),
+        ("\"a.test/{a}\"", "has to begin with one of these"),
+        ("\"ftp://a.test\"", "has to begin with one of these"),
+        ("\"名名名名\"", "has to begin with one of these"),
+    ] {
+        let (_, hint) = said(literal);
+        assert!(hint.contains(part), "{literal}: {hint}");
     }
 }
 
@@ -621,5 +811,39 @@ fn long_names_are_cut() {
             hints[0].starts_with("the nearest is get `/xxx"),
             "{hints:?}"
         );
+    }
+}
+
+/// Neither does one of characters that take several bytes make it long, with
+/// as many hints as one report can have. `check` measures them all.
+#[test]
+fn long_paths_in_any_script_are_cut() {
+    for one in ["x", "é", "名", "🐚"] {
+        let long = one.repeat(3_000);
+        let (small, large) = (format!("é{long}"), format!("É{long}"));
+        let route = format!("get \"/assets/{small}/{long}/x\" {{ 1 }}\n");
+        for path in [
+            format!("/assets/{large}/{long}/"),
+            format!("/assets/{large}//{long}/y"),
+            format!("/{long}/../{long}//y"),
+            format!("/assets/{{p}}/{long}"),
+        ] {
+            let mut own = world(&format!(
+                "{route}fn there(p: str) -> Path {{ ^\"{path}\" }}\n\
+                 fn size(p: Path) -> int {{ 1 }}\n\
+                 test \"it\" {{ let p = \"a\"\n size(^\"{path}\") }}\n"
+            ));
+            let reports = own.check(&[]);
+            assert_eq!(reports.len(), 2, "{reports:?}");
+            for report in &reports {
+                let start = path
+                    .replace("{p}", "{…}")
+                    .chars()
+                    .take(60)
+                    .collect::<String>();
+                assert!(report.message().contains(&start), "{report:?}");
+                assert!(report.hints()[0].contains("`/assets/é"), "{report:?}");
+            }
+        }
     }
 }

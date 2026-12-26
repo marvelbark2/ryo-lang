@@ -1,22 +1,24 @@
 //! What is said about each link and each address that is wrong.
 
-use super::address::Fault;
+use super::address::{Fault, begins_scheme, has_capitals};
 use super::nearest::Near;
-use super::text::Written;
+use super::text::{Written, fits_nothing};
 use crate::hir::{DefKind, Program, RoutePath, Segment, Verb};
 use crate::web::results::shown;
-use crate::web::routes::{Piece, Route};
+use crate::web::routes::{MAX_SEGMENTS, Piece, Route};
 use ryo_base::{Diagnostic, Span, codes};
 
 /// How many characters of a path are shown.
 const PATH: usize = 160;
+/// How many of one segment, or of the name of a file.
+const WORD: usize = 60;
 
 /// A link that leads nowhere.
 pub(super) struct Dead<'a> {
     pub(super) at: Span,
     pub(super) written: &'a Written<'a>,
     pub(super) pieces: &'a [Piece<'a>],
-    /// The file below `/assets/` that it names, if it names one.
+    /// The file below `/assets/` that was looked for, if one was.
     pub(super) file: Option<&'a str>,
     /// Whether it stands in a test.
     pub(super) in_test: bool,
@@ -40,7 +42,11 @@ pub(super) fn nowhere(program: &Program, dead: &Dead<'_>) -> Diagnostic {
         report.push_hint(reason);
     }
     if !dead.has_routes && dead.file.is_none() {
-        report.push_hint("the program has no routes; declare one with this path");
+        report.push_hint(if can_be_declared(dead.pieces) {
+            "the program has no routes; declare one with this path"
+        } else {
+            "the program has no routes"
+        });
     }
     if dead.in_test {
         report.push_hint(
@@ -49,6 +55,17 @@ pub(super) fn nowhere(program: &Program, dead: &Dead<'_>) -> Diagnostic {
         );
     }
     report
+}
+
+/// Whether a route can be written that has this path. In a text more
+/// characters can stand than in the path of a route (§2.7).
+fn can_be_declared(pieces: &[Piece<'_>]) -> bool {
+    let is_none = |one: char| one.is_control() || " {}\"\\".contains(one);
+    pieces.len() <= MAX_SEGMENTS
+        && pieces.iter().all(|&piece| match piece {
+            Piece::Literal(text) => !fits_nothing(piece) && !text.contains(is_none),
+            Piece::Hole => true,
+        })
 }
 
 /// What can be seen to be wrong.
@@ -68,7 +85,7 @@ fn reasons(dead: &Dead<'_>) -> Vec<String> {
         reasons.push(format!(
             "there is no file `{}` among the assets; the names have to agree in every letter, \
              capitals too",
-            shown::name(file)
+            shown::short(file, WORD)
         ));
     }
     let Some(near) = &dead.near else {
@@ -82,14 +99,14 @@ fn reasons(dead: &Dead<'_>) -> Vec<String> {
         {
             reasons.push(format!(
                 "capitals count in a path: the route has `{}`",
-                shown::name(text)
+                shown::short(text, WORD)
             ))
         }
         (Some(Piece::Hole), Some(crate::web::routes::Segment::Literal(text))) => {
             reasons.push(format!(
                 "a value in braces fits only where the route has a parameter, and here it has \
                  the word `{}`",
-                shown::name(text)
+                shown::short(text, WORD)
             ));
         }
         _ => {}
@@ -110,7 +127,7 @@ fn with_holes(written: &Written<'_>) -> String {
         from = hole;
     }
     text.push_str(&written.text[from..end]);
-    shown::cut(text, PATH)
+    shown::short(text, PATH)
 }
 
 /// A route by its verb and its full path, as somebody would write it.
@@ -135,7 +152,7 @@ fn route(program: &Program, route: &Route) -> String {
         text.push('/');
         let name = |name: &crate::ty::Name| shown::name(program.types.text(name.symbol));
         match segment {
-            Segment::Literal { text: own, .. } => text.push_str(&shown::name(own)),
+            Segment::Literal { text: own, .. } => text.push_str(&shown::short(own, WORD)),
             Segment::Param { name: own, field } => {
                 text.push('{');
                 text.push_str(&name(own));
@@ -155,7 +172,7 @@ fn route(program: &Program, route: &Route) -> String {
     if text.is_empty() {
         text.push('/');
     }
-    format!("{verb} `{}`", shown::cut(text, PATH))
+    format!("{verb} `{}`", shown::short(text, PATH))
 }
 
 /// An address that is none.
@@ -165,22 +182,32 @@ pub(super) fn address(at: Span, written: &Written<'_>, fault: Fault) -> Diagnost
             let message = "an address begins with `http://`, `https://`, `mailto:` or `tel:`";
             let report = Diagnostic::new(codes::RSP0009, at, message);
             let start = written.start();
-            report.with_hint(if start.starts_with('/') {
+            let ends_in_host = |rest: &str| !rest.contains(['/', '?', '#']);
+            let ends_early =
+                begins_scheme(start) || start.strip_prefix("//").is_some_and(ends_in_host);
+            report.with_hint(if ends_early && !written.holes.is_empty() {
+                "write the scheme as text, and behind `http://` and `https://` the host too; for \
+                 an address that is only known when the program runs there is `Url.parse(…)`"
+            } else if start.starts_with("//") {
+                "write the scheme in front of the `//`, as in `https://example.com/`"
+            } else if start.starts_with('/') {
                 "a place in the program itself is a `Path`; `absolute(…)` makes an address of one"
-            } else if start.is_empty() && !written.holes.is_empty() {
-                "write the scheme and the host as text; for an address that is only known when \
-                 the program runs there is `Url.parse(…)`"
+            } else if has_capitals(start) {
+                "write the scheme in small letters"
             } else {
-                "write the scheme in front, in small letters"
+                "the text has to begin with one of these, letter for letter"
             })
         }
         Fault::Nothing(scheme) => {
-            let message = format!("nothing stands behind `{scheme}`");
-            let hint = match scheme {
-                "mailto:" => "write whom it is for, as in `mailto:mail@example.com`",
-                "tel:" => "write the number, as in `tel:+15550100`",
-                _ => "write the host, as in `https://example.com/`",
+            let (what, hint) = match scheme {
+                "mailto:" => (
+                    "nothing",
+                    "write whom it is for, as in `mailto:mail@example.com`",
+                ),
+                "tel:" => ("nothing", "write the number, as in `tel:+15550100`"),
+                _ => ("no host", "write it, as in `https://example.com/`"),
             };
+            let message = format!("{what} stands behind `{scheme}`");
             Diagnostic::new(codes::RSP0010, at, message).with_hint(hint)
         }
         Fault::Host => {

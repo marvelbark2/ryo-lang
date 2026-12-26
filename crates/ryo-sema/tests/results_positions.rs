@@ -6,7 +6,7 @@
 #[path = "results_support.rs"]
 mod support;
 
-use ryo_sema::hir::{Body, ExprKind, StmtKind};
+use ryo_sema::hir::{Body, ExprKind, Node, StmtKind, WalkEvent};
 use support::{World, walked, world};
 
 const ROW: &str = "R-6.1-3";
@@ -52,20 +52,20 @@ fn ends_as_response(world: &World, body: &Body) {
     let show = |ty| types.show(ty).to_string();
     assert_eq!(show(body.result), "Response");
     let mut places = vec![body.root];
-    for (_, stmt) in body.stmts().iter() {
-        if let StmtKind::Return(Some(value)) = stmt.kind {
-            places.push(value);
+    let mut walk = body.walk();
+    while let Some(event) = walk.next() {
+        // What a lambda gives back is no result of the route.
+        if let WalkEvent::Enter(Node::Stmt(stmt)) = event
+            && walk.lambda().is_none()
+            && let StmtKind::Return(value) = body.stmt(stmt).kind
+        {
+            places.push(value.expect("one without a value got a node"));
         }
     }
-    let reached: Vec<_> = walked(body).into_iter().map(|(id, _)| id).collect();
-    for place in places.into_iter().filter(|place| reached.contains(place)) {
+    for place in places {
         let ty = show(body.expr(place).ty);
-        let is_in_a_lambda = !matches!(ty.as_str(), "Response" | "<never>");
-        assert!(
-            !is_in_a_lambda || place != body.root,
-            "{ty}: {}",
-            world.text
-        );
+        let is_one = matches!(ty.as_str(), "Response" | "<never>" | "<error>");
+        assert!(is_one, "{ty}: {}", world.text);
     }
 }
 
@@ -497,6 +497,14 @@ fn a_function_is_reported_once() {
         places,
         [own.marks[0], own.marks[1], own.marks[0], own.marks[1]]
     );
+    // There is one for each type, and all have both nodes, whether or not
+    // something was said about them.
+    let bodies = own.program.bodies().iter();
+    let instances = bodies.filter(|(_, body)| !body.type_args.is_empty());
+    let mut nodes: Vec<_> = instances.map(|(_, body)| own.conversions(body)).collect();
+    // The defaults of `respond` belong to a type as well and have none.
+    nodes.retain(|own| !own.is_empty());
+    assert_eq!(nodes, vec![["Data `value`", "Data `more`"]; 5]);
 }
 
 /// A value with an error behind it says no more, and neither do places of the

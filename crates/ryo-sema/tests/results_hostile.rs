@@ -275,6 +275,8 @@ fn calls_can_be_deep() {
 #[test]
 fn a_list_and_a_map_of_links_can_be_long() {
     small(|| {
+        // So many that a step for each pair of them would not end in time.
+        const LONG: usize = 5 * MANY;
         let mut world = world(&format!(
             "{ROUTES}fn all() -> [Path] {{ [\"/kelp\"] }}\n\
              fn named() -> map<str, Path> {{ [\"x\": \"/kelp\"] }}\n\
@@ -283,7 +285,7 @@ fn a_list_and_a_map_of_links_can_be_long() {
         let there = path(&world, "one");
         let list = path(&world, "all");
         world.rewrite("all", |edit, _| {
-            let each = (0..MANY).map(|n| {
+            let each = (0..LONG).map(|n| {
                 literal(
                     edit,
                     there,
@@ -293,24 +295,134 @@ fn a_list_and_a_map_of_links_can_be_long() {
                 )
             });
             let each = each.collect();
-            let span = at(edit, MANY);
+            let span = at(edit, LONG);
             edit.add(list, span, ExprKind::List(each))
         });
         let map = path(&world, "named");
         world.rewrite("named", |edit, _| {
-            let each = (0..MANY).map(|n| {
+            let each = (0..LONG).map(|n| {
                 let key = literal(edit, Ty::STR, n, LiteralKind::Str, &format!("\"{n}\""));
                 let to = format!("\"/deep/{n}/x\"");
-                (key, literal(edit, there, MANY + n, LiteralKind::Str, &to))
+                (key, literal(edit, there, LONG + n, LiteralKind::Str, &to))
             });
             let each = each.collect();
-            let span = at(edit, MANY);
+            let span = at(edit, LONG);
             edit.add(map, span, ExprKind::Map(each))
         });
         assert_eq!(world.check(&[]), []);
-        assert_eq!(links(&world, "all"), MANY);
-        assert_eq!(links(&world, "named"), MANY);
+        assert_eq!(links(&world, "all"), LONG);
+        assert_eq!(links(&world, "named"), LONG);
     });
+}
+
+/// Links at every place of a parent that is changed as a whole, and in parents
+/// inside of such parents. No text says all of this: a `Path` is no key.
+#[test]
+fn a_link_can_stand_at_every_place() {
+    let mut world = world(&format!(
+        "{ROUTES}fn there() -> Path {{ \"/kelp\" }}\n\
+         fn fails() -> Path {{ throw NotFound(\"x\") }}\n"
+    ));
+    let there = path(&world, "there");
+    let library = ryo_sema::calls::library::library_def(&world.program, "Error");
+    let mut all = 0;
+    world.rewrite("there", |edit, types| {
+        let error = types.declared(library.expect("the library has it"), &[]);
+        let list = types.list(there);
+        let lists = types.list(list);
+        let map = types.map(there, lists);
+        let mut link = |edit: &mut Edit<'_>| {
+            all += 1;
+            literal(edit, there, all, LiteralKind::Str, "\"/kelp\"")
+        };
+        let mut next = 1_000;
+        let mut put = |edit: &mut Edit<'_>, ty: Ty, kind: ExprKind| {
+            next += 1;
+            let span = at(edit, next);
+            edit.add(ty, span, kind)
+        };
+        let mut entries = Vec::new();
+        for _ in 0..2 {
+            let mut inner = Vec::new();
+            for count in [2, 0, 1] {
+                let each = (0..count).map(|_| link(edit)).collect();
+                inner.push(put(edit, list, ExprKind::List(each)));
+            }
+            let value = put(edit, lists, ExprKind::List(inner));
+            entries.push((link(edit), value));
+        }
+        let map_value = put(edit, map, ExprKind::Map(entries));
+        let pat = edit.add_pat(map, at(edit, 2_000), PatKind::Wildcard);
+        let first = edit.add_stmt(
+            at(edit, 2_001),
+            StmtKind::Let {
+                pat,
+                ty: None,
+                value: map_value,
+            },
+        );
+        // `catch` around a `match`, whose subject is a link as well.
+        let bodies = vec![link(edit), link(edit)];
+        let subject = link(edit);
+        let own = arms(edit, there, bodies);
+        let operand = put(edit, there, ExprKind::Match { subject, arms: own });
+        let bodies = vec![link(edit), link(edit)];
+        let handler = Handler::Arms(arms(edit, error, bodies));
+        let caught = put(edit, there, ExprKind::Catch { operand, handler });
+        let bodies = vec![link(edit)];
+        let handler = Handler::Arms(arms(edit, error, bodies));
+        let operand = link(edit);
+        let outer = put(edit, there, ExprKind::Catch { operand, handler });
+        let pat = edit.add_pat(there, at(edit, 2_002), PatKind::Wildcard);
+        let second = edit.add_stmt(
+            at(edit, 2_003),
+            StmtKind::Let {
+                pat,
+                ty: None,
+                value: outer,
+            },
+        );
+        // A hole that is a link, in one that is another.
+        let mut hole = link(edit);
+        for n in 0..3 {
+            all += 1;
+            let parts = vec![
+                TemplatePart::Text(Text {
+                    text: "/reef/".into(),
+                    value: None,
+                    span: at(edit, 3_000 + n),
+                }),
+                TemplatePart::Hole(hole),
+            ];
+            let kind = TemplateKind::Str;
+            hole = put(edit, there, ExprKind::Template(Template { kind, parts }));
+        }
+        let pat = edit.add_pat(there, at(edit, 2_004), PatKind::Wildcard);
+        let third = edit.add_stmt(
+            at(edit, 2_005),
+            StmtKind::Let {
+                pat,
+                ty: None,
+                value: hole,
+            },
+        );
+        let block = Block {
+            stmts: vec![first, second, third],
+            value: Some(caught),
+        };
+        put(edit, there, ExprKind::Block(block))
+    });
+    assert_eq!(world.check(&[]), []);
+    assert_eq!(links(&world, "there"), all);
+    // Each literal is inside of one, and there is no other.
+    for (_, expr) in walked(world.body("there")) {
+        if let ExprKind::Link { literal, .. } = expr.kind {
+            let kind = &world.body("there").expr(literal).kind;
+            assert!(matches!(kind, ExprKind::Literal(_) | ExprKind::Template(_)));
+            all -= 1;
+        }
+    }
+    assert_eq!(all, 0);
 }
 
 #[test]
@@ -417,6 +529,35 @@ fn many_links_can_lead_nowhere() {
             100
         );
         assert_eq!(world.check_with(false, &|_| false), []);
+    });
+}
+
+/// An alias that stands for itself was refused before, and as the key of a map
+/// it is followed no further.
+#[test]
+fn an_alias_can_stand_for_itself() {
+    small(|| {
+        for (names, count) in [
+            ("type One = One\n", 1),
+            ("type One = Two\ntype Two = One\n", 1),
+            ("type One = Two(1..3)\ntype Two = One\n", 1),
+            ("type One<T> = Two<T>\ntype Two<T> = One<[T]>\n", 1),
+        ] {
+            let one = if names.contains('<') {
+                "One<int>"
+            } else {
+                "One"
+            };
+            let mut own = world_despite(
+                &format!(
+                    "{names}type Holds {{ at: map<{one}, int> }}\n\
+                     fn a(v: map<{one}, int>) -> Response {{ respond(v) }}\n\
+                     fn b(v: Holds) -> Response {{ respond(v) }}\n"
+                ),
+                &vec![""; count],
+            );
+            assert_eq!(own.convert(), [], "{names}");
+        }
     });
 }
 

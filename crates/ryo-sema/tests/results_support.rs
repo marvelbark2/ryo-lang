@@ -1818,6 +1818,14 @@ fn literal(kind: LiteralKind, token: &SyntaxToken) -> Literal {
 
 // ── What the tests ask ─────────────────────────────────────────────────────
 
+/// The first report that is too long to be read, together with its hints.
+fn too_long(reports: &[Diagnostic]) -> Option<&Diagnostic> {
+    reports.iter().find(|one| {
+        let hints: usize = one.hints().iter().map(|hint| hint.len()).sum();
+        one.message().len() + hints >= 1200
+    })
+}
+
 impl World {
     /// Runs `convert`, twice: the second time nothing happens.
     pub fn convert(&mut self) -> Vec<Diagnostic> {
@@ -1826,7 +1834,7 @@ impl World {
         let before = self.program.clone();
         assert_eq!(results::convert(&mut self.program), []);
         assert_eq!(self.program.bodies(), before.bodies());
-        assert!(reports.iter().all(|one| one.message().len() < 1200));
+        assert_eq!(too_long(&reports), None);
         reports
     }
 
@@ -1855,7 +1863,7 @@ impl World {
         let before = self.program.clone();
         assert_eq!(run(self), reports);
         assert_eq!(self.program.bodies(), before.bodies());
-        assert!(reports.iter().all(|one| one.message().len() < 1200));
+        assert_eq!(too_long(&reports), None);
         reports
     }
 

@@ -13,16 +13,12 @@ mod support;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::time::{Duration, Instant};
 use support::world;
 
-/// How many programs are drawn, if there is time for all of them.
+/// How many programs are drawn.
 const PROGRAMS: usize = 400;
 /// How often each kind of outcome comes in all of them, at least.
 const LEAST: usize = 40;
-/// How long all may take. A machine that is too slow for them has tried fewer,
-/// which is no mistake of the code.
-const LIMIT: Duration = Duration::from_secs(40);
 /// The files below the directory of the assets.
 const FILES: &[&str] = &["reef", "A", "a/b", "logo.svg", "a b", "", ".", "%41"];
 
@@ -534,7 +530,11 @@ fn hints(segments: &[Segment], routes: &[Route], looks: bool) -> Vec<String> {
     } else if has("") {
         hints.push("two `/` in a row".to_owned());
     }
-    let is_file = |one: &Segment| *one != Segment::Hole;
+    // With dots in it no file was looked for.
+    let is_file = |one: &Segment| match one {
+        Segment::Text(text) => text != "." && text != "..",
+        Segment::Hole => false,
+    };
     if segments.len() > 1
         && segments[0] == Segment::Text("assets".to_owned())
         && segments.iter().all(is_file)
@@ -589,14 +589,8 @@ fn fault(own: &[Atom]) -> Option<&'static str> {
 
 #[test]
 fn random_links_agree_with_the_model() {
-    let start = Instant::now();
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    let mut done = 0;
     for seed in 0..PROGRAMS as u64 {
-        if start.elapsed() > LIMIT {
-            break;
-        }
-        done += 1;
         match std::panic::catch_unwind(|| one(seed)) {
             Ok(one) => {
                 for (what, count) in one {
@@ -608,10 +602,6 @@ fn random_links_agree_with_the_model() {
                 std::panic::resume_unwind(why);
             }
         }
-    }
-    if done < PROGRAMS {
-        eprintln!("only {done} programs in {LIMIT:?}");
-        return;
     }
     let expected = [
         "a route",

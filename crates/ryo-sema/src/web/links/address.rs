@@ -16,10 +16,26 @@ const OTHERS: [&str; 2] = ["mailto:", "tel:"];
 pub(super) enum Fault {
     /// It begins with none of the schemes.
     Scheme,
-    /// Nothing stands behind this scheme that could be reached.
+    /// Nothing stands behind this scheme that could be reached: no host, or
+    /// nothing at all if it is one without.
     Nothing(&'static str),
     /// Its host has a hole in it, or right behind it.
     Host,
+}
+
+/// Whether one of the schemes begins with this text, or is it.
+pub(super) fn begins_scheme(start: &str) -> bool {
+    let mut all = HOSTS.iter().chain(&OTHERS);
+    all.any(|scheme| scheme.starts_with(start))
+}
+
+/// Whether it begins with one of the schemes but for capitals in it.
+pub(super) fn has_capitals(start: &str) -> bool {
+    let mut all = HOSTS.iter().chain(&OTHERS);
+    all.any(|scheme| {
+        let own = start.get(..scheme.len());
+        own.is_some_and(|own| own != *scheme && own.eq_ignore_ascii_case(scheme))
+    })
 }
 
 /// What is wrong with it, if anything is.
