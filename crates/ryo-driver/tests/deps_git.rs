@@ -921,6 +921,11 @@ fn a_git_that_does_not_end_is_stopped() {
             ),
             "fatal: why",
         ),
+        // What is read late is not lost.
+        (
+            instead_of(" fetch ", "(sleep 0.6; echo 'fatal: at last' >&2) & exit 7"),
+            "fatal: at last",
+        ),
     ] {
         let mut git = alone();
         git.program = script(&place.at("git"), &text);

@@ -112,12 +112,11 @@ const PIN: &str = "refs/ryo/pin";
 /// How often the size of the directory is looked at.
 const LOOK: Duration = Duration::from_millis(100);
 
-/// How long to wait for the end of its output after git itself has ended.
+/// How long to wait for the end of what it wrote after git itself has ended.
+/// All of it is in the pipes by then, but on a busy machine it takes a while
+/// until somebody has read it. A connection that `ssh` keeps for the next call
+/// keeps the pipe for the errors too, so this is what a failed call may cost.
 const GRACE: Duration = Duration::from_secs(2);
-
-/// How long to wait for the end of its errors, which are only shown. A
-/// connection that `ssh` keeps for the next call keeps this pipe too.
-const SHORT_GRACE: Duration = Duration::from_millis(200);
 
 /// How many of the last lines of the errors are shown.
 const LINES: usize = 12;
@@ -542,22 +541,22 @@ impl Running {
             pause = (pause * 2).min(Duration::from_millis(20));
         };
         // What it wrote before it ended is still in the pipes.
-        let wait_for = |ear: &Ear, limit: Duration| {
-            let limit = Instant::now() + limit;
+        let wait_for = |ear: &Ear| {
+            let limit = Instant::now() + GRACE;
             while !ear.heard().ended && Instant::now() < limit {
                 thread::sleep(Duration::from_millis(1));
             }
             ear.heard().ended
         };
         if !status.success() {
-            wait_for(&self.errors, SHORT_GRACE);
+            wait_for(&self.errors);
             // One that writes too much may end because nobody reads it.
             self.check_what_it_writes(output)?;
             let mut error = self.failed(&status.to_string());
             error.status = Some(status);
             return Err(error);
         }
-        let is_whole = output.is_none_or(|ear| wait_for(ear, GRACE));
+        let is_whole = output.is_none_or(wait_for);
         self.check(output)?;
         if !is_whole {
             return Err(self.failed("its output did not end"));
