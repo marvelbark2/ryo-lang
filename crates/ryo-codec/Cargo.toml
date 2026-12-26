@@ -25,3 +25,9 @@ rustix = { workspace = true, features = ["time"] }
 [[bench]]
 name = "form"
 harness = false
+
+# The Bench line of T-CD-01, with criterion: a record of twelve fields, to JSON
+# and from it.
+[[bench]]
+name = "json"
+harness = false
