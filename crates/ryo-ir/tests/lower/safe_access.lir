@@ -1,0 +1,83 @@
+fn f0 "name" function src1:2:31 direct (t13? borrow) -> (t4?) ; "Owner"?, "str"?
+  r0: ref t13? ; "Owner"?
+  r1: own t4? ; "str"?
+  r2: t0 ; "bool"
+  r3: ref t13 ; "Owner"
+  r4: ref t4 ; "str"
+  r5: ref t4? ; "str"?
+  r6: ref t4? ; "str"?
+b0:
+  r2 = is_null r0
+  branch r2, b2, b1
+b1:
+  r3 = from_nullable r0 @ src1:2:33
+  r4 = field_get r3, .0
+  r5 = to_nullable r4
+  r1 = retain r5
+  jump b3
+b2:
+  r6 = const k0 ; null
+  r1 = retain r6
+  jump b3
+b3:
+  return (r1)
+
+fn f1 "nick" function src1:4:30 direct (t13? borrow) -> (t4) ; "Owner"?, "str"
+  r0: ref t13? ; "Owner"?
+  r1: own t4? ; "str"?
+  r2: t0 ; "bool"
+  r3: ref t13 ; "Owner"
+  r4: ref t4? ; "str"?
+  r5: ref t4? ; "str"?
+  r6: own t4 ; "str"
+  r7: t0 ; "bool"
+  r8: ref t4 ; "str"
+b0:
+  r2 = is_null r0
+  branch r2, b2, b1
+b1:
+  r3 = from_nullable r0 @ src1:4:32
+  r4 = field_get r3, .1
+  r1 = retain r4
+  jump b3
+b2:
+  r5 = const k0 ; null
+  r1 = retain r5
+  jump b3
+b3:
+  r7 = is_null r1
+  branch r7, b5, b4
+b4:
+  r6 = from_nullable move r1 @ src1:4:32
+  jump b6
+b5:
+  release r1
+  r8 = const k1 ; "nobody"
+  r6 = retain r8
+  jump b6
+b6:
+  return (r6)
+
+fn f2 "both" function src1:6:31 direct (t13? borrow) -> (t1?) ; "Owner"?, "int"?
+  r0: ref t13? ; "Owner"?
+  r1: t1? ; "int"?
+  r2: t0 ; "bool"
+  r3: ref t13 ; "Owner"
+  r4: ref t4 ; "str"
+  r5: t1 ; "int"
+  r6: t1? ; "int"?
+b0:
+  r2 = is_null r0
+  branch r2, b2, b1
+b1:
+  r3 = from_nullable r0 @ src1:6:33
+  r4 = field_get r3, .0
+  r5 = call_native n0, < -> t1>, (r4) @ src1:6:40 ; "t_len", "int"
+  r1 = to_nullable r5
+  jump b3
+b2:
+  r6 = const k2 ; null
+  r1 = copy r6
+  jump b3
+b3:
+  return (r1)

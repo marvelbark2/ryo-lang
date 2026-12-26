@@ -1,0 +1,129 @@
+fn f0 "made" function src1:4:32 direct (t4 borrow) -> (t13) ; "str", "Address"
+  r0: ref t4 ; "str"
+  r1: own t13 ; "Address"
+  r2: ref t4 ; "str"
+  r3: own t4 ; "str"
+  r4: own t4 ; "str"
+b0:
+  r2 = const k0 ; "Rive"
+  r3 = retain r0
+  r4 = retain r2
+  r1 = new_object t13, {r3, r4, absent} ; "Address"
+  return (r1)
+
+fn f1 "moved" function src1:6:46 direct (t13 borrow, t4 borrow) -> (t13) ; "Address", "str", "Address"
+  r0: ref t13 ; "Address"
+  r1: ref t4 ; "str"
+  r2: ref t4 ; "str"
+  r3: own t13 ; "Address"
+  r4: own t4 ; "str"
+  r5: own t4 ; "str"
+b0:
+  r2 = const k1 ; "Otter"
+  r4 = retain r2
+  r5 = retain r1
+  r3 = new_object t13, {r0.0, r4, r5} ; "Address"
+  return (r3)
+
+fn f2 "person" function src1:8:31 direct (t4 borrow) -> (t14) ; "str", "Person"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: ref t4 ; "str"
+  r3: own t13 ; "Address"
+  r4: ref t4 ; "str"
+  r5: own t4 ; "str"
+  r6: own t4 ; "str"
+  r7: own t4 ; "str"
+  r8: own t14 ; "Person"
+  r9: t1 ; "int"
+  r10: own t4 ; "str"
+b0:
+  r1 = const k2 ; "Quay"
+  r2 = const k3 ; "left"
+  r4 = const k0 ; "Rive"
+  r5 = retain r1
+  r6 = retain r4
+  r7 = retain r2
+  r3 = new_object t13, {r5, r6, r7} ; "Address"
+  r9 = const k4 ; 7
+  r10 = retain r0
+  r8 = new_object t14, {r10, r9, r3} ; "Person"
+  return (r8)
+
+fn f3 "renamed" function src1:10:36 direct (t14 borrow) -> (t15) ; "Person", "Named"
+  r0: ref t14 ; "Person"
+  r1: own t15 ; "Named"
+  r2: ref t4 ; "str"
+  r3: own t4 ; "str"
+b0:
+  r2 = const k5 ; "Dr"
+  r3 = retain r2
+  r1 = new_object t15, {r0.0, r3, absent} ; "Named"
+  return (r1)
+
+fn f4 "told" function src1:12:30 direct (t13 borrow) -> (t4) ; "Address", "str"
+  r0: ref t13 ; "Address"
+  r1: ref t4 ; "str"
+  r2: ref t4 ; "str"
+  r3: ref t4? ; "str"?
+  r4: own t4 ; "str"
+  r5: t0 ; "bool"
+  r6: ref t4 ; "str"
+  r7: ref t4 ; "str"
+  r8: own t4 ; "str"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r0, .1
+  r3 = field_get r0, .2
+  r5 = is_null r3
+  branch r5, b2, b1
+b1:
+  r6 = from_nullable r3 @ src1:12:62
+  r4 = retain r6
+  jump b3
+b2:
+  r7 = const k6 ; "-"
+  r4 = retain r7
+  jump b3
+b3:
+  r8 = text_build [r1, k7, r2, k7, r4] @ src1:12:32 owned (r4) ; ", ", ", "
+  release r4
+  return (r8)
+
+fn f5 "all" function src1:14:30 direct (t14 borrow) -> (t4) ; "Person", "str"
+  r0: ref t14 ; "Person"
+  r1: ref t4 ; "str"
+  r2: t1 ; "int"
+  r3: ref t13 ; "Address"
+  r4: own t4 ; "str"
+  r5: own t4 ; "str"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r0, .1
+  r3 = field_get r0, .2
+  r4 = call f4, (r3) @ src1:15:31 ; "told"
+  r5 = text_build [r1, k8, r2, k8, r4] @ src1:15:2 owned (r4) ; " ", " "
+  release r4
+  return (r5)
+
+fn f6 "Address.town" added src1:0:40 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k0 ; "Rive"
+  r1 = retain r0
+  return (r1)
+
+fn f7 "Person.age" added src1:1:36 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k4 ; 7
+  return (r0)
+
+fn f8 "Named.title" added src1:2:37 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k5 ; "Dr"
+  r1 = retain r0
+  return (r1)

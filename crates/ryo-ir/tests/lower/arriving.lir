@@ -1,0 +1,111 @@
+fn f0 "total" function src1:2:49 suspending (t13 borrow, t1 borrow) -> (t1) ; "stream<int>", "int", "int"
+  r0: ref t13 ; "stream<int>"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: own reader(t13) ; "stream<int>"
+  r4: t0 ; "bool"
+  r5: t1? ; "int"?
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: t0 ; "bool"
+  r11: t1 ; "int"
+  r12: t0 ; "bool"
+  r13: t1 ; "int"
+b0:
+  r2 = const k0 ; 0
+  r3 = reader_open r0
+  jump b1
+b1:
+  r4, r5 = reader_next r3 @ src1:4:2 owned (r3) live (r1, r2, r3)
+  branch r4, b2, b3
+b2:
+  signal_check deliver @ src1:4:2 owned (r3) live (r1, r2, r3, r5)
+  r6 = from_nullable r5 @ src1:4:2 owned (r3)
+  r7 = lt r1, r6
+  branch r7, b6, b7
+b3:
+  jump b4
+b4:
+  release r3
+  return (r2)
+b5:
+  r9 = const k0 ; 0
+  r10 = lt r6, r9
+  branch r10, b11, b12
+b6:
+  r8 = copy r2
+  jump b9
+b7:
+  jump b5
+b8:
+  return (r8)
+b9:
+  release r3
+  jump b8
+b10:
+  r11 = const k0 ; 0
+  r12 = eq r6, r11
+  branch r12, b14, b15
+b11:
+  jump b1
+b12:
+  jump b10
+b13:
+  r13 = int_add r2, r6 @ src1:8:4 owned (r3)
+  r2 = copy r13
+  jump b1
+b14:
+  jump b4
+b15:
+  jump b13
+
+fn f1 "longest" function src1:13:38 suspending (t15 borrow) -> (t4) ; "query<Book>", "str"
+  r0: ref t15 ; "query<Book>"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: t1 ; "int"
+  r4: own reader(t15) ; "query<Book>"
+  r5: t0 ; "bool"
+  r6: own t14? ; "Book"?
+  r7: own t14 ; "Book"
+  r8: t1 ; "int"
+  r9: t0 ; "bool"
+  r10: t1 ; "int"
+  r11: ref(r7) t4 ; "str"
+  r12: own t4 ; "str"
+b0:
+  r1 = const k1 ; ""
+  r2 = retain r1
+  r3 = const k0 ; 0
+  r4 = reader_open r0
+  jump b1
+b1:
+  r5, r6 = reader_next r4 @ src1:16:2 owned (r2, r4) live (r2, r3, r4)
+  branch r5, b2, b3
+b2:
+  signal_check deliver @ src1:16:2 owned (r2, r4, r6) live (r2, r3, r4, r6)
+  r7 = from_nullable move r6 @ src1:16:2 owned (r2, r4)
+  r8 = field_get r7, .2
+  r9 = lt r3, r8
+  branch r9, b6, b7
+b3:
+  release r6
+  jump b4
+b4:
+  release r4
+  return (r2)
+b5:
+  release r7
+  jump b1
+b6:
+  r10 = field_get r7, .2
+  r3 = copy r10
+  r11 = field_get r7, .1
+  r12 = retain r11
+  release r2
+  r2 = move r12
+  jump b5
+b7:
+  jump b5

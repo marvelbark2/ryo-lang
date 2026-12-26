@@ -1,0 +1,559 @@
+fn f0 "number" function src1:2:25 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+  r4: ref t4 ; "str"
+  r5: t1 ; "int"
+  r6: t0 ; "bool"
+  r7: t1 ; "int"
+  r8: t0 ; "bool"
+  r9: ref t4 ; "str"
+  r10: t1 ; "int"
+  r11: t0 ; "bool"
+  r12: t1 ; "int"
+  r13: t0 ; "bool"
+  r14: ref t4 ; "str"
+  r15: t1 ; "int"
+  r16: t0 ; "bool"
+  r17: t1 ; "int"
+  r18: t0 ; "bool"
+  r19: ref t4 ; "str"
+  r20: t1 ; "int"
+  r21: t0 ; "bool"
+  r22: ref t4 ; "str"
+  r23: ref t4 ; "str"
+b0:
+  jump b2
+b1:
+  return (r1)
+b2:
+  r2 = const k0 ; 0
+  r3 = eq r0, r2
+  branch r3, b3, b4
+b3:
+  r4 = const k1 ; "none"
+  r1 = retain r4
+  jump b1
+b4:
+  r5 = const k2 ; -1
+  r6 = eq r0, r5
+  branch r6, b6, b7
+b5:
+  r9 = const k4 ; "one"
+  r1 = retain r9
+  jump b1
+b6:
+  jump b5
+b7:
+  r7 = const k3 ; 1
+  r8 = eq r0, r7
+  branch r8, b8, b9
+b8:
+  jump b5
+b9:
+  r10 = const k5 ; 2
+  r11 = le r10, r0
+  branch r11, b10, b11
+b10:
+  r12 = const k6 ; 9
+  r13 = le r0, r12
+  branch r13, b12, b11
+b11:
+  r15 = const k8 ; 10
+  r16 = le r15, r0
+  branch r16, b13, b14
+b12:
+  r14 = const k7 ; "few"
+  r1 = retain r14
+  jump b1
+b13:
+  r17 = const k9 ; 20
+  r18 = lt r0, r17
+  branch r18, b15, b14
+b14:
+  r20 = const k0 ; 0
+  r21 = lt r0, r20
+  branch r21, b16, b17
+b15:
+  r19 = const k10 ; "some"
+  r1 = retain r19
+  jump b1
+b16:
+  r22 = const k11 ; "less"
+  r1 = retain r22
+  jump b1
+b17:
+  jump b18
+b18:
+  r23 = const k12 ; "many"
+  r1 = retain r23
+  jump b1
+
+fn f1 "price" function src1:13:28 direct (t2 borrow) -> (t1) ; "decimal", "int"
+  r0: t2 ; "decimal"
+  r1: t1 ; "int"
+  r2: t2 ; "decimal"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t2 ; "decimal"
+  r6: t0 ; "bool"
+  r7: t2 ; "decimal"
+  r8: t0 ; "bool"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+b0:
+  jump b2
+b1:
+  return (r1)
+b2:
+  r2 = const k13 ; 0.5
+  r3 = eq r0, r2
+  branch r3, b3, b4
+b3:
+  r4 = const k3 ; 1
+  r1 = copy r4
+  jump b1
+b4:
+  r5 = const k14 ; 1
+  r6 = le r5, r0
+  branch r6, b5, b6
+b5:
+  r7 = const k15 ; 2
+  r8 = lt r0, r7
+  branch r8, b7, b6
+b6:
+  r10 = const k16 ; 3
+  r1 = copy r10
+  jump b1
+b7:
+  r9 = const k5 ; 2
+  r1 = copy r9
+  jump b1
+
+fn f2 "text" function src1:21:24 direct (t4? borrow) -> (t1) ; "str"?, "int"
+  r0: ref t4? ; "str"?
+  r1: t1 ; "int"
+  r2: ref t4 ; "str"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: ref t4 ; "str"
+  r6: t0 ; "bool"
+  r7: t1 ; "int"
+  r8: ref t4 ; "str"
+  r9: t0 ; "bool"
+  r10: ref t4 ; "str"
+  r11: t0 ; "bool"
+  r12: t1 ; "int"
+  r13: ref t4 ; "str"
+  r14: t1 ; "int"
+b0:
+  jump b2
+b1:
+  return (r1)
+b2:
+  r3 = is_null r0
+  branch r3, b4, b3
+b3:
+  r2 = from_nullable r0 @ src1:22:2
+  jump b5
+b4:
+  r4 = const k0 ; 0
+  r1 = copy r4
+  jump b1
+b5:
+  r5 = const k17 ; "a"
+  r6 = eq r2, r5
+  branch r6, b6, b7
+b6:
+  r7 = const k3 ; 1
+  r1 = copy r7
+  jump b1
+b7:
+  r8 = const k18 ; "b"
+  r9 = eq r2, r8
+  branch r9, b9, b10
+b8:
+  r12 = const k5 ; 2
+  r1 = copy r12
+  jump b1
+b9:
+  jump b8
+b10:
+  r10 = const k19 ; "c"
+  r11 = eq r2, r10
+  branch r11, b11, b12
+b11:
+  jump b8
+b12:
+  r13 = from_nullable r0 @ src1:26:13
+  r14 = call_native n0, < -> t1>, (r13) @ src1:26:13 ; "t_len", "int"
+  r1 = copy r14
+  jump b1
+
+fn f3 "listed" function src1:30:28 direct (t13 borrow) -> (t1) ; "[int]", "int"
+  r0: ref t13 ; "[int]"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t0 ; "bool"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t0 ; "bool"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+  r19: t0 ; "bool"
+  r20: t1 ; "int"
+  r21: t1 ; "int"
+  r22: t0 ; "bool"
+  r23: t1 ; "int"
+  r24: t1 ; "int"
+  r25: t1 ; "int"
+  r26: t1 ; "int"
+  r27: t1 ; "int"
+  r28: t0 ; "bool"
+  r29: t1 ; "int"
+  r30: t1 ; "int"
+  r31: t1 ; "int"
+  r32: t0 ; "bool"
+  r33: t1 ; "int"
+  r34: t1 ; "int"
+  r35: own t13 ; "[int]"
+  r36: t1 ; "int"
+  r37: t1 ; "int"
+  r38: t1 ; "int"
+  r39: t1 ; "int"
+  r40: t1 ; "int"
+  r41: t1 ; "int"
+  r42: ref t4 ; "str"
+b0:
+  jump b3
+b1:
+  return (r1)
+b2:
+  r42 = const k21 ; "no arm of a `match` fits"
+  fault internal, r42 @ src1:31:2
+b3:
+  r2 = len r0
+  r3 = const k0 ; 0
+  r4 = eq r2, r3
+  branch r4, b4, b5
+b4:
+  r5 = const k0 ; 0
+  r1 = copy r5
+  jump b1
+b5:
+  r6 = len r0
+  r7 = const k3 ; 1
+  r8 = eq r6, r7
+  branch r8, b6, b7
+b6:
+  r9 = const k0 ; 0
+  r10 = list_get r0, r9, proved=false @ src1:33:5
+  r1 = copy r10
+  jump b1
+b7:
+  r11 = len r0
+  r12 = const k5 ; 2
+  r13 = eq r11, r12
+  branch r13, b8, b9
+b8:
+  r14 = const k0 ; 0
+  r15 = list_get r0, r14, proved=false @ src1:34:5
+  r16 = const k3 ; 1
+  r17 = list_get r0, r16, proved=false @ src1:34:8
+  r18 = const k3 ; 1
+  r19 = eq r15, r18
+  branch r19, b10, b9
+b9:
+  r20 = len r0
+  r21 = const k5 ; 2
+  r22 = le r21, r20
+  branch r22, b11, b12
+b10:
+  r1 = copy r17
+  jump b1
+b11:
+  r23 = const k0 ; 0
+  r24 = list_get r0, r23, proved=false @ src1:35:5
+  r25 = const k3 ; 1
+  r26 = list_get r0, r25, proved=false @ src1:35:8
+  r27 = const k5 ; 2
+  r28 = eq r26, r27
+  branch r28, b13, b12
+b12:
+  r30 = len r0
+  r31 = const k3 ; 1
+  r32 = le r31, r30
+  branch r32, b14, b15
+b13:
+  r29 = int_neg r24 @ src1:35:19
+  r1 = copy r29
+  jump b1
+b14:
+  r33 = const k0 ; 0
+  r34 = list_get r0, r33, proved=false @ src1:36:5
+  r36 = const k3 ; 1
+  r37 = len r0
+  r35 = list_slice r0, r36, r37, inclusive=false @ src1:36:4
+  r38 = const k20 ; 100
+  r39 = int_mul r34, r38 @ src1:36:20 owned (r35)
+  r40 = call_native n1, <t1 -> t1>, (r35) @ src1:36:30 owned (r35) ; "t_len_2", "int", "int"
+  r41 = int_add r39, r40 @ src1:36:20 owned (r35)
+  r1 = copy r41
+  release r35
+  jump b1
+b15:
+  jump b2
+
+fn f4 "entry" function src1:40:26 direct (t14 borrow) -> (t4) ; "Entry", "str"
+  r0: ref t14 ; "Entry"
+  r1: own t4 ; "str"
+  r2: ref t4 ; "str"
+  r3: t0 ; "bool"
+  r4: t1? ; "int"?
+  r5: t1 ; "int"
+  r6: ref t4 ; "str"
+  r7: t0 ; "bool"
+  r8: own t4 ; "str"
+  r9: t0 ; "bool"
+  r10: t1? ; "int"?
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t0 ; "bool"
+  r14: t1 ; "int"
+  r15: t0 ; "bool"
+  r16: ref t4 ; "str"
+  r17: ref t13 ; "[int]"
+  r18: t1 ; "int"
+  r19: t1 ; "int"
+  r20: t0 ; "bool"
+  r21: t1 ; "int"
+  r22: t1 ; "int"
+  r23: own t4 ; "str"
+  r24: ref t4 ; "str"
+b0:
+  jump b2
+b1:
+  return (r1)
+b2:
+  r2 = field_get r0, .0
+  r3 = field_present r0, .1
+  branch r3, b3, b4
+b3:
+  r4 = field_get r0, .1
+  r5 = from_nullable r4 @ src1:42:16
+  r6 = const k17 ; "a"
+  r7 = eq r2, r6
+  branch r7, b5, b4
+b4:
+  r9 = field_present r0, .1
+  branch r9, b6, b7
+b5:
+  r8 = text_build [k17, r5] @ src1:42:27 ; "a"
+  r1 = move r8
+  jump b1
+b6:
+  r10 = field_get r0, .1
+  r11 = from_nullable r10 @ src1:43:6
+  r12 = const k3 ; 1
+  r13 = le r12, r11
+  branch r13, b8, b7
+b7:
+  r17 = field_get r0, .2
+  r18 = len r17
+  r19 = const k5 ; 2
+  r20 = eq r18, r19
+  branch r20, b10, b11
+b8:
+  r14 = const k16 ; 3
+  r15 = le r11, r14
+  branch r15, b9, b7
+b9:
+  r16 = const k7 ; "few"
+  r1 = retain r16
+  jump b1
+b10:
+  r21 = const k3 ; 1
+  r22 = list_get r17, r21, proved=false @ src1:44:16
+  r23 = text_build [k22, r22] @ src1:44:27 ; "last "
+  r1 = move r23
+  jump b1
+b11:
+  r24 = field_get r0, .0
+  r1 = retain r24
+  jump b1
+
+fn f5 "flag" function src1:49:24 direct (t0 borrow) -> (t1) ; "bool", "int"
+  r0: t0 ; "bool"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t0 ; "bool"
+  r6: t0 ; "bool"
+  r7: t1 ; "int"
+  r8: ref t4 ; "str"
+b0:
+  jump b3
+b1:
+  return (r1)
+b2:
+  r8 = const k21 ; "no arm of a `match` fits"
+  fault internal, r8 @ src1:49:26
+b3:
+  r2 = const k23 ; true
+  r3 = eq r0, r2
+  branch r3, b4, b5
+b4:
+  r4 = const k3 ; 1
+  r1 = copy r4
+  jump b1
+b5:
+  r5 = const k24 ; false
+  r6 = eq r0, r5
+  branch r6, b6, b7
+b6:
+  r7 = const k0 ; 0
+  r1 = copy r7
+  jump b1
+b7:
+  jump b2
+
+fn f6 "maybe" function src1:51:26 direct (t4? borrow) -> (t0) ; "str"?, "bool"
+  r0: ref t4? ; "str"?
+  r1: t0 ; "bool"
+  r2: t0 ; "bool"
+  r3: t0 ; "bool"
+  r4: t0 ; "bool"
+b0:
+  r2 = is_null r0
+  branch r2, b4, b2
+b1:
+  r3 = const k23 ; true
+  r1 = copy r3
+  jump b3
+b2:
+  r4 = const k24 ; false
+  r1 = copy r4
+  jump b3
+b3:
+  return (r1)
+b4:
+  jump b1
+
+fn f7 "is_few" function src1:53:26 direct (t1 borrow) -> (t0) ; "int", "bool"
+  r0: t1 ; "int"
+  r1: t0 ; "bool"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t0 ; "bool"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: t0 ; "bool"
+  r9: t0 ; "bool"
+b0:
+  r2 = const k5 ; 2
+  r3 = le r2, r0
+  branch r3, b6, b5
+b1:
+  r8 = const k23 ; true
+  r1 = copy r8
+  jump b3
+b2:
+  r9 = const k24 ; false
+  r1 = copy r9
+  jump b3
+b3:
+  return (r1)
+b4:
+  jump b1
+b5:
+  r6 = const k26 ; 7
+  r7 = eq r0, r6
+  branch r7, b8, b2
+b6:
+  r4 = const k25 ; 4
+  r5 = le r0, r4
+  branch r5, b7, b5
+b7:
+  jump b4
+b8:
+  jump b4
+
+fn f8 "from_before" function src1:55:30 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t0 ; "bool"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t0 ; "bool"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t0 ; "bool"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: t0 ; "bool"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+b0:
+  r1 = copy r0
+  r3 = copy r1
+  jump b2
+b1:
+  return (r2)
+b2:
+  r4 = const k0 ; 0
+  r5 = eq r3, r4
+  branch r5, b3, b4
+b3:
+  r6 = const k0 ; 0
+  r2 = copy r6
+  jump b1
+b4:
+  r7 = const k3 ; 1
+  r8 = eq r3, r7
+  branch r8, b5, b6
+b5:
+  r9 = const k5 ; 2
+  r1 = copy r9
+  r10 = const k27 ; 5
+  r11 = lt r10, r0
+  branch r11, b7, b8
+b6:
+  jump b9
+b7:
+  r12 = const k3 ; 1
+  r2 = copy r12
+  jump b1
+b8:
+  jump b9
+b9:
+  r13 = const k5 ; 2
+  r14 = eq r3, r13
+  branch r14, b10, b11
+b10:
+  r15 = const k5 ; 2
+  r2 = copy r15
+  jump b1
+b11:
+  r16 = const k8 ; 10
+  r17 = int_mul r3, r16 @ src1:61:14
+  r18 = int_add r17, r1 @ src1:61:14
+  r2 = copy r18
+  jump b1

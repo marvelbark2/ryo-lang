@@ -2398,8 +2398,11 @@ dependencies = [
 name = "ryo-vm"
 version = "0.2.0-dev"
 dependencies = [
+ "ryo-base",
  "ryo-ir",
+ "ryo-plan",
  "ryo-rt",
+ "ryo-sema",
 ]
 
 [[package]]

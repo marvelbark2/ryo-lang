@@ -1,0 +1,101 @@
+fn f0 "taken" function src1:2:30 direct (t13 borrow) -> (t4) ; "Berth", "str"
+  r0: ref t13 ; "Berth"
+  r1: ref t4 ; "str"
+  r2: t1 ; "int"
+  r3: ref t4? ; "str"?
+  r4: own t4 ; "str"
+  r5: t0 ; "bool"
+  r6: ref t4 ; "str"
+  r7: ref t4 ; "str"
+  r8: own t4 ; "str"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r0, .1
+  r3 = field_get r0, .2
+  r5 = is_null r3
+  branch r5, b2, b1
+b1:
+  r6 = from_nullable r3 @ src1:4:13
+  r4 = retain r6
+  jump b3
+b2:
+  r7 = const k0 ; "-"
+  r4 = retain r7
+  jump b3
+b3:
+  r8 = text_build [r1, r2, r4] @ src1:4:2 owned (r4)
+  release r4
+  return (r8)
+
+fn f1 "pair" function src1:7:26 direct (t14 borrow) -> (t1) ; "[int]", "int"
+  r0: ref t14 ; "[int]"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: ref t4 ; "str"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+b0:
+  r1 = len r0
+  r2 = const k1 ; 2
+  r3 = eq r1, r2
+  branch r3, b1, b2
+b1:
+  r4 = const k2 ; 0
+  r5 = list_get r0, r4, proved=false @ src1:8:7
+  r6 = const k3 ; 1
+  r7 = list_get r0, r6, proved=false @ src1:8:10
+  jump b3
+b2:
+  r8 = const k4 ; "the list has another length"
+  fault index, r8 @ src1:8:6
+b3:
+  r9 = const k5 ; 10
+  r10 = int_mul r5, r9 @ src1:9:2
+  r11 = int_add r10, r7 @ src1:9:2
+  return (r11)
+
+fn f2 "most" function src1:12:29 direct (t15 borrow) -> (t1) ; "[str]", "int"
+  r0: ref t15 ; "[str]"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: ref t4 ; "str"
+  r6: own t15 ; "[str]"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: ref t4 ; "str"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: t1 ; "int"
+b0:
+  r1 = len r0
+  r2 = const k3 ; 1
+  r3 = le r2, r1
+  branch r3, b1, b2
+b1:
+  r4 = const k2 ; 0
+  r5 = list_get r0, r4, proved=false @ src1:13:7
+  r7 = const k3 ; 1
+  r8 = len r0
+  r6 = list_slice r0, r7, r8, inclusive=false @ src1:13:6
+  jump b3
+b2:
+  r9 = const k4 ; "the list has another length"
+  fault index, r9 @ src1:13:6
+b3:
+  r10 = call_native n0, < -> t1>, (r5) @ src1:14:2 owned (r6) ; "t_len", "int"
+  r11 = const k5 ; 10
+  r12 = int_mul r10, r11 @ src1:14:2 owned (r6)
+  r13 = call_native n1, <t4 -> t1>, (r6) @ src1:14:21 owned (r6) ; "t_len_2", "str", "int"
+  r14 = int_add r12, r13 @ src1:14:2 owned (r6)
+  release r6
+  return (r14)

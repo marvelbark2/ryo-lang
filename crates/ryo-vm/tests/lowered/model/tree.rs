@@ -1,0 +1,389 @@
+//! The programs of the model: a small part of the language with types.
+
+use std::cell::Cell;
+
+/// The line and the column at which something begins, from 0, in characters.
+pub type At = (u32, u32);
+
+/// The types. [`TYPES`] declares those that have a name.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Ty {
+    Int,
+    Str,
+    Bool,
+    /// `int(0..99)`
+    Small,
+    /// `[int]`
+    Ints,
+    /// `[int](..4)`
+    Few,
+    /// `[str]`
+    Texts,
+    /// `[[int]]`
+    Rows,
+    /// `[Item]`
+    Items,
+    /// `map<str, int>`
+    Ages,
+    Item,
+    Span,
+    Crate,
+    Shape,
+    /// `int?`
+    MaybeInt,
+    /// `str?`
+    MaybeStr,
+    /// `Item?`
+    MaybeItem,
+    /// `(int) -> int`
+    Fun,
+}
+
+/// The declarations, and for each type a function that tells a value.
+pub const TYPES: &str = r#"type Small = int(0..99)
+type Few = [int](..4)
+type Item { name: str, size: Small, xs: [int], note?: str }
+type Span {
+  low: int
+  high: int
+  require low <= high else "low above high"
+}
+type Crate {
+  item: Item
+  items: [Item]
+  span: Span
+  few: Few
+  require span.high < 50 else "too high"
+}
+enum Shape { dot, circle(radius: int), box(item: Item, high: int), owned(shape: Shape, by: str?) }
+
+fn tell_int(x: int) -> str { "{x}" }
+fn tell_str(x: str) -> str { x }
+fn tell_bool(x: bool) -> str { if x { "yes" } else { "no" } }
+fn tell_ints(xs: [int]) -> str {
+  var out = "["
+  for x in xs { out += "{x}," }
+  out + "]"
+}
+fn tell_texts(xs: [str]) -> str {
+  var out = "["
+  for x in xs { out += "{x}," }
+  out + "]"
+}
+fn tell_rows(xs: [[int]]) -> str {
+  var out = "["
+  for x in xs { out += "{tell_ints(x)}," }
+  out + "]"
+}
+fn tell_items(xs: [Item]) -> str {
+  var out = "["
+  for x in xs { out += "{tell_item(x)}," }
+  out + "]"
+}
+fn tell_ages(ages: map<str, int>) -> str {
+  var out = "["
+  for name, age in ages { out += "{name}={age}," }
+  out + "]"
+}
+fn tell_item(x: Item) -> str { "({x.name} {x.size} {tell_ints(x.xs)} {tell_maybe_str(x.note)})" }
+fn tell_span(x: Span) -> str { "({x.low} {x.high})" }
+fn tell_crate(x: Crate) -> str {
+  "({tell_item(x.item)} {tell_items(x.items)} {tell_span(x.span)} {tell_ints(x.few)})"
+}
+fn tell_shape(x: Shape) -> str {
+  match x {
+    .dot => "dot"
+    .circle(radius) => "circle {radius}"
+    .box(item, high) => "box {tell_item(item)} {high}"
+    .owned(shape, by) => "owned ({tell_shape(shape)}) {tell_maybe_str(by)}"
+  }
+}
+fn tell_maybe_int(x: int?) -> str { if x == null { "null" } else { "some {x!}" } }
+fn tell_maybe_str(x: str?) -> str { if x == null { "null" } else { "some {x!}" } }
+fn tell_maybe_item(x: Item?) -> str { if x == null { "null" } else { "some {tell_item(x!)}" } }
+"#;
+
+/// The name of a field, and its type. That of an optional one is the nullable
+/// type that reading it gives.
+pub type Field = (&'static str, Ty);
+
+pub const NOTE: &str = "note";
+
+impl Ty {
+    /// Its fields, if it is a record.
+    pub fn fields(self) -> &'static [Field] {
+        match self {
+            Ty::Item => &[
+                ("name", Ty::Str),
+                ("size", Ty::Small),
+                ("xs", Ty::Ints),
+                (NOTE, Ty::MaybeStr),
+            ],
+            Ty::Span => &[("low", Ty::Int), ("high", Ty::Int)],
+            Ty::Crate => &[
+                ("item", Ty::Item),
+                ("items", Ty::Items),
+                ("span", Ty::Span),
+                ("few", Ty::Few),
+            ],
+            _ => &[],
+        }
+    }
+
+    /// The type of its elements, if it is a list.
+    pub fn element(self) -> Option<Ty> {
+        Some(match self {
+            Ty::Ints | Ty::Few => Ty::Int,
+            Ty::Texts => Ty::Str,
+            Ty::Rows => Ty::Ints,
+            Ty::Items => Ty::Item,
+            _ => return None,
+        })
+    }
+
+    /// Without its condition.
+    pub fn base(self) -> Ty {
+        match self {
+            Ty::Small => Ty::Int,
+            Ty::Few => Ty::Ints,
+            other => other,
+        }
+    }
+
+    pub fn written(self) -> &'static str {
+        match self {
+            Ty::Int => "int",
+            Ty::Str => "str",
+            Ty::Bool => "bool",
+            Ty::Small => "Small",
+            Ty::Ints => "[int]",
+            Ty::Few => "Few",
+            Ty::Texts => "[str]",
+            Ty::Rows => "[[int]]",
+            Ty::Items => "[Item]",
+            Ty::Ages => "map<str, int>",
+            Ty::Item => "Item",
+            Ty::Span => "Span",
+            Ty::Crate => "Crate",
+            Ty::Shape => "Shape",
+            Ty::MaybeInt => "int?",
+            Ty::MaybeStr => "str?",
+            Ty::MaybeItem => "Item?",
+            Ty::Fun => "(int) -> int",
+        }
+    }
+
+    /// The function of [`TYPES`] that tells a value of it.
+    pub fn teller(self) -> &'static str {
+        match self {
+            Ty::Int | Ty::Small => "tell_int",
+            Ty::Str => "tell_str",
+            Ty::Bool => "tell_bool",
+            Ty::Ints | Ty::Few => "tell_ints",
+            Ty::Texts => "tell_texts",
+            Ty::Rows => "tell_rows",
+            Ty::Items => "tell_items",
+            Ty::Ages => "tell_ages",
+            Ty::Item => "tell_item",
+            Ty::Span => "tell_span",
+            Ty::Crate => "tell_crate",
+            Ty::Shape => "tell_shape",
+            Ty::MaybeInt => "tell_maybe_int",
+            Ty::MaybeStr => "tell_maybe_str",
+            Ty::MaybeItem => "tell_maybe_item",
+            Ty::Fun => panic!("a function is not told"),
+        }
+    }
+}
+
+/// The payloads of the cases of `Shape`.
+pub const CASES: [(&str, &[Field]); 4] = [
+    ("dot", &[]),
+    ("circle", &[("radius", Ty::Int)]),
+    ("box", &[("item", Ty::Item), ("high", Ty::Int)]),
+    ("owned", &[("shape", Ty::Shape), ("by", Ty::MaybeStr)]),
+];
+
+/// A name: a number of its own in the function.
+pub type Name = u32;
+
+#[derive(Debug)]
+pub struct Expr {
+    /// Its own type, before it becomes what its place wants.
+    pub ty: Ty,
+    pub kind: Kind,
+    /// Written by the printer.
+    pub at: Cell<At>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Op {
+    Add,
+    Sub,
+    Mul,
+    /// `int(a / b)`
+    Div,
+    Rem,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cmp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(Debug)]
+pub enum Kind {
+    Int(i64),
+    Str(&'static str),
+    Bool(bool),
+    Null,
+    Local(Name),
+    Arith(Op, Box<[Expr; 2]>),
+    Concat(Box<[Expr; 2]>),
+    Neg(Box<Expr>),
+    Not(Box<Expr>),
+    Compare(Cmp, Box<[Expr; 2]>),
+    IsNull(Box<Expr>, bool),
+    And(Box<[Expr; 2]>),
+    Or(Box<[Expr; 2]>),
+    /// `x in xs`, for a list or a map.
+    In(Box<[Expr; 2]>),
+    /// `x in a..b`
+    Between(Box<[Expr; 3]>, bool),
+    Is(Box<Expr>, Pat),
+    OrElse(Box<[Expr; 2]>),
+    Field(Box<Expr>, &'static str),
+    /// `x?.f`
+    Safe(Box<Expr>, &'static str),
+    Index(Box<[Expr; 2]>),
+    Slice(Box<[Expr; 3]>, bool),
+    List(Vec<Expr>),
+    /// The keys are texts, each once.
+    Map(Vec<(&'static str, Expr)>),
+    /// The record whose fields are taken first, and those that are given.
+    Record(Option<Box<Expr>>, Vec<(&'static str, Expr)>),
+    Case(usize, Vec<Expr>),
+    /// Texts and holes.
+    Template(Vec<Result<&'static str, Expr>>),
+    If(Box<Expr>, Block, Block),
+    Block(Block),
+    Match(Box<Expr>, Vec<Arm>),
+    Call(usize, Vec<Expr>),
+    /// A function value that has a name.
+    CallLocal(Name, Box<Expr>),
+    Lambda(Name, Box<Expr>),
+    Len(Box<Expr>),
+    /// `xs.pop()`
+    Pop(Place),
+}
+
+#[derive(Debug, Default)]
+pub struct Block {
+    pub stmts: Vec<Stmt>,
+    /// Its value; without one it is of a statement, or never comes to its end.
+    pub value: Option<Box<Expr>>,
+}
+
+#[derive(Debug)]
+pub struct Arm {
+    pub pat: Pat,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+#[derive(Debug)]
+pub enum Pat {
+    Any,
+    Bind(Name),
+    Null,
+    Int(i64),
+    Str(&'static str),
+    Range(i64, i64, bool),
+    /// The fields that are written, each by its name.
+    Case(usize, Vec<(&'static str, Pat)>),
+    Record(Vec<(&'static str, Pat)>),
+    /// The items, and `...` with or without a name.
+    List(Vec<Pat>, Option<Option<Name>>),
+    Or(Vec<Pat>),
+}
+
+#[derive(Debug)]
+pub struct Place {
+    pub root: Name,
+    /// The type of the root.
+    pub root_ty: Ty,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Debug)]
+pub enum Step {
+    /// To a field, of a record of this type.
+    Field(Ty, Field),
+    /// To an element, which has this type.
+    Element(Expr, Ty),
+    /// To an entry of a map.
+    Entry(Expr),
+}
+
+impl Place {
+    /// The type of what stands there.
+    pub fn ty(&self) -> Ty {
+        self.steps.last().map_or(self.root_ty, |step| match step {
+            Step::Field(_, (_, ty)) | Step::Element(_, ty) => *ty,
+            Step::Entry(_) => Ty::Int,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct Stmt {
+    pub kind: S,
+    /// Written by the printer.
+    pub at: Cell<At>,
+}
+
+#[derive(Debug)]
+pub enum S {
+    Let(Name, Ty, Expr),
+    /// A pattern that takes a record or a list apart, and where it stands.
+    Take(Pat, Expr, Cell<At>),
+    Var(Name, Ty, Expr),
+    Assign(Place, Option<Op>, Expr),
+    Push(Place, Expr),
+    /// Writes a value of a type down.
+    Log(Ty, Expr),
+    /// An expression whose value is not used.
+    Unused(Expr),
+    If(Expr, Block, Option<Block>),
+    Match(Expr, Vec<Arm>),
+    /// Goes round while the counter is below the number, and the condition
+    /// holds. The counter is a variable that only this statement writes.
+    While(Name, i64, Expr, Block),
+    /// The names, the sequence, the body.
+    Each(Option<Name>, Name, Expr, Block),
+    Entries(Name, Name, Expr, Block),
+    Range(Name, Box<[Expr; 2]>, bool, Block),
+    Return(Expr),
+    Break,
+    Continue,
+}
+
+#[derive(Debug)]
+pub struct Func {
+    pub params: Vec<(Name, Ty)>,
+    pub result: Ty,
+    pub body: Block,
+}
+
+/// The functions; each calls only those before it. The last one is the
+/// program.
+#[derive(Debug)]
+pub struct Program {
+    pub funcs: Vec<Func>,
+    pub args: Vec<Expr>,
+}

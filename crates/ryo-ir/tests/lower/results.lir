@@ -1,0 +1,223 @@
+fn f0 "route" entry src1:4:18 direct () -> (t16) ; "Response"
+  r0: ref t4 ; "str"
+  r1: own t16 ; "Response"
+b0:
+  r0 = const k0 ; "pong"
+  r1 = run_plan p4, (r0) @ src1:4:20
+  return (r1)
+
+fn f1 "route~2" entry src1:6:19 direct () -> (t16) ; "Response"
+  r0: t20 ; "Level"
+  r1: own t16 ; "Response"
+b0:
+  r0 = const k1 ; "Level" 1
+  r1 = run_plan p6, (r0) @ src1:6:21
+  return (r1)
+
+fn f2 "route~3" entry src1:8:21 suspending () -> (t16) ; "Response"
+  r0: own t16 ; "Response"
+b0:
+  call_wait f3, () @ src1:8:23 ; "rest"
+  r0 = run_plan p7, () @ src1:8:23
+  return (r0)
+
+fn f3 "rest" function src1:10:10 suspending () -> ()
+  r0: t8 ; "duration"
+b0:
+  r0 = const k2 ; 1000us
+  call_native_wait n0, <>, (r0) @ src1:10:12 ; "t_pause"
+  return ()
+
+fn f4 "record" function src1:12:34 direct (t13 borrow) -> (t16) ; "Item", "Response"
+  r0: ref t13 ; "Item"
+  r1: own t16 ; "Response"
+  r2: t1 ; "int"
+  r3: own t16 ; "Response"
+b0:
+  r1 = run_plan p8, (r0) @ src1:12:44
+  r2 = const k3 ; 200
+  r3 = call_native n1, <t16 -> t16>, (r1, r2) @ src1:12:36 owned (r1) ; "t_respond", "Response", "Response"
+  release r1
+  return (r3)
+
+fn f5 "whole_list" function src1:14:41 direct (t14 borrow) -> (t16) ; "[Item]", "Response"
+  r0: ref t14 ; "[Item]"
+  r1: own t16 ; "Response"
+  r2: t1 ; "int"
+  r3: own t16 ; "Response"
+b0:
+  r1 = run_plan p9, (r0) @ src1:14:51
+  r2 = const k4 ; 201
+  r3 = call_native n1, <t16 -> t16>, (r1, r2) @ src1:14:43 owned (r1) ; "t_respond", "Response", "Response"
+  release r1
+  return (r3)
+
+fn f6 "already" function src1:16:41 direct (t16 borrow) -> (t16) ; "Response", "Response"
+  r0: ref t16 ; "Response"
+  r1: t1 ; "int"
+  r2: own t16 ; "Response"
+b0:
+  r1 = const k3 ; 200
+  r2 = call_native n1, <t16 -> t16>, (r0, r1) @ src1:16:43 ; "t_respond", "Response", "Response"
+  return (r2)
+
+fn f7 "markup" function src1:18:34 suspending (t10 borrow) -> (t16) ; "html", "Response"
+  r0: ref t10 ; "html"
+  r1: own t16 ; "Response"
+  r2: t1 ; "int"
+  r3: own t16 ; "Response"
+b0:
+  r1 = run_plan_wait p10, (r0) @ src1:18:44
+  r2 = const k3 ; 200
+  r3 = call_native n1, <t16 -> t16>, (r1, r2) @ src1:18:36 owned (r1) ; "t_respond", "Response", "Response"
+  release r1
+  return (r3)
+
+fn f8 "numbers" function src1:20:41 direct (t17 borrow) -> (t16) ; "stream<int>", "Response"
+  r0: ref t17 ; "stream<int>"
+  r1: own t16 ; "Response"
+  r2: t1 ; "int"
+  r3: own t16 ; "Response"
+b0:
+  r1 = run_plan p12, (r0) @ src1:20:51
+  r2 = const k3 ; 200
+  r3 = call_native n1, <t16 -> t16>, (r1, r2) @ src1:20:43 owned (r1) ; "t_respond", "Response", "Response"
+  release r1
+  return (r3)
+
+fn f9 "items" function src1:22:40 direct (t18 borrow) -> (t16) ; "stream<Item>", "Response"
+  r0: ref t18 ; "stream<Item>"
+  r1: own t16 ; "Response"
+  r2: t1 ; "int"
+  r3: own t16 ; "Response"
+b0:
+  r1 = run_plan p13, (r0) @ src1:22:50
+  r2 = const k3 ; 200
+  r3 = call_native n1, <t16 -> t16>, (r1, r2) @ src1:22:42 owned (r1) ; "t_respond", "Response", "Response"
+  release r1
+  return (r3)
+
+fn f10 "page" function src1:24:39 direct (t19 borrow) -> (t16) ; "stream<html>", "Response"
+  r0: ref t19 ; "stream<html>"
+  r1: own t16 ; "Response"
+  r2: t1 ; "int"
+  r3: own t16 ; "Response"
+b0:
+  r1 = run_plan p14, (r0) @ src1:24:49
+  r2 = const k3 ; 200
+  r3 = call_native n1, <t16 -> t16>, (r1, r2) @ src1:24:41 owned (r1) ; "t_respond", "Response", "Response"
+  release r1
+  return (r3)
+
+fn f11 "listed" function src1:26:38 suspending (t15 borrow) -> (t16) ; "query<Item>", "Response"
+  r0: ref t15 ; "query<Item>"
+  r1: own t14 ; "[Item]"
+  r2: own t16 ; "Response"
+  r3: t1 ; "int"
+  r4: own t16 ; "Response"
+b0:
+  r1 = run_plan_wait p2, (r0) @ src1:26:48
+  r2 = run_plan_wait p15, (r1) @ src1:26:48 owned (r1) live (r1)
+  release r1
+  r3 = const k3 ; 200
+  r4 = call_native n1, <t16 -> t16>, (r2, r3) @ src1:26:40 owned (r2) ; "t_respond", "Response", "Response"
+  release r2
+  return (r4)
+
+fn f12 "[responses]respond.1<Response>" added src0:54:35 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k3 ; 200
+  return (r0)
+
+fn f13 "[responses]respond.1<app.Item>" added src0:54:35 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k3 ; 200
+  return (r0)
+
+fn f14 "[responses]respond.1<html>" added src0:54:35 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k3 ; 200
+  return (r0)
+
+fn f15 "[responses]respond.1<query<app.Item>>" added src0:54:35 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k3 ; 200
+  return (r0)
+
+fn f16 "[responses]respond.1<stream<app.Item>>" added src0:54:35 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k3 ; 200
+  return (r0)
+
+fn f17 "[responses]respond.1<stream<html>>" added src0:54:35 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k3 ; 200
+  return (r0)
+
+fn f18 "[responses]respond.1<stream<int>>" added src0:54:35 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k3 ; 200
+  return (r0)
+
+p0 codec main.ryo:1:1
+  n0 t4: leaf
+  n1 t1: leaf
+  n2 t13: record
+    "title" .0 = n0
+    "pages" .1 = n1
+p1 codec main.ryo:1:1
+  n0 t4: leaf
+  n1 t1: leaf
+  n2 t13: record
+    "title" .0 = n0
+    "pages" .1 = n1
+  n3 t14: list of n2
+p2 statement main.ryo:1:1
+  (t15) -> (t14), waits
+  step 0
+    always: "select {%0 select} from {%0 from} where {%0 where} order by {%0 order} limit {%0 limit} offset {%0 offset}"
+  answer rows
+  statements unknown
+p3 codec main.ryo:5:21
+  n0 t4: leaf
+p4 result main.ryo:5:21
+  (t4) -> (t16)
+  data p3
+p5 codec main.ryo:7:22
+  n0 t20: leaf
+p6 result main.ryo:7:22
+  (t20) -> (t16)
+  data p5
+p7 result main.ryo:9:24
+  () -> (t16)
+  empty
+p8 result main.ryo:13:45
+  (t13) -> (t16)
+  data p0
+p9 result main.ryo:15:52
+  (t14) -> (t16)
+  data p1
+p10 result main.ryo:19:45
+  (t10) -> (t16), waits
+  html
+p11 codec main.ryo:21:52
+  n0 t1: leaf
+p12 result main.ryo:21:52
+  (t17) -> (t16)
+  stream of json p11
+p13 result main.ryo:23:51
+  (t18) -> (t16)
+  stream of json p0
+p14 result main.ryo:25:50
+  (t19) -> (t16)
+  stream of html
+p15 result main.ryo:27:49
+  (t14) -> (t16), waits
+  data p1

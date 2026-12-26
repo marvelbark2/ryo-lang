@@ -1,0 +1,54 @@
+fn f0 "user" context src1:0:18 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+b0:
+  r0 = const k0 ; "Ann"
+  r1 = const k1 ; "!"
+  r2 = concat r0, r1 @ src1:0:20
+  return (r2)
+
+fn f1 "level" context src1:2:19 suspending () -> (t1) ; "int"
+  r0: t8 ; "duration"
+  r1: own t4 ; "str"
+  r2: t1 ; "int"
+b0:
+  r0 = const k2 ; 1000us
+  call_native_wait n0, <>, (r0) @ src1:2:21 ; "t_pause"
+  r1 = context_get ctx0 @ src1:2:32 ; "user"
+  r2 = call_native n1, < -> t1>, (r1) @ src1:2:32 owned (r1) ; "t_len", "int"
+  release r1
+  return (r2)
+
+fn f2 "both" function src1:4:17 suspending () -> (t4) ; "str"
+  r0: own t4 ; "str"
+  r1: t1 ; "int"
+  r2: own t4 ; "str"
+b0:
+  r0 = context_get ctx0 @ src1:4:21 ; "user"
+  r1 = context_get_wait ctx1 @ src1:4:27 owned (r0) live (r0) ; "level"
+  r2 = text_build [r0, r1] @ src1:4:19 owned (r0)
+  release r0
+  return (r2)
+
+fn f3 "as_argument" function src1:6:24 suspending () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+b0:
+  r0 = context_get_wait ctx1 @ src1:6:30 ; "level"
+  r1 = context_get_wait ctx1 @ src1:6:37 live (r0) ; "level"
+  r2 = call f4, (r0, r1) @ src1:6:26 ; "sum"
+  return (r2)
+
+fn f4 "sum" function src1:8:30 direct (t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+b0:
+  r2 = const k3 ; 10
+  r3 = int_mul r0, r2 @ src1:8:32
+  r4 = int_add r3, r1 @ src1:8:32
+  return (r4)

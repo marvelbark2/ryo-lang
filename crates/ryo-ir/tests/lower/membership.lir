@@ -1,0 +1,135 @@
+fn f0 "has" function src1:0:34 direct (t13 borrow, t4 borrow) -> (t0) ; "[str]", "str", "bool"
+  r0: ref t13 ; "[str]"
+  r1: ref t4 ; "str"
+  r2: t0 ; "bool"
+b0:
+  r2 = list_contains r0, r1
+  return (r2)
+
+fn f1 "has_key" function src1:2:51 direct (t14 borrow, t4 borrow) -> (t0) ; "map<str, int>", "str", "bool"
+  r0: ref t14 ; "map<str, int>"
+  r1: ref t4 ; "str"
+  r2: t0 ; "bool"
+b0:
+  r2 = map_has r0, r1
+  return (r2)
+
+fn f2 "between" function src1:4:48 direct (t1 borrow, t1 borrow, t1 borrow) -> (t0) ; "int", "int", "int", "bool"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+b0:
+  r3 = le r1, r0
+  branch r3, b1, b2
+b1:
+  r3 = le r0, r2
+  jump b2
+b2:
+  return (r3)
+
+fn f3 "below" function src1:6:44 direct (t2 borrow, t2 borrow) -> (t0) ; "decimal", "decimal", "bool"
+  r0: t2 ; "decimal"
+  r1: t2 ; "decimal"
+  r2: t2 ; "decimal"
+  r3: t0 ; "bool"
+b0:
+  r2 = const k0 ; 0
+  r3 = le r2, r0
+  branch r3, b1, b2
+b1:
+  r3 = lt r0, r1
+  jump b2
+b2:
+  return (r3)
+
+fn f4 "has_number" function src1:8:45 direct (t15 borrow, t2 borrow) -> (t0) ; "[int]", "decimal", "bool"
+  r0: ref t15 ; "[int]"
+  r1: t2 ; "decimal"
+  r2: t0 ; "bool"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t2 ; "decimal"
+  r8: t0 ; "bool"
+  r9: t0 ; "bool"
+b0:
+  r3 = const k1 ; false
+  r2 = copy r3
+  r5 = const k2 ; -1
+  r4 = copy r5
+  jump b1
+b1:
+  r6 = list_next r0, r4, b2, b4
+b2:
+  signal_check hold @ src1:8:47
+  r7 = int_to_dec r6
+  r8 = eq r1, r7
+  branch r8, b3, b1
+b3:
+  r9 = const k3 ; true
+  r2 = copy r9
+  jump b4
+b4:
+  return (r2)
+
+fn f5 "has_maybe" function src1:10:41 direct (t13 borrow, t4? borrow) -> (t0) ; "[str]", "str"?, "bool"
+  r0: ref t13 ; "[str]"
+  r1: ref t4? ; "str"?
+  r2: t0 ; "bool"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: ref t4 ; "str"
+  r7: ref t4? ; "str"?
+  r8: t0 ; "bool"
+  r9: t0 ; "bool"
+b0:
+  r3 = const k1 ; false
+  r2 = copy r3
+  r5 = const k2 ; -1
+  r4 = copy r5
+  jump b1
+b1:
+  r6 = list_next r0, r4, b2, b4
+b2:
+  signal_check hold @ src1:10:43
+  r7 = to_nullable r6
+  r8 = eq r1, r7
+  branch r8, b3, b1
+b3:
+  r9 = const k3 ; true
+  r2 = copy r9
+  jump b4
+b4:
+  return (r2)
+
+fn f6 "chosen" function src1:12:25 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: own t15 ; "[int]"
+  r6: t0 ; "bool"
+  r7: ref t4 ; "str"
+  r8: ref t4 ; "str"
+b0:
+  r2 = const k4 ; 1
+  r3 = const k5 ; 3
+  r4 = const k6 ; 5
+  r5 = new_list (r2, r3, r4)
+  r6 = list_contains r5, r0
+  release r5
+  branch r6, b2, b3
+b1:
+  return (r1)
+b2:
+  r7 = const k7 ; "odd"
+  r1 = retain r7
+  jump b1
+b3:
+  r8 = const k8 ; "other"
+  r1 = retain r8
+  jump b1

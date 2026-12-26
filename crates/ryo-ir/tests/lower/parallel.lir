@@ -1,0 +1,161 @@
+fn f0 "pure" function src1:2:31 suspending (t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own t13 ; "() -> int"
+  r3: own t13 ; "() -> int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+b0:
+  r2 = new_closure f1, t14, (r0, r1) ; "pure.lambda0", "pure.lambda0"
+  r3 = new_closure f2, t15, (r0, r1) ; "pure.lambda1", "pure.lambda1"
+  parallel [r4 = r2, r5 = r3] @ src1:3:2 owned (r2, r3) live (r2, r3)
+  release r3
+  release r2
+  r6 = const k0 ; 100
+  r7 = int_mul r4, r6 @ src1:7:2
+  r8 = int_add r7, r5 @ src1:7:2
+  return (r8)
+
+fn f1 "pure.lambda0" lambda src1:4:12 direct (t14 borrow) -> (t1) ; "pure.lambda0", "int"
+  r0: ref t14 ; "pure.lambda0"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r0, .1
+  r3 = int_add r1, r2 @ src1:4:12
+  return (r3)
+
+fn f2 "pure.lambda1" lambda src1:5:12 direct (t15 borrow) -> (t1) ; "pure.lambda1", "int"
+  r0: ref t15 ; "pure.lambda1"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r0, .1
+  r3 = int_mul r1, r2 @ src1:5:12
+  return (r3)
+
+fn f3 "apart" function src1:10:27 suspending (t4 borrow) -> (t4) ; "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t17 ; "() -> Pair"
+  r2: own t4 ; "str"
+  r3: own t19 ; "() -> void"
+  r4: own t16 ; "Pair"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: ref t19 ; "() -> void"
+  r8: own t4 ; "str"
+  r9: own t22 ; "() -> str"
+  r10: own t4 ; "str"
+  r11: own t4 ; "str"
+b0:
+  r1 = const k1 ; f4 "apart.lambda0"
+  r2 = retain r0
+  r3 = new_closure f5, t20, (r2) ; "apart.lambda1", "apart.lambda1"
+  parallel [r4 = r1, r3] @ src1:11:2 owned (r3) live (r0, r3)
+  release r3
+  r5 = field_get r4, .0
+  r6 = field_get r4, .1
+  r7 = const k2 ; f6 "apart.lambda2"
+  r8 = retain r0
+  r9 = new_closure f7, t23, (r8) ; "apart.lambda3", "apart.lambda3"
+  parallel [r7, r10 = r9] @ src1:15:2 owned (r4, r9) live (r4, r5, r6, r9)
+  release r9
+  r11 = text_build [r5, r6, r10] @ src1:19:2 owned (r4, r10)
+  release r10
+  release r4
+  return (r11)
+
+fn f4 "apart.lambda0" lambda src1:12:24 direct (t18 borrow) -> (t16) ; "apart.lambda0", "Pair"
+  r0: ref t18 ; "apart.lambda0"
+  r1: t1 ; "int"
+  r2: own t16 ; "Pair"
+b0:
+  r1 = const k3 ; 1
+  r2 = call f8, (r1) @ src1:12:24 ; "pair"
+  return (r2)
+
+fn f5 "apart.lambda1" lambda src1:13:4 direct (t20 borrow) -> () ; "apart.lambda1"
+  r0: ref t20 ; "apart.lambda1"
+  r1: ref t4 ; "str"
+  r2: ref t26? ; "_"?
+b0:
+  r1 = field_get r0, .0
+  r2 = const k4 ; null
+  call_native n0, <t26>, (r1, r2) @ src1:13:4 ; "t_info", "_"
+  return ()
+
+fn f6 "apart.lambda2" lambda src1:16:4 suspending (t21 borrow) -> () ; "apart.lambda2"
+  r0: ref t21 ; "apart.lambda2"
+  r1: t8 ; "duration"
+b0:
+  r1 = const k5 ; 1000us
+  call_native_wait n1, <>, (r1) @ src1:16:4 ; "t_pause"
+  return ()
+
+fn f7 "apart.lambda3" lambda src1:17:15 suspending (t23 borrow) -> (t4) ; "apart.lambda3", "str"
+  r0: ref t23 ; "apart.lambda3"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+b0:
+  r1 = field_get r0, .0
+  r2 = call_native_wait n2, < -> t4>, (r1) @ src1:17:15 ; "t_fetch", "str"
+  return (r2)
+
+fn f8 "pair" function src1:22:24 direct (t1 borrow) -> (t16) ; "int", "Pair"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: own t16 ; "Pair"
+b0:
+  r1 = const k3 ; 1
+  r2 = int_add r0, r1 @ src1:22:42
+  r3 = new_object t16, {r0, r2} ; "Pair"
+  return (r3)
+
+fn f9 "failing" function src1:24:26 suspending (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: own t13 ; "() -> int"
+  r2: ref t13 ; "() -> int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+b0:
+  r1 = new_closure f10, t24, (r0) ; "failing.lambda0", "failing.lambda0"
+  r2 = const k6 ; f11 "failing.lambda1"
+  parallel [r3 = r1, r4 = r2] @ src1:25:2 owned (r1) live (r1)
+  release r1
+  r5 = int_add r3, r4 @ src1:29:2
+  return (r5)
+
+fn f10 "failing.lambda0" lambda src1:26:12 direct (t24 borrow) -> (t1) ; "failing.lambda0", "int"
+  r0: ref t24 ; "failing.lambda0"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r1 = field_get r0, .0
+  r2 = const k7 ; 10
+  r3 = int_rem r2, r1 @ src1:26:12
+  return (r3)
+
+fn f11 "failing.lambda1" lambda src1:27:12 direct (t25 borrow) -> (t1) ; "failing.lambda1", "int"
+  r0: ref t25 ; "failing.lambda1"
+  r1: t1 ; "int"
+b0:
+  r1 = const k3 ; 1
+  return (r1)
+
+fn f12 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t26?) ; "_"?
+  r0: ref t26? ; "_"?
+  r1: own t26? ; "_"?
+b0:
+  r0 = const k4 ; null
+  r1 = retain r0
+  return (r1)

@@ -1,0 +1,268 @@
+fn f0 "counted" function src1:0:26 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t0 ; "bool"
+  r10: t1 ; "int"
+  r11: t0 ; "bool"
+  r12: t1 ; "int"
+b0:
+  r1 = const k0 ; 0
+  r2 = const k0 ; 0
+  jump b1
+b1:
+  r3 = lt r1, r0
+  branch r3, b2, b3
+b2:
+  signal_check deliver @ src1:3:2
+  r4 = const k1 ; 1
+  r5 = int_add r1, r4 @ src1:4:4
+  r1 = copy r5
+  r6 = const k2 ; 2
+  r7 = int_rem r1, r6 @ src1:5:7
+  r8 = const k0 ; 0
+  r9 = eq r7, r8
+  branch r9, b5, b6
+b3:
+  return (r2)
+b4:
+  r10 = const k3 ; 7
+  r11 = lt r10, r1
+  branch r11, b8, b9
+b5:
+  jump b1
+b6:
+  jump b4
+b7:
+  r12 = int_add r2, r1 @ src1:7:4
+  r2 = copy r12
+  jump b1
+b8:
+  jump b3
+b9:
+  jump b7
+
+fn f1 "ranges" function src1:12:33 direct (t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t0 ; "bool"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+b0:
+  r2 = const k0 ; 0
+  r3 = copy r0
+  r4 = le r3, r1
+  branch r4, b1, b3
+b1:
+  signal_check deliver @ src1:14:2
+  r5 = const k4 ; 10
+  r6 = int_mul r2, r5 @ src1:14:24
+  r7 = int_add r6, r3 @ src1:14:24
+  r2 = copy r7
+  jump b2
+b2:
+  range_next r3, r1, inclusive=true, b1, b3
+b3:
+  r8 = copy r0
+  r9 = lt r8, r1
+  branch r9, b4, b6
+b4:
+  signal_check deliver @ src1:15:2
+  r10 = const k4 ; 10
+  r11 = int_mul r2, r10 @ src1:15:25
+  r12 = int_add r11, r8 @ src1:15:25
+  r2 = copy r12
+  jump b5
+b5:
+  range_next r8, r1, inclusive=false, b4, b6
+b6:
+  return (r2)
+
+fn f2 "listed" function src1:19:31 direct (t13 borrow) -> (t4) ; "[str]", "str"
+  r0: ref t13 ; "[str]"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: ref t4 ; "str"
+  r6: ref t4 ; "str"
+  r7: own t4 ; "str"
+  r8: own t4 ; "str"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: ref t4 ; "str"
+  r12: own t4 ; "str"
+  r13: own t4 ; "str"
+b0:
+  r1 = const k5 ; ""
+  r2 = retain r1
+  r4 = const k6 ; -1
+  r3 = copy r4
+  jump b1
+b1:
+  r5 = list_next r0, r3, b2, b3
+b2:
+  signal_check deliver @ src1:21:2 owned (r2)
+  r6 = const k7 ; ";"
+  r7 = concat r5, r6 @ src1:21:29 owned (r2)
+  r8 = concat move r2, r7 @ src1:21:22 owned (r7)
+  r2 = move r8
+  release r7
+  jump b1
+b3:
+  r10 = const k6 ; -1
+  r9 = copy r10
+  jump b4
+b4:
+  r11 = list_next r0, r9, b5, b6
+b5:
+  signal_check deliver @ src1:22:2 owned (r2)
+  r12 = text_build [r9, r11, k7] @ src1:22:32 owned (r2) ; ";"
+  r13 = concat move r2, r12 @ src1:22:25 owned (r12)
+  r2 = move r13
+  release r12
+  jump b4
+b6:
+  return (r2)
+
+fn f3 "mapped" function src1:26:38 direct (t14 borrow) -> (t4) ; "map<str, int>", "str"
+  r0: ref t14 ; "map<str, int>"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: cursor
+  r4: ref t4 ; "str"
+  r5: t1 ; "int"
+  r6: own t4 ; "str"
+  r7: own t4 ; "str"
+b0:
+  r1 = const k5 ; ""
+  r2 = retain r1
+  r3 = map_start r0
+  jump b1
+b1:
+  r4, r5 = map_next r0, r3, b2, b3
+b2:
+  signal_check deliver @ src1:28:2 owned (r2)
+  r6 = text_build [r4, r5, k7] @ src1:28:33 owned (r2) ; ";"
+  r7 = concat move r2, r6 @ src1:28:26 owned (r6)
+  r2 = move r7
+  release r6
+  jump b1
+b3:
+  return (r2)
+
+fn f4 "nested" function src1:32:25 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: t0 ; "bool"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t0 ; "bool"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+b0:
+  r1 = const k0 ; 0
+  r2 = const k1 ; 1
+  r3 = copy r2
+  r4 = le r3, r0
+  branch r4, b1, b3
+b1:
+  signal_check deliver @ src1:34:2
+  r5 = const k1 ; 1
+  r6 = copy r5
+  r7 = le r6, r0
+  branch r7, b4, b6
+b2:
+  range_next r3, r0, inclusive=true, b1, b3
+b3:
+  return (r1)
+b4:
+  signal_check deliver @ src1:35:4
+  r8 = lt r3, r6
+  branch r8, b8, b9
+b5:
+  range_next r6, r0, inclusive=true, b4, b6
+b6:
+  jump b2
+b7:
+  r9 = int_add r3, r6 @ src1:37:9
+  r10 = const k2 ; 2
+  r11 = int_rem r9, r10 @ src1:37:9
+  r12 = const k0 ; 0
+  r13 = eq r11, r12
+  branch r13, b11, b12
+b8:
+  jump b6
+b9:
+  jump b7
+b10:
+  r14 = const k1 ; 1
+  r15 = int_add r1, r14 @ src1:38:6
+  r1 = copy r15
+  jump b5
+b11:
+  jump b5
+b12:
+  jump b10
+
+fn f5 "kept" function src1:44:26 direct (t15 borrow) -> (t1) ; "[int]", "int"
+  r0: ref t15 ; "[int]"
+  r1: own t15 ; "[int]"
+  r2: t1 ; "int"
+  r3: own t15 ; "[int]"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: own t15 ; "[int]"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+b0:
+  r1 = retain r0
+  r2 = const k0 ; 0
+  r3 = retain r1
+  r5 = const k6 ; -1
+  r4 = copy r5
+  jump b1
+b1:
+  r6 = list_next r3, r4, b2, b3
+b2:
+  signal_check deliver @ src1:47:2 owned (r1, r3)
+  r7 = const k8 ; 100
+  r8 = new_list (r7)
+  release r1
+  r1 = move r8
+  r9 = int_add r2, r6 @ src1:49:4 owned (r1, r3)
+  r2 = copy r9
+  jump b1
+b3:
+  release r3
+  r10 = const k0 ; 0
+  r11 = list_get r1, r10, proved=false @ src1:51:8 owned (r1)
+  r12 = int_add r2, r11 @ src1:51:2 owned (r1)
+  release r1
+  return (r12)

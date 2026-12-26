@@ -1,0 +1,300 @@
+fn f0 "area" function src1:2:29 direct (t13 borrow) -> (t1) ; "Shape", "int"
+  r0: ref t13 ; "Shape"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: ref t15 ; "Shape.circle"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: ref t15 ; "Shape.circle"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: t1 ; "int"
+  r15: ref t16 ; "Shape.box"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+  r19: t0 ; "bool"
+  r20: ref t16 ; "Shape.box"
+  r21: t1 ; "int"
+  r22: t1 ; "int"
+  r23: t0 ; "bool"
+  r24: ref t4? ; "str"?
+  r25: ref t4 ; "str"
+  r26: ref t4 ; "str"
+  r27: t0 ; "bool"
+  r28: t1 ; "int"
+  r29: ref t16 ; "Shape.box"
+  r30: t1 ; "int"
+  r31: t1 ; "int"
+  r32: t1 ; "int"
+  r33: ref t17 ; "Shape.owned"
+  r34: ref t13 ; "Shape"
+  r35: t0 ; "bool"
+  r36: ref t15 ; "Shape.circle"
+  r37: t1 ; "int"
+  r38: ref t17 ; "Shape.owned"
+  r39: ref t4? ; "str"?
+  r40: t0 ; "bool"
+  r41: t1 ; "int"
+  r42: ref t17 ; "Shape.owned"
+  r43: ref t4? ; "str"?
+  r44: ref t4 ; "str"
+  r45: t1 ; "int"
+  r46: ref t4 ; "str"
+b0:
+  jump b3
+b1:
+  return (r1)
+b2:
+  r46 = const k5 ; "no arm of a `match` fits"
+  fault internal, r46 @ src1:3:2
+b3:
+  r2 = case_index r0
+  switch r2, [b4, b5, b6, b7], b2
+b4:
+  r3 = const k0 ; 0
+  r1 = copy r3
+  jump b1
+b5:
+  r4 = as_type r0, t15 @ src1:5:4 ; "Shape.circle"
+  r5 = field_get r4, .0
+  r6 = const k1 ; 100
+  r7 = lt r6, r5
+  branch r7, b8, b9
+b6:
+  r15 = as_type r0, t16 @ src1:7:4 ; "Shape.box"
+  r16 = field_get r15, .0
+  r17 = field_get r15, .1
+  r18 = const k2 ; 1
+  r19 = eq r16, r18
+  branch r19, b11, b12
+b7:
+  r33 = as_type r0, t17 @ src1:10:4 ; "Shape.owned"
+  r34 = field_get r33, .0
+  r35 = is_type r34, t15 ; "Shape.circle"
+  branch r35, b16, b17
+b8:
+  r8 = const k2 ; 1
+  r9 = int_neg r8 @ src1:5:37
+  r1 = copy r9
+  jump b1
+b9:
+  jump b10
+b10:
+  r10 = as_type r0, t15 @ src1:6:4 ; "Shape.circle"
+  r11 = field_get r10, .0
+  r12 = const k3 ; 3
+  r13 = int_mul r12, r11 @ src1:6:23
+  r14 = int_mul r13, r11 @ src1:6:23
+  r1 = copy r14
+  jump b1
+b11:
+  r1 = copy r17
+  jump b1
+b12:
+  r20 = as_type r0, t16 @ src1:8:4 ; "Shape.box"
+  r21 = field_get r20, .0
+  r22 = field_get r20, .1
+  r23 = field_present r20, .2
+  branch r23, b13, b14
+b13:
+  r24 = field_get r20, .2
+  r25 = from_nullable r24 @ src1:8:21
+  r26 = const k4 ; "none"
+  r27 = eq r25, r26
+  branch r27, b15, b14
+b14:
+  r29 = as_type r0, t16 @ src1:9:4 ; "Shape.box"
+  r30 = field_get r29, .0
+  r31 = field_get r29, .1
+  r32 = int_mul r30, r31 @ src1:9:24
+  r1 = copy r32
+  jump b1
+b15:
+  r28 = int_sub r21, r22 @ src1:8:38
+  r1 = copy r28
+  jump b1
+b16:
+  r36 = as_type r34, t15 @ src1:10:18 ; "Shape.circle"
+  r37 = field_get r36, .0
+  r1 = copy r37
+  jump b1
+b17:
+  r38 = as_type r0, t17 @ src1:11:4 ; "Shape.owned"
+  r39 = field_get r38, .1
+  r40 = is_null r39
+  branch r40, b18, b19
+b18:
+  r41 = const k2 ; 1
+  r1 = copy r41
+  jump b1
+b19:
+  r42 = as_type r0, t17 @ src1:12:4 ; "Shape.owned"
+  r43 = field_get r42, .1
+  r44 = from_nullable r43 @ src1:12:18
+  r45 = call_native n0, < -> t1>, (r44) @ src1:12:18 ; "t_len", "int"
+  r1 = copy r45
+  jump b1
+
+fn f1 "is_round" function src1:16:34 direct (t13 borrow) -> (t0) ; "Shape", "bool"
+  r0: ref t13 ; "Shape"
+  r1: t0 ; "bool"
+  r2: t0 ; "bool"
+  r3: t0 ; "bool"
+  r4: t0 ; "bool"
+  r5: t0 ; "bool"
+  r6: ref t17 ; "Shape.owned"
+  r7: ref t13 ; "Shape"
+  r8: t0 ; "bool"
+  r9: t0 ; "bool"
+  r10: t0 ; "bool"
+b0:
+  r2 = is_type r0, t15 ; "Shape.circle"
+  branch r2, b4, b2
+b1:
+  r3 = const k6 ; true
+  r1 = copy r3
+  jump b3
+b2:
+  r5 = is_type r0, t17 ; "Shape.owned"
+  branch r5, b8, b6
+b3:
+  return (r1)
+b4:
+  jump b1
+b5:
+  r9 = const k6 ; true
+  r4 = copy r9
+  jump b7
+b6:
+  r10 = const k7 ; false
+  r4 = copy r10
+  jump b7
+b7:
+  r1 = copy r4
+  jump b3
+b8:
+  r6 = as_type r0, t17 @ src1:16:65 ; "Shape.owned"
+  r7 = field_get r6, .0
+  r8 = is_type r7, t15 ; "Shape.circle"
+  branch r8, b9, b6
+b9:
+  jump b5
+
+fn f2 "wide" function src1:18:29 direct (t13 borrow) -> (t1) ; "Shape", "int"
+  r0: ref t13 ; "Shape"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: ref t16 ; "Shape.box"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t0 ; "bool"
+  r7: t1 ; "int"
+b0:
+  r2 = is_type r0, t16 ; "Shape.box"
+  branch r2, b5, b3
+b1:
+  return (r1)
+b2:
+  r1 = copy r4
+  jump b1
+b3:
+  r7 = const k0 ; 0
+  r1 = copy r7
+  jump b1
+b4:
+  r5 = const k8 ; 2
+  r6 = lt r5, r4
+  branch r6, b2, b3
+b5:
+  r3 = as_type r0, t16 @ src1:19:14 ; "Shape.box"
+  r4 = field_get r3, .0
+  jump b4
+
+fn f3 "either" function src1:22:31 direct (t13 borrow) -> (t1) ; "Shape", "int"
+  r0: ref t13 ; "Shape"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: ref t15 ; "Shape.circle"
+  r5: t1 ; "int"
+  r6: ref t16 ; "Shape.box"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t0 ; "bool"
+  r10: t1 ; "int"
+  r11: t0 ; "bool"
+  r12: ref t17 ; "Shape.owned"
+  r13: ref t13 ; "Shape"
+  r14: t0 ; "bool"
+  r15: ref t15 ; "Shape.circle"
+  r16: t1 ; "int"
+  r17: t0 ; "bool"
+  r18: ref t16 ; "Shape.box"
+  r19: t1 ; "int"
+  r20: t1 ; "int"
+  r21: ref t4 ; "str"
+b0:
+  jump b3
+b1:
+  return (r1)
+b2:
+  r21 = const k5 ; "no arm of a `match` fits"
+  fault internal, r21 @ src1:23:2
+b3:
+  r3 = case_index r0
+  switch r3, [b5, b6, b7, b8], b2
+b4:
+  r8 = const k8 ; 2
+  r9 = lt r8, r2
+  branch r9, b9, b10
+b5:
+  r20 = const k0 ; 0
+  r1 = copy r20
+  jump b1
+b6:
+  r4 = as_type r0, t15 @ src1:24:4 ; "Shape.circle"
+  r5 = field_get r4, .0
+  r2 = copy r5
+  jump b4
+b7:
+  r6 = as_type r0, t16 @ src1:24:25 ; "Shape.box"
+  r7 = field_get r6, .0
+  r2 = copy r7
+  jump b4
+b8:
+  r12 = as_type r0, t17 @ src1:25:4 ; "Shape.owned"
+  r13 = field_get r12, .0
+  r14 = is_type r13, t15 ; "Shape.circle"
+  branch r14, b14, b13
+b9:
+  r1 = copy r2
+  jump b1
+b10:
+  jump b11
+b11:
+  r11 = is_type r0, t17 ; "Shape.owned"
+  branch r11, b8, b5
+b12:
+  r1 = copy r10
+  jump b1
+b13:
+  r17 = is_type r13, t16 ; "Shape.box"
+  branch r17, b15, b16
+b14:
+  r15 = as_type r13, t15 @ src1:25:18 ; "Shape.circle"
+  r16 = field_get r15, .0
+  r10 = copy r16
+  jump b12
+b15:
+  r18 = as_type r13, t16 @ src1:25:39 ; "Shape.box"
+  r19 = field_get r18, .1
+  r10 = copy r19
+  jump b12
+b16:
+  jump b5

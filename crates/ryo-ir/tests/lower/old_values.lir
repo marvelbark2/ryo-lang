@@ -1,0 +1,157 @@
+fn f0 "seen_later" function src1:2:23 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: own t15 ; "[int]"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t0 ; "bool"
+  r7: ref t4 ; "str"
+  r8: own t4 ; "str"
+  r9: ref t4 ; "str"
+  r10: own t4 ; "str"
+  r11: own t15 ; "[int]"
+  r12: t1 ; "int"
+  r13: own t15 ; "[int]"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+  r16: t0 ; "bool"
+  r17: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = const k1 ; 2
+  r2 = const k2 ; 3
+  r3 = new_list (r0, r1, r2)
+  r4 = len r3
+  r5 = const k2 ; 3
+  r6 = le r4, r5
+  check r6, k3 @ src1:3:17 owned (r3) ; "app.Few"
+  r7 = const k4 ; "a"
+  r8 = retain r7
+  r9 = const k5 ; "b"
+  r10 = concat r8, r9 @ src1:6:2 owned (r3, r8)
+  release r8
+  r8 = move r10
+  r11 = retain r3
+  r12 = const k6 ; 4
+  r13 = call_native n0, <t1 -> t15 & void>, (move r11, r12) @ src1:7:2 owned (r3, r8) ; "t_push", "int", "[int]"
+  r14 = len r13
+  r15 = const k2 ; 3
+  r16 = le r14, r15
+  check r16, k3 @ src1:7:2 owned (r3, r8, r13) ; "app.Few"
+  release r3
+  r3 = move r13
+  r17 = call_native n1, <t1 -> t1>, (r3) @ src1:8:2 owned (r3, r8) ; "t_len_2", "int", "int"
+  release r8
+  release r3
+  return (r17)
+
+fn f1 "not_seen" function src1:11:21 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: own t15 ; "[int]"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t0 ; "bool"
+  r7: t1 ; "int"
+  r8: own t15 ; "[int]"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t0 ; "bool"
+  r12: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = const k1 ; 2
+  r2 = const k2 ; 3
+  r3 = new_list (r0, r1, r2)
+  r4 = len r3
+  r5 = const k2 ; 3
+  r6 = le r4, r5
+  check r6, k3 @ src1:12:17 owned (r3) ; "app.Few"
+  r7 = const k6 ; 4
+  r8 = call_native n0, <t1 -> t15 & void>, (move r3, r7) @ src1:13:2 ; "t_push", "int", "[int]"
+  r9 = len r8
+  r10 = const k2 ; 3
+  r11 = le r9, r10
+  check r11, k3 @ src1:13:2 owned (r8) ; "app.Few"
+  r3 = move r8
+  r12 = call_native n1, <t1 -> t1>, (r3) @ src1:14:2 owned (r3) ; "t_len_2", "int", "int"
+  release r3
+  return (r12)
+
+fn f2 "required" function src1:17:31 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+b0:
+  return (r0)
+
+fn f3 "crossed" function src1:24:20 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own t16 ; "{ low: int, high: int }"
+  r3: t0 ; "bool"
+  r4: own t13 ; "Span"
+  r5: t1 ; "int"
+  r6: own t13 ; "Span"
+  r7: t0 ; "bool"
+  r8: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = const k1 ; 2
+  r2 = new_object t16, {r0, r1} ; "{ low: int, high: int }"
+  r3 = call f5, (r2) @ src1:25:19 owned (r2) ; "Span.require"
+  check r3, k7 @ src1:25:19 owned (r2) ; "low above high"
+  r4 = move r2
+  r5 = const k2 ; 3
+  r6 = retain r4
+  store r6, .0, r5 @ src1:27:2 owned (r4, r6)
+  r7 = call f5, (r6) @ src1:27:2 owned (r4, r6) ; "Span.require"
+  check r7, k7 @ src1:27:2 owned (r4, r6) ; "low above high"
+  release r4
+  r4 = move r6
+  r8 = field_get r4, .0
+  release r4
+  return (r8)
+
+fn f4 "crossed_unseen" function src1:31:27 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own t16 ; "{ low: int, high: int }"
+  r3: t0 ; "bool"
+  r4: own t13 ; "Span"
+  r5: t1 ; "int"
+  r6: t0 ; "bool"
+  r7: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = const k1 ; 2
+  r2 = new_object t16, {r0, r1} ; "{ low: int, high: int }"
+  r3 = call f5, (r2) @ src1:32:19 owned (r2) ; "Span.require"
+  check r3, k7 @ src1:32:19 owned (r2) ; "low above high"
+  r4 = move r2
+  r5 = const k2 ; 3
+  store r4, .0, r5 @ src1:33:2 owned (r4)
+  r6 = call f5, (r4) @ src1:33:2 owned (r4) ; "Span.require"
+  check r6, k7 @ src1:33:2 owned (r4) ; "low above high"
+  r7 = field_get r4, .0
+  release r4
+  return (r7)
+
+fn f5 "Span.require" added src1:22:40 direct (t13 borrow) -> (t0) ; "Span", "bool"
+  r0: ref t13 ; "Span"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r0, .1
+  r3 = le r1, r2
+  return (r3)
+
+fn f6 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t14?) ; "_"?
+  r0: ref t14? ; "_"?
+  r1: own t14? ; "_"?
+b0:
+  r0 = const k8 ; null
+  r1 = retain r0
+  return (r1)

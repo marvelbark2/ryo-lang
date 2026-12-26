@@ -1,0 +1,347 @@
+fn f0 "four_times" function src1:3:23 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: own t14 ; "[int]"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+  r5: t1 ; "int"
+  r6: own t14 ; "[int]"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t0 ; "bool"
+  r10: t1 ; "int"
+  r11: own t14 ; "[int]"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: t0 ; "bool"
+  r15: t1 ; "int"
+  r16: own t14 ; "[int]"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+  r19: t0 ; "bool"
+  r20: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = new_list (r0)
+  r2 = len r1
+  r3 = const k2 ; 3
+  r4 = le r2, r3
+  check r4, k1 @ src1:4:17 owned (r1) ; "app.Few"
+  r5 = const k3 ; 2
+  r6 = call_native n0, <t1 -> t14 & void>, (move r1, r5) @ src1:5:2 ; "t_push", "int", "[int]"
+  r7 = len r6
+  r8 = const k2 ; 3
+  r9 = le r7, r8
+  check r9, k1 @ src1:5:2 owned (r6) ; "app.Few"
+  r1 = move r6
+  r10 = const k2 ; 3
+  r11 = call_native n0, <t1 -> t14 & void>, (move r1, r10) @ src1:6:2 ; "t_push", "int", "[int]"
+  r12 = len r11
+  r13 = const k2 ; 3
+  r14 = le r12, r13
+  check r14, k1 @ src1:6:2 owned (r11) ; "app.Few"
+  r1 = move r11
+  r15 = const k4 ; 4
+  r16 = call_native n0, <t1 -> t14 & void>, (move r1, r15) @ src1:7:2 ; "t_push", "int", "[int]"
+  r17 = len r16
+  r18 = const k2 ; 3
+  r19 = le r17, r18
+  check r19, k1 @ src1:7:2 owned (r16) ; "app.Few"
+  r1 = move r16
+  r20 = call_native n1, <t1 -> t1>, (r1) @ src1:8:2 owned (r1) ; "t_len_2", "int", "int"
+  release r1
+  return (r20)
+
+fn f1 "kept" function src1:11:17 suspending () -> (t4) ; "str"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: own t14 ; "[int]"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t0 ; "bool"
+  r7: own t14 ; "[int]"
+  r8: own t13 ; "() -> int"
+  r9: t1 ; "int"
+  r10: own t4 ; "str"
+b0:
+  r0 = const k0 ; 1
+  r1 = const k3 ; 2
+  r2 = const k2 ; 3
+  r3 = new_list (r0, r1, r2)
+  r4 = len r3
+  r5 = const k2 ; 3
+  r6 = le r4, r5
+  check r6, k1 @ src1:12:17 owned (r3) ; "app.Few"
+  r7 = retain r3
+  r8 = new_closure f2, t15, (r7) ; "kept.lambda", "kept.lambda"
+  r9 = call_wait f3, (r8) @ src1:13:12 owned (r3, r8) live (r3, r8) ; "attempt"
+  release r8
+  r10 = text_build [r9] @ src1:14:2 owned (r3)
+  release r3
+  return (r10)
+
+fn f2 "kept.lambda" lambda src1:13:20 direct (t15 borrow) -> (t1) ; "kept.lambda", "int"
+  r0: ref t15 ; "kept.lambda"
+  r1: ref t14 ; "[int]"
+  r2: t1 ; "int"
+b0:
+  r1 = field_get r0, .0
+  r2 = call_native n1, <t1 -> t1>, (r1) @ src1:13:28 ; "t_len_2", "int", "int"
+  return (r2)
+
+fn f3 "attempt" function src1:17:32 suspending (t13 borrow) -> (t1) ; "() -> int", "int"
+  r0: ref t13 ; "() -> int"
+  r1: t1 ; "int"
+b0:
+  r1 = call_value r0, () @ src1:17:34
+  return (r1)
+
+fn f4 "popped" function src1:19:19 direct () -> (t4) ; "str"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: own t14 ; "[int]"
+  r4: own t14 ; "[int]"
+  r5: t1? ; "int"?
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: own t4 ; "str"
+b0:
+  r0 = const k0 ; 1
+  r1 = const k3 ; 2
+  r2 = const k2 ; 3
+  r3 = new_list (r0, r1, r2)
+  r4, r5 = call_native n2, <t1 -> t14 & t1?>, (move r3) @ src1:21:13 ; "t_pop", "int", "[int]", "int"?
+  r3 = move r4
+  r7 = is_null r5
+  branch r7, b2, b1
+b1:
+  r6 = from_nullable r5 @ src1:22:4 owned (r3)
+  jump b3
+b2:
+  r8 = const k5 ; 0
+  r6 = copy r8
+  jump b3
+b3:
+  r9 = call_native n1, <t1 -> t1>, (r3) @ src1:22:15 owned (r3) ; "t_len_2", "int", "int"
+  r10 = text_build [r6, r9] @ src1:22:2 owned (r3)
+  release r3
+  return (r10)
+
+fn f5 "in_field" function src1:25:21 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: own t14 ; "[int]"
+  r2: ref t4 ; "str"
+  r3: own t17 ; "Box"
+  r4: own t4 ; "str"
+  r5: own t17 ; "Box"
+  r6: t1 ; "int"
+  r7: ref t14 ; "[int]"
+  r8: own t14 ; "[int]"
+  r9: own t14 ; "[int]"
+  r10: own t14 ; "[int]"
+  r11: ref(r3) t14 ; "[int]"
+  r12: own t14 ; "[int]"
+  r13: ref(r3) t14 ; "[int]"
+  r14: t1 ; "int"
+  r15: own t14 ; "[int]"
+  r16: ref(r5) t14 ; "[int]"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+  r19: t1 ; "int"
+  r20: ref(r3) t14 ; "[int]"
+  r21: t1 ; "int"
+  r22: t1 ; "int"
+  r23: t1 ; "int"
+  r24: t1 ; "int"
+  r25: t1 ; "int"
+  r26: ref(r3) t14 ; "[int]"
+  r27: t1 ; "int"
+  r28: t1 ; "int"
+  r29: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = new_list (r0)
+  r2 = const k6 ; "b"
+  r4 = retain r2
+  r3 = new_object t17, {r1, r4} ; "Box"
+  r5 = retain r3
+  r6 = const k7 ; 5
+  r7 = const k8 ; []
+  r8 = retain r7
+  r9 = exchange r3, .0, r8 @ src1:28:2 owned (r3, r5)
+  r10 = call_native n0, <t1 -> t14 & void>, (move r9, r6) @ src1:28:2 owned (r3, r5) ; "t_push", "int", "[int]"
+  store r3, .0, r10 @ src1:28:2 owned (r3, r5)
+  r11 = field_get r3, .0
+  r12 = retain r11
+  r13 = field_get r3, .0
+  r14 = call_native n1, <t1 -> t1>, (r13) @ src1:29:17 owned (r3, r5, r12) ; "t_len_2", "int", "int"
+  r15 = call_native n0, <t1 -> t14 & void>, (move r12, r14) @ src1:29:2 owned (r3, r5) ; "t_push", "int", "[int]"
+  store r3, .0, r15 @ src1:29:2 owned (r3, r5)
+  r16 = field_get r5, .0
+  r17 = call_native n1, <t1 -> t1>, (r16) @ src1:30:2 owned (r3, r5) ; "t_len_2", "int", "int"
+  r18 = const k9 ; 100
+  r19 = int_mul r17, r18 @ src1:30:2 owned (r3, r5)
+  r20 = field_get r3, .0
+  r21 = const k0 ; 1
+  r22 = list_get r20, r21, proved=false @ src1:30:29 owned (r3, r5)
+  r23 = const k10 ; 10
+  r24 = int_mul r22, r23 @ src1:30:29 owned (r3, r5)
+  r25 = int_add r19, r24 @ src1:30:2 owned (r3, r5)
+  r26 = field_get r3, .0
+  r27 = const k3 ; 2
+  r28 = list_get r26, r27, proved=false @ src1:30:49 owned (r3, r5)
+  r29 = int_add r25, r28 @ src1:30:2 owned (r3, r5)
+  release r5
+  release r3
+  return (r29)
+
+fn f6 "in_element" function src1:33:23 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: own t14 ; "[int]"
+  r2: t1 ; "int"
+  r3: own t14 ; "[int]"
+  r4: own t18 ; "[[int]]"
+  r5: t1 ; "int"
+  r6: ref t14 ; "[int]"
+  r7: own t14 ; "[int]"
+  r8: own t14 ; "[int]"
+  r9: t1 ; "int"
+  r10: own t14 ; "[int]"
+  r11: t1 ; "int"
+  r12: ref(r4) t14 ; "[int]"
+  r13: own t14 ; "[int]"
+  r14: t1 ; "int"
+  r15: ref(r4) t14 ; "[int]"
+  r16: t1 ; "int"
+  r17: own t14 ; "[int]"
+  r18: t1 ; "int"
+  r19: ref(r4) t14 ; "[int]"
+  r20: t1 ; "int"
+  r21: t1 ; "int"
+  r22: t1 ; "int"
+  r23: t1 ; "int"
+  r24: t1 ; "int"
+  r25: ref(r4) t14 ; "[int]"
+  r26: t1 ; "int"
+  r27: t1 ; "int"
+  r28: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = new_list (r0)
+  r2 = const k3 ; 2
+  r3 = new_list (r2)
+  r4 = new_list (r1, r3)
+  r5 = const k0 ; 1
+  r6 = const k8 ; []
+  r7 = retain r6
+  r8 = exchange r4, [r5], r7 @ src1:35:2 owned (r4)
+  r9 = const k11 ; 7
+  r10 = call_native n0, <t1 -> t14 & void>, (move r8, r9) @ src1:35:2 owned (r4) ; "t_push", "int", "[int]"
+  store r4, [r5], r10 @ src1:35:2 owned (r4)
+  r11 = const k5 ; 0
+  r12 = list_get r4, r11, proved=false @ src1:36:2 owned (r4)
+  r13 = retain r12
+  r14 = const k0 ; 1
+  r15 = list_get r4, r14, proved=false @ src1:36:15 owned (r4, r13)
+  r16 = call_native n1, <t1 -> t1>, (r15) @ src1:36:15 owned (r4, r13) ; "t_len_2", "int", "int"
+  r17 = call_native n0, <t1 -> t14 & void>, (move r13, r16) @ src1:36:2 owned (r4) ; "t_push", "int", "[int]"
+  store r4, [r11], r17 @ src1:36:2 owned (r4)
+  r18 = const k5 ; 0
+  r19 = list_get r4, r18, proved=false @ src1:37:2 owned (r4)
+  r20 = const k0 ; 1
+  r21 = list_get r19, r20, proved=false @ src1:37:2 owned (r4)
+  r22 = const k10 ; 10
+  r23 = int_mul r21, r22 @ src1:37:2 owned (r4)
+  r24 = const k0 ; 1
+  r25 = list_get r4, r24, proved=false @ src1:37:20 owned (r4)
+  r26 = const k0 ; 1
+  r27 = list_get r25, r26, proved=false @ src1:37:20 owned (r4)
+  r28 = int_add r23, r27 @ src1:37:2 owned (r4)
+  release r4
+  return (r28)
+
+fn f7 "itself" function src1:40:19 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: own t14 ; "[int]"
+  r2: own t14 ; "[int]"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: own t14 ; "[int]"
+  r6: t1 ; "int"
+  r7: own t14 ; "[int]"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = new_list (r0)
+  r2 = retain r1
+  r3 = const k12 ; 8
+  r4 = const k13 ; 9
+  r5 = new_list (r3, r4)
+  release r1
+  r1 = move r5
+  r6 = const k7 ; 5
+  r7 = call_native n0, <t1 -> t14 & void>, (move r2, r6) @ src1:42:2 owned (r1) ; "t_push", "int", "[int]"
+  release r1
+  r1 = move r7
+  r8 = call_native n1, <t1 -> t1>, (r1) @ src1:43:2 owned (r1) ; "t_len_2", "int", "int"
+  r9 = const k10 ; 10
+  r10 = int_mul r8, r9 @ src1:43:2 owned (r1)
+  r11 = const k0 ; 1
+  r12 = list_get r1, r11, proved=false @ src1:43:18 owned (r1)
+  r13 = int_add r10, r12 @ src1:43:2 owned (r1)
+  release r1
+  return (r13)
+
+fn f8 "past_end" function src1:46:22 direct () -> ()
+  r0: t1 ; "int"
+  r1: own t14 ; "[int]"
+  r2: own t18 ; "[[int]]"
+  r3: t1 ; "int"
+  r4: ref t14 ; "[int]"
+  r5: own t14 ; "[int]"
+  r6: own t14 ; "[int]"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: own t14 ; "[int]"
+b0:
+  r0 = const k0 ; 1
+  r1 = new_list (r0)
+  r2 = new_list (r1)
+  r3 = const k13 ; 9
+  r4 = const k8 ; []
+  r5 = retain r4
+  r6 = exchange r2, [r3], r5 @ src1:48:2 owned (r2)
+  r7 = const k0 ; 1
+  r8 = call f9, (r7) @ src1:48:15 owned (r2, r6) ; "show"
+  r9 = call_native n0, <t1 -> t14 & void>, (move r6, r8) @ src1:48:2 owned (r2) ; "t_push", "int", "[int]"
+  store r2, [r3], r9 @ src1:48:2 owned (r2)
+  release r2
+  return ()
+
+fn f9 "show" function src1:51:23 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: ref t16? ; "_"?
+b0:
+  r1 = text_build [r0] @ src1:51:34
+  r2 = const k14 ; null
+  call_native n3, <t16>, (r1, r2) @ src1:51:25 owned (r1) ; "t_info", "_"
+  release r1
+  return (r0)
+
+fn f10 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t16?) ; "_"?
+  r0: ref t16? ; "_"?
+  r1: own t16? ; "_"?
+b0:
+  r0 = const k14 ; null
+  r1 = retain r0
+  return (r1)

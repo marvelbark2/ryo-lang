@@ -1,0 +1,211 @@
+fn f0 "show" function src1:0:23 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: ref t14? ; "_"?
+b0:
+  r1 = text_build [r0] @ src1:0:34
+  r2 = const k0 ; null
+  call_native n0, <t14>, (r1, r2) @ src1:0:25 owned (r1) ; "t_info", "_"
+  release r1
+  return (r0)
+
+fn f1 "sum" function src1:2:51 direct (t1 borrow, t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+b0:
+  r3 = const k1 ; 10000
+  r4 = int_mul r0, r3 @ src1:2:53
+  r5 = const k2 ; 100
+  r6 = int_mul r1, r5 @ src1:2:65
+  r7 = int_add r4, r6 @ src1:2:53
+  r8 = int_add r7, r2 @ src1:2:53
+  return (r8)
+
+fn f2 "labels" function src1:4:19 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+b0:
+  r0 = const k3 ; 1
+  r1 = call f0, (r0) @ src1:4:25 ; "show"
+  r2 = const k4 ; 3
+  r3 = call f0, (r2) @ src1:4:37 ; "show"
+  r4 = const k5 ; 10
+  r5 = call f1, (r1, r4, r3) @ src1:4:21 ; "sum"
+  return (r5)
+
+fn f3 "order" function src1:6:18 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+b0:
+  r0 = const k6 ; 2
+  r1 = call f0, (r0) @ src1:6:27 ; "show"
+  r2 = const k3 ; 1
+  r3 = call f0, (r2) @ src1:6:39 ; "show"
+  r4 = call f12, (r3, r1) @ src1:6:20 ; "sum.param2"
+  r5 = call f1, (r3, r1, r4) @ src1:6:20 ; "sum"
+  return (r5)
+
+fn f4 "fact" function src1:8:23 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+b0:
+  r2 = const k6 ; 2
+  r3 = lt r0, r2
+  branch r3, b2, b3
+b1:
+  return (r1)
+b2:
+  r4 = const k3 ; 1
+  r1 = copy r4
+  jump b1
+b3:
+  r5 = const k3 ; 1
+  r6 = int_sub r0, r5 @ src1:8:56
+  r7 = call f4, (r6) @ src1:8:51 ; "fact"
+  r8 = int_mul r0, r7 @ src1:8:47
+  r1 = copy r8
+  jump b1
+
+fn f5 "first<int>" function src1:10:29 direct (t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+b0:
+  return (r0)
+
+fn f6 "first<str>" function src1:10:29 direct (t4 borrow, t4 borrow) -> (t4) ; "str", "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+b0:
+  r2 = retain r0
+  return (r2)
+
+fn f7 "generic" function src1:12:29 direct (t4 borrow) -> (t4) ; "str", "str"
+  r0: ref t4 ; "str"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: ref t4 ; "str"
+  r5: own t4 ; "str"
+  r6: own t4 ; "str"
+b0:
+  r1 = const k3 ; 1
+  r2 = const k6 ; 2
+  r3 = call f5, (r1, r2) @ src1:12:33 ; "first<int>"
+  r4 = const k7 ; "b"
+  r5 = call f6, (r0, r4) @ src1:12:46 ; "first<str>"
+  r6 = text_build [r3, r5] @ src1:12:31 owned (r5)
+  release r5
+  return (r6)
+
+fn f8 "nothing" function src1:14:19 direct (t1 borrow) -> () ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+b0:
+  r1 = call f0, (r0) @ src1:14:21 ; "show"
+  return ()
+
+fn f9 "is_empty" function src1:16:36 direct (t13 borrow) -> (t0) ; "[str]", "bool"
+  r0: ref t13 ; "[str]"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+b0:
+  r1 = call_native n1, <t4 -> t1>, (r0) @ src1:16:38 ; "t_len_2", "str", "int"
+  r2 = const k8 ; 0
+  r3 = eq r1, r2
+  return (r3)
+
+fn f10 "later" function src1:18:68 direct (t1 borrow, t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+b0:
+  r3 = const k2 ; 100
+  r4 = int_mul r0, r3 @ src1:18:70
+  r5 = const k5 ; 10
+  r6 = int_mul r1, r5 @ src1:18:80
+  r7 = int_add r4, r6 @ src1:18:70
+  r8 = int_add r7, r2 @ src1:18:70
+  return (r8)
+
+fn f11 "sum.param1" added src1:2:24 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k5 ; 10
+  return (r0)
+
+fn f12 "sum.param2" added src1:2:37 direct (t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+b0:
+  r2 = int_mul r0, r1 @ src1:2:37
+  return (r2)
+
+fn f13 "is_empty.param0" added src1:16:24 direct () -> (t13) ; "[str]"
+  r0: own t13 ; "[str]"
+b0:
+  r0 = new_list ()
+  return (r0)
+
+fn f14 "later.param0" added src1:18:18 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+b0:
+  r0 = const k9 ; 5
+  r1 = call f0, (r0) @ src1:18:18 ; "show"
+  return (r1)
+
+fn f15 "later.param1" added src1:18:36 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r1 = const k3 ; 1
+  r2 = int_add r0, r1 @ src1:18:41
+  r3 = call f0, (r2) @ src1:18:36 ; "show"
+  return (r3)
+
+fn f16 "later.param2" added src1:18:58 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k8 ; 0
+  return (r0)
+
+fn f17 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t14?) ; "_"?
+  r0: ref t14? ; "_"?
+  r1: own t14? ; "_"?
+b0:
+  r0 = const k0 ; null
+  r1 = retain r0
+  return (r1)

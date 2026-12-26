@@ -1,0 +1,447 @@
+//! Writes a program as the reader of the tests takes it, and notes where each
+//! node begins.
+
+use super::tree::{
+    Arm, At, Block, CASES, Cmp, Expr, Kind, Op, Pat, Place, Program, S, Step, Stmt, TYPES, Ty,
+};
+
+struct Out {
+    text: String,
+    at: At,
+    depth: usize,
+}
+
+/// The text of a program. Its last function is called by `main`, which tells the
+/// result.
+pub fn written(program: &Program) -> String {
+    let lines = TYPES.lines().count() as u32;
+    let mut out = Out {
+        text: TYPES.into(),
+        at: (lines, 0),
+        depth: 0,
+    };
+    for (n, func) in program.funcs.iter().enumerate() {
+        out.put(&format!("\nfn f{n}("));
+        for (n, (name, ty)) in func.params.iter().enumerate() {
+            let comma = if n > 0 { ", " } else { "" };
+            out.put(&format!("{comma}v{name}: {}", ty.written()));
+        }
+        out.put(&format!(") -> {} ", func.result.written()));
+        out.block(&func.body);
+        out.put("\n");
+    }
+    let last = program.funcs.len() - 1;
+    let teller = program.funcs[last].result.teller();
+    out.put(&format!("\nfn main() -> str {{ {teller}(f{last}("));
+    out.list(&program.args);
+    out.put(")) }\n");
+    out.text
+}
+
+impl Out {
+    fn put(&mut self, text: &str) {
+        for c in text.chars() {
+            self.at = match c {
+                '\n' => (self.at.0 + 1, 0),
+                _ => (self.at.0, self.at.1 + 1),
+            };
+        }
+        self.text.push_str(text);
+    }
+
+    fn line(&mut self) {
+        self.put("\n");
+        self.put(&"  ".repeat(self.depth));
+    }
+
+    fn list(&mut self, items: &[Expr]) {
+        for (n, item) in items.iter().enumerate() {
+            self.put(if n > 0 { ", " } else { "" });
+            self.expr(item);
+        }
+    }
+
+    /// An operator with its operands stands in brackets, and begins with them.
+    fn expr(&mut self, expr: &Expr) {
+        expr.at.set(self.at);
+        let infix = |out: &mut Out, op: &str, [a, b]: &[Expr; 2]| {
+            out.put("(");
+            out.expr(a);
+            out.put(&format!(" {op} "));
+            out.expr(b);
+            out.put(")");
+        };
+        let dots = |inclusive: bool| if inclusive { ".." } else { "..<" };
+        match &expr.kind {
+            Kind::Int(n) => self.put(&n.to_string()),
+            Kind::Str(text) => self.put(&format!("\"{text}\"")),
+            Kind::Bool(b) => self.put(if *b { "true" } else { "false" }),
+            Kind::Null => self.put("null"),
+            Kind::Local(name) => self.put(&format!("v{name}")),
+            Kind::Arith(Op::Div, both) => {
+                self.put("int");
+                infix(self, "/", both);
+            }
+            Kind::Arith(op, both) => infix(self, sign(*op), both),
+            Kind::Concat(both) => infix(self, "+", both),
+            Kind::Neg(inner) => {
+                self.put("(-");
+                self.expr(inner);
+                self.put(")");
+            }
+            Kind::Not(inner) => {
+                self.put("(!");
+                self.expr(inner);
+                self.put(")");
+            }
+            Kind::Compare(cmp, both) => {
+                let sign = match cmp {
+                    Cmp::Eq => "==",
+                    Cmp::Ne => "!=",
+                    Cmp::Lt => "<",
+                    Cmp::Le => "<=",
+                    Cmp::Gt => ">",
+                    Cmp::Ge => ">=",
+                };
+                infix(self, sign, both);
+            }
+            Kind::IsNull(inner, is_not) => {
+                self.put("(");
+                self.expr(inner);
+                self.put(if *is_not { " != null)" } else { " == null)" });
+            }
+            Kind::And(both) => infix(self, "&&", both),
+            Kind::Or(both) => infix(self, "||", both),
+            Kind::In(both) => infix(self, "in", both),
+            Kind::OrElse(both) => infix(self, "??", both),
+            Kind::Between(all, inclusive) => {
+                let [x, low, high] = &**all;
+                self.put("(");
+                self.expr(x);
+                self.put(" in ");
+                self.expr(low);
+                self.put(dots(*inclusive));
+                self.expr(high);
+                self.put(")");
+            }
+            Kind::Is(subject, pat) => {
+                self.put("(");
+                self.expr(subject);
+                self.put(" is ");
+                self.pat(pat);
+                self.put(")");
+            }
+            Kind::Field(record, name) => {
+                self.expr(record);
+                self.put(&format!(".{name}"));
+            }
+            Kind::Safe(record, name) => {
+                self.expr(record);
+                self.put(&format!("?.{name}"));
+            }
+            Kind::Index(both) => {
+                let [xs, at] = &**both;
+                self.expr(xs);
+                self.put("[");
+                self.expr(at);
+                self.put("]");
+            }
+            Kind::Slice(all, inclusive) => {
+                let [xs, from, to] = &**all;
+                self.expr(xs);
+                self.put("[");
+                self.expr(from);
+                self.put(dots(*inclusive));
+                self.expr(to);
+                self.put("]");
+            }
+            Kind::List(items) => {
+                self.put("[");
+                self.list(items);
+                self.put("]");
+            }
+            Kind::Map(entries) => {
+                self.put(if entries.is_empty() { "[:" } else { "[" });
+                for (n, (key, value)) in entries.iter().enumerate() {
+                    let comma = if n > 0 { ", " } else { "" };
+                    self.put(&format!("{comma}\"{key}\": "));
+                    self.expr(value);
+                }
+                self.put("]");
+            }
+            Kind::Record(from, fields) => {
+                self.put("{ ");
+                if let Some(from) = from {
+                    self.put("...");
+                    self.expr(from);
+                }
+                for (n, (name, value)) in fields.iter().enumerate() {
+                    let comma = if n > 0 || from.is_some() { ", " } else { "" };
+                    self.put(&format!("{comma}{name}: "));
+                    self.expr(value);
+                }
+                self.put(" }");
+            }
+            Kind::Case(case, values) => {
+                self.put(&format!("Shape.{}", CASES[*case].0));
+                if !values.is_empty() {
+                    self.put("(");
+                    self.list(values);
+                    self.put(")");
+                }
+            }
+            Kind::Template(parts) => {
+                self.put("\"");
+                for part in parts {
+                    match part {
+                        Ok(text) => self.put(text),
+                        Err(hole) => {
+                            self.put("{");
+                            self.expr(hole);
+                            self.put("}");
+                        }
+                    }
+                }
+                self.put("\"");
+            }
+            Kind::If(cond, then, otherwise) => {
+                self.put("(if ");
+                self.expr(cond);
+                self.put(" ");
+                self.block(then);
+                self.put(" else ");
+                self.block(otherwise);
+                self.put(")");
+            }
+            Kind::Block(block) => self.block(block),
+            Kind::Match(subject, arms) => self.arms(subject, arms),
+            Kind::Call(func, args) => {
+                self.put(&format!("f{func}("));
+                self.list(args);
+                self.put(")");
+            }
+            Kind::CallLocal(name, arg) => {
+                self.put(&format!("v{name}("));
+                self.expr(arg);
+                self.put(")");
+            }
+            Kind::Lambda(param, body) => {
+                self.put(&format!("(v{param}: int) => "));
+                self.expr(body);
+            }
+            Kind::Len(inner) => {
+                self.expr(inner);
+                self.put(".len()");
+            }
+            Kind::Pop(place) => {
+                self.place(place);
+                self.put(".pop()");
+            }
+        }
+    }
+
+    fn arms(&mut self, subject: &Expr, arms: &[Arm]) {
+        self.put("match ");
+        self.expr(subject);
+        self.put(" {");
+        self.depth += 1;
+        for arm in arms {
+            self.line();
+            self.pat(&arm.pat);
+            if let Some(guard) = &arm.guard {
+                self.put(" if ");
+                self.expr(guard);
+            }
+            self.put(" => ");
+            self.expr(&arm.body);
+        }
+        self.depth -= 1;
+        self.line();
+        self.put("}");
+    }
+
+    fn pat(&mut self, pat: &Pat) {
+        let fields = |out: &mut Out, fields: &[(&str, Pat)]| {
+            for (n, (name, pat)) in fields.iter().enumerate() {
+                let comma = if n > 0 { ", " } else { "" };
+                out.put(&format!("{comma}{name}: "));
+                out.pat(pat);
+            }
+        };
+        match pat {
+            Pat::Any => self.put("_"),
+            Pat::Bind(name) => self.put(&format!("v{name}")),
+            Pat::Null => self.put("null"),
+            Pat::Int(n) => self.put(&n.to_string()),
+            Pat::Str(text) => self.put(&format!("\"{text}\"")),
+            Pat::Range(low, high, inclusive) => {
+                let dots = if *inclusive { ".." } else { "..<" };
+                self.put(&format!("{low}{dots}{high}"));
+            }
+            Pat::Case(case, own) => {
+                self.put(&format!(".{}", CASES[*case].0));
+                if !own.is_empty() {
+                    self.put("(");
+                    fields(self, own);
+                    self.put(")");
+                }
+            }
+            Pat::Record(own) => {
+                self.put("{ ");
+                fields(self, own);
+                self.put(" }");
+            }
+            Pat::List(items, rest) => {
+                self.put("[");
+                for (n, item) in items.iter().enumerate() {
+                    self.put(if n > 0 { ", " } else { "" });
+                    self.pat(item);
+                }
+                if let Some(rest) = rest {
+                    self.put(if items.is_empty() { "..." } else { ", ..." });
+                    if let Some(name) = rest {
+                        self.put(&format!("v{name}"));
+                    }
+                }
+                self.put("]");
+            }
+            Pat::Or(sides) => {
+                for (n, side) in sides.iter().enumerate() {
+                    self.put(if n > 0 { " | " } else { "" });
+                    self.pat(side);
+                }
+            }
+        }
+    }
+
+    fn place(&mut self, place: &Place) {
+        self.put(&format!("v{}", place.root));
+        for step in &place.steps {
+            match step {
+                Step::Field(_, (name, _)) => self.put(&format!(".{name}")),
+                Step::Element(at, _) | Step::Entry(at) => {
+                    self.put("[");
+                    self.expr(at);
+                    self.put("]");
+                }
+            }
+        }
+    }
+
+    fn block(&mut self, block: &Block) {
+        self.put("{");
+        self.lines(block);
+    }
+
+    /// What stands in a block, and its last bracket.
+    fn lines(&mut self, block: &Block) {
+        self.depth += 1;
+        for stmt in &block.stmts {
+            self.line();
+            self.stmt(stmt);
+        }
+        if let Some(value) = &block.value {
+            self.line();
+            self.expr(value);
+        }
+        self.depth -= 1;
+        self.line();
+        self.put("}");
+    }
+
+    fn stmt(&mut self, stmt: &Stmt) {
+        stmt.at.set(self.at);
+        let declare = |out: &mut Out, word: &str, name: u32, ty: Ty, value: &Expr| {
+            out.put(&format!("{word} v{name}: {} = ", ty.written()));
+            out.expr(value);
+        };
+        match &stmt.kind {
+            S::Let(name, ty, value) => declare(self, "let", *name, *ty, value),
+            S::Var(name, ty, value) => declare(self, "var", *name, *ty, value),
+            S::Take(pat, value, at) => {
+                self.put("let ");
+                at.set(self.at);
+                self.pat(pat);
+                self.put(" = ");
+                self.expr(value);
+            }
+            S::Assign(place, op, value) => {
+                self.place(place);
+                self.put(&format!(" {}= ", op.map_or("", sign)));
+                self.expr(value);
+            }
+            S::Push(place, value) => {
+                self.place(place);
+                self.put(".push(");
+                self.expr(value);
+                self.put(")");
+            }
+            S::Log(ty, value) => {
+                self.put(&format!("log.info({}(", ty.teller()));
+                self.expr(value);
+                self.put("))");
+            }
+            S::Unused(value) => self.expr(value),
+            S::If(cond, then, otherwise) => {
+                self.put("if ");
+                self.expr(cond);
+                self.put(" ");
+                self.block(then);
+                if let Some(otherwise) = otherwise {
+                    self.put(" else ");
+                    self.block(otherwise);
+                }
+            }
+            S::Match(subject, arms) => self.arms(subject, arms),
+            S::While(count, most, cond, body) => {
+                self.put(&format!("var v{count} = 0"));
+                self.line();
+                self.put(&format!("while v{count} < {most} && "));
+                self.expr(cond);
+                self.put(" {");
+                self.depth += 1;
+                self.line();
+                self.depth -= 1;
+                self.put(&format!("v{count} += 1"));
+                self.lines(body);
+            }
+            S::Each(at, name, over, body) => {
+                let at = at.map_or(String::new(), |at| format!("v{at}, "));
+                self.put(&format!("for {at}v{name} in "));
+                self.expr(over);
+                self.put(" ");
+                self.block(body);
+            }
+            S::Entries(key, value, over, body) => {
+                self.put(&format!("for v{key}, v{value} in "));
+                self.expr(over);
+                self.put(" ");
+                self.block(body);
+            }
+            S::Range(name, ends, inclusive, body) => {
+                self.put(&format!("for v{name} in "));
+                self.expr(&ends[0]);
+                self.put(if *inclusive { ".." } else { "..<" });
+                self.expr(&ends[1]);
+                self.put(" ");
+                self.block(body);
+            }
+            S::Return(value) => {
+                self.put("return ");
+                self.expr(value);
+            }
+            S::Break => self.put("break"),
+            S::Continue => self.put("continue"),
+        }
+    }
+}
+
+fn sign(op: Op) -> &'static str {
+    match op {
+        Op::Add => "+",
+        Op::Sub => "-",
+        Op::Mul => "*",
+        Op::Div => "/",
+        Op::Rem => "%",
+    }
+}

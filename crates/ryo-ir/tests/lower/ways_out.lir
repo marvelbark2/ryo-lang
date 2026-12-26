@@ -1,0 +1,242 @@
+fn f0 "from_operand" function src1:0:45 direct (t13 borrow, t1 borrow) -> (t4) ; "[str]", "int", "str"
+  r0: ref t13 ; "[str]"
+  r1: t1 ; "int"
+  r2: ref t4 ; "str"
+  r3: own t4 ; "str"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: ref t4 ; "str"
+  r7: own t4 ; "str"
+  r8: own t4 ; "str"
+  r9: t1 ; "int"
+  r10: t0 ; "bool"
+  r11: own t4 ; "str"
+  r12: own t4 ; "str"
+  r13: t1 ; "int"
+  r14: t0 ; "bool"
+  r15: t1 ; "int"
+  r16: t0 ; "bool"
+  r17: ref t4 ; "str"
+  r18: own t4 ; "str"
+  r19: own t4 ; "str"
+  r20: ref t4 ; "str"
+  r21: own t4 ; "str"
+b0:
+  r2 = const k0 ; ""
+  r3 = retain r2
+  r5 = const k1 ; -1
+  r4 = copy r5
+  jump b1
+b1:
+  r6 = list_next r0, r4, b2, b3
+b2:
+  signal_check deliver @ src1:2:2 owned (r3)
+  r7 = concat r3, r6 @ src1:3:10 owned (r3)
+  r9 = const k2 ; 1
+  r10 = eq r1, r9
+  branch r10, b5, b6
+b3:
+  return (r3)
+b4:
+  r11 = text_build [r6, r8] @ src1:3:23 owned (r3, r7, r8)
+  release r8
+  r12 = concat move r7, r11 @ src1:3:10 owned (r3, r11)
+  release r11
+  r13 = const k3 ; 2
+  r14 = eq r1, r13
+  branch r14, b9, b10
+b5:
+  jump b7
+b6:
+  r8 = retain r6
+  jump b4
+b7:
+  release r7
+  jump b3
+b8:
+  r15 = const k4 ; 3
+  r16 = eq r1, r15
+  branch r16, b13, b14
+b9:
+  jump b11
+b10:
+  jump b8
+b11:
+  release r12
+  jump b1
+b12:
+  r20 = const k6 ; ";"
+  r21 = concat move r12, r20 @ src1:3:10 owned (r3)
+  release r3
+  r3 = move r21
+  jump b1
+b13:
+  r17 = const k5 ; "!"
+  r18 = concat r3, r17 @ src1:5:25 owned (r3, r12)
+  r19 = move r18
+  jump b16
+b14:
+  jump b12
+b15:
+  return (r19)
+b16:
+  release r12
+  jump b17
+b17:
+  release r3
+  jump b15
+
+fn f1 "from_list" function src1:12:30 direct (t1 borrow) -> (t13) ; "int", "[str]"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: own t4 ; "str"
+  r3: own t4 ; "str"
+  r4: t1 ; "int"
+  r5: t0 ; "bool"
+  r6: own t13 ; "[str]"
+  r7: own t13 ; "[str]"
+  r8: own t4 ; "str"
+  r9: own t4 ; "str"
+  r10: own t13 ; "[str]"
+b0:
+  r1 = text_build [k7, r0] @ src1:13:3 ; "a"
+  r2 = text_build [k8, r0] @ src1:13:11 owned (r1) ; "b"
+  r4 = const k3 ; 2
+  r5 = lt r4, r0
+  branch r5, b2, b3
+b1:
+  r9 = text_build [k10, r0] @ src1:13:59 owned (r1, r2, r3) ; "d"
+  r10 = new_list (r1, r2, r3, r9)
+  return (r10)
+b2:
+  r6 = new_list ()
+  r7 = move r6
+  jump b5
+b3:
+  r8 = text_build [k9, r0] @ src1:13:49 owned (r1, r2) ; "c"
+  r3 = move r8
+  jump b1
+b4:
+  return (r7)
+b5:
+  release r2
+  jump b6
+b6:
+  release r1
+  jump b4
+
+fn f2 "first" function src1:16:31 direct (t13 borrow) -> (t4?) ; "[str]", "str"?
+  r0: ref t13 ; "[str]"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: ref t4 ; "str"
+  r4: own t4 ; "str"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: ref(r4) t4? ; "str"?
+  r9: own t4? ; "str"?
+  r10: ref t4? ; "str"?
+  r11: own t4? ; "str"?
+b0:
+  r2 = const k1 ; -1
+  r1 = copy r2
+  jump b1
+b1:
+  r3 = list_next r0, r1, b2, b3
+b2:
+  signal_check deliver @ src1:17:2
+  r4 = concat r3, r3 @ src1:18:15
+  r5 = call_native n0, < -> t1>, (r4) @ src1:19:7 owned (r4) ; "t_len", "int"
+  r6 = const k3 ; 2
+  r7 = lt r6, r5
+  branch r7, b5, b6
+b3:
+  r10 = const k11 ; null
+  r11 = retain r10
+  return (r11)
+b4:
+  release r4
+  jump b1
+b5:
+  r8 = to_nullable r4
+  r9 = retain r8
+  jump b8
+b6:
+  jump b4
+b7:
+  return (r9)
+b8:
+  release r4
+  jump b7
+
+fn f3 "after" function src1:24:24 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+b0:
+  r1 = const k12 ; 0
+  r2 = lt r1, r0
+  branch r2, b2, b3
+b1:
+  r4 = int_neg r0 @ src1:26:9
+  r3 = copy r4
+  jump b4
+b2:
+  r3 = copy r0
+  jump b4
+b3:
+  jump b1
+b4:
+  return (r3)
+
+fn f4 "past_a_checked_one" function src1:31:37 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: own t15 ; "{ low: int, high: int }"
+  r4: t0 ; "bool"
+  r5: own t14 ; "Span"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+b0:
+  r1 = const k2 ; 1
+  r2 = int_add r0, r1 @ src1:32:35
+  r3 = new_object t15, {r0, r2} ; "{ low: int, high: int }"
+  r4 = call f5, (r3) @ src1:32:19 owned (r3) ; "Span.require"
+  check r4, k13 @ src1:32:19 owned (r3) ; "low above high"
+  r5 = move r3
+  r6 = const k3 ; 2
+  r7 = lt r6, r0
+  branch r7, b2, b3
+b1:
+  r10 = field_get r5, .1
+  release r5
+  return (r10)
+b2:
+  r8 = const k12 ; 0
+  r9 = copy r8
+  jump b5
+b3:
+  jump b1
+b4:
+  return (r9)
+b5:
+  release r5
+  jump b4
+
+fn f5 "Span.require" added src1:29:40 direct (t14 borrow) -> (t0) ; "Span", "bool"
+  r0: ref t14 ; "Span"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r0, .1
+  r3 = le r1, r2
+  return (r3)

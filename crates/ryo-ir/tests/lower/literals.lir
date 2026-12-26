@@ -1,0 +1,87 @@
+fn f0 "route" entry src1:0:19 direct () -> (t13) ; "Response"
+  r0: ref t4 ; "str"
+  r1: own t13 ; "Response"
+b0:
+  r0 = const k0 ; "all"
+  r1 = run_plan p1, (r0) @ src1:0:21
+  return (r1)
+
+fn f1 "sizes" function src1:2:18 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+b0:
+  r0 = const k1 ; 2048
+  r1 = const k2 ; 1000
+  r2 = int_add r0, r1 @ src1:2:20
+  return (r2)
+
+fn f2 "texts" function src1:4:18 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+b0:
+  r0 = const k3 ; "\\d{2}"
+  r1 = const k4 ; "a\tb{\""
+  r2 = concat r0, r1 @ src1:4:20
+  return (r2)
+
+fn f3 "lengths" function src1:6:21 direct () -> (t0) ; "bool"
+  r0: t0 ; "bool"
+  r1: t8 ; "duration"
+  r2: t8 ; "duration"
+  r3: t0 ; "bool"
+  r4: t8 ; "duration"
+  r5: t8 ; "duration"
+  r6: t0 ; "bool"
+  r7: t0 ; "bool"
+b0:
+  r1 = const k5 ; 90000000us
+  r2 = const k6 ; 60000000us
+  r3 = lt r2, r1
+  branch r3, b1, b2
+b1:
+  r4 = const k7 ; 3600000000us
+  r5 = const k8 ; 3540000000us
+  r6 = lt r5, r4
+  r0 = copy r6
+  jump b3
+b2:
+  r7 = const k9 ; false
+  r0 = copy r7
+  jump b3
+b3:
+  return (r0)
+
+fn f4 "link" function src1:8:18 direct () -> (t14) ; "Path"
+  r0: ref t14 ; "Path"
+  r1: own t14 ; "Path"
+b0:
+  r0 = const k10 ; "Path" of "/books"
+  r1 = retain r0
+  return (r1)
+
+fn f5 "every_night" function src1:10:25 direct () -> (t15) ; "Cron"
+  r0: ref t15 ; "Cron"
+  r1: own t15 ; "Cron"
+b0:
+  r0 = const k11 ; "Cron" of "0 3 * * *"
+  r1 = retain r0
+  return (r1)
+
+fn f6 "words" function src1:12:20 direct () -> (t16) ; "Regex"
+  r0: ref t16 ; "Regex"
+  r1: own t16 ; "Regex"
+b0:
+  r0 = const k12 ; "Regex" of 0
+  r1 = retain r0
+  return (r1)
+
+fn f7 "is_word" function src1:14:30 direct (t4 borrow) -> (t0) ; "str", "bool"
+  r0: ref t4 ; "str"
+  r1: ref t16 ; "Regex"
+  r2: t0 ; "bool"
+b0:
+  r1 = const k12 ; "Regex" of 0
+  r2 = call_native n0, < -> t0>, (r0, r1) @ src1:14:32 ; "t_matching", "bool"
+  return (r2)

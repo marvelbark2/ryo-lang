@@ -1,0 +1,56 @@
+// What the programs of these tests use of a library, one line for each entry.
+// Some are those of the language, and some are made up for a form of a call.
+
+prelude types
+
+opaque Error data { status: int, name: str, message: str }
+opaque Fault handle { name: str, message: str }
+type FieldError { field: str, code: str, message: str }
+error Invalid(errors: [FieldError]) -> 422
+error NotFound(what: str = "") -> 404
+error Late -> 503
+error Forbidden -> 403
+opaque Request handle
+opaque Response handle
+opaque Regex handle
+opaque Cron data
+opaque Password data
+opaque Path data
+
+prelude lists
+
+len(text: str) -> int
+len<T>(xs: [T]) -> int
+len<K, V>(m: map<K, V>) -> int
+push<T>(var xs: [T], x: T)
+pop<T>(var xs: [T]) -> T?
+second<T, U>(a: T, b: U) -> U
+map<T, U>(xs: [T], f: (T) -> U) -> [U]
+apply<T>(body: () -> T) -> T
+default_of<T>(t: type<T>, start: int = 3) -> int
+halved(n: int, by: int = n) -> int
+
+module std.log
+
+info<T>(message: str, data: T? = null) waits
+
+prelude jobs
+
+enqueue(j: job, ...job)
+with_context<T>(...context, body: () -> T) -> T
+shown(label: str, what: str | [str]) -> str
+
+prelude tasks
+
+pause(length: duration) waits
+fetch(name: str) -> str throws Late waits
+twice_in_ryo<T>(x: T, f: (T) -> T) -> T prelude
+sent(to: str, body: str) prelude
+matching(text: str, pattern: Regex) -> bool
+
+fn twice_in_ryo<T>(x: T, f: (T) -> T) -> T { f(f(x)) }
+
+prelude responses
+
+respond<T>(value: T, status: int = 200) -> Response
+created<T>(value: T) -> Response

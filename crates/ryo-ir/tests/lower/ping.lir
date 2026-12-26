@@ -1,0 +1,7 @@
+fn f0 "route" entry src1:0:18 direct () -> (t13) ; "Response"
+  r0: ref t4 ; "str"
+  r1: own t13 ; "Response"
+b0:
+  r0 = const k0 ; "pong"
+  r1 = run_plan p1, (r0) @ src1:0:20
+  return (r1)
