@@ -11,13 +11,14 @@ use ryo_plan::examples::names::types;
 use ryo_plan::examples::nursery;
 use ryo_plan::id::{BUILTIN_TYPES, FuncId, TypeId};
 use ryo_plan::markup::{AttributeKind, Escape, MarkupPiece};
-use ryo_rt::abi::{Fault, FaultKind, Item, NewObj, Owned, Value};
+use ryo_rt::abi::{Fault, FaultKind, Item, NewBody, NewObj, Owned, Value};
 use ryo_rt::desc::{DescBuilder, DescId, IdKey, Kind, OpaqueClass, TyRef};
-use ryo_rt::handle::{self, Resource};
 use ryo_rt::layout::{Scalar, Uuid};
 use ryo_rt::region::{Region, RegionHost};
 use ryo_rt::text::value::new_str;
-use ryo_web::markup::{Builder, HTML_HOOKS, Html, Markup, Operands, argument, fallback, new_raw};
+use ryo_web::markup::{
+    Builder, HTML_HOOKS, Html, Markup, Operands, RAW_HOOKS, argument, fallback, new_raw,
+};
 
 /// A page of these pieces is written as this.
 #[track_caller]
@@ -662,6 +663,31 @@ fn a_fallback_is_markup() {
 }
 
 #[test]
+fn a_list_of_itself_has_no_place() {
+    // Each of these two types is a list of the other, and nothing else is in them.
+    let mut b = DescBuilder::new();
+    b.set_hooks(DescId::HTML, &HTML_HOOKS).unwrap();
+    let (one, two) = (b.reserve("One"), b.reserve("Two"));
+    for (list, elem) in [(one, two), (two, one)] {
+        let elem = TyRef::nullable(elem);
+        b.define(list, Kind::List { elem }).unwrap();
+    }
+    let descs = b.build().unwrap();
+    for escape in [Escape::Text, Escape::Markup, Escape::Raw] {
+        let hole = MarkupPiece::Content {
+            operand: 0,
+            escape,
+            scale: None,
+        };
+        let mut plan = plan_of(&WORLD, &[T::Int], vec![hole]);
+        plan.signature.params[0].id = TypeId(one.0);
+        let message = internal(Markup::new(&plan, &descs, &asset));
+        let said = "park.ryo:7:3: operand 0, a `One`, cannot stand between tags";
+        assert_eq!(message, said);
+    }
+}
+
+#[test]
 fn an_operand_has_to_be_in_the_signature() {
     let world = &WORLD;
     let hole = |operand| MarkupPiece::Content {
@@ -707,6 +733,9 @@ fn values() -> Vec<(T, V)> {
         (T::Html, html(page([part(1, "a.B", [])]))),
         (T::Raw, text("<b>")),
         (T::Tree, V::Tree("oak".into(), 9)),
+        (T::Slow, V::Slow(0, false)),
+        (T::Door, V::Door),
+        (T::Twin, text("<b>")),
         (null(T::Str), V::Null),
         (list(T::Str), texts(["a"])),
         (list(T::Int), texts(["1"])),
@@ -746,7 +775,7 @@ fn a_value_of_another_type_is_never_written() {
                     vec![Piece::Content(Escape::Raw, None, ty.clone(), v.clone())]
                 }
                 T::Bool => vec![attribute("x", K::Flag, T::Bool, v.clone())],
-                T::Duration | T::Tree => vec![],
+                T::Duration | T::Tree | T::Card | T::Slow | T::Door | T::Twin => vec![],
                 T::List(t) => {
                     let mut pieces = vec![hole(ty.clone(), v.clone())];
                     if **t == T::Str {
@@ -777,30 +806,46 @@ fn a_value_of_another_type_is_never_written() {
 }
 
 #[test]
-fn a_handle_that_is_no_raw_is_refused_when_it_is_read() {
-    // To the plan the two types are one.
-    struct Other;
-    impl Resource for Other {
-        fn close(self: Box<Self>) {}
+fn a_type_without_the_hooks_of_raw_is_no_raw() {
+    // The library calls `Raw` a handle, and its class is that of a function. But
+    // no handle is one, and no other type of that class. A plan in which one
+    // stands for a `Raw` is refused, and so is a value that comes in its place.
+    let holes = |ty: &T| {
+        [
+            Piece::Content(Escape::Raw, None, ty.clone(), V::Null),
+            attribute("style", AttributeKind::Raw, ty.clone(), V::Null),
+        ]
+    };
+    for (ty, name, v) in [
+        (T::Door, "Door", V::Door),
+        (T::Twin, "Twin", text("<b>")),
+        (T::Path, "Path", text("/<b>")),
+    ] {
+        let [between, inside] = holes(&ty).map(refused);
+        let of = format!("operand 0, a `{name}`, cannot stand");
+        assert_eq!(between, format!("{of} between tags"));
+        assert_eq!(inside, format!("{of} in the attribute \"style\""));
+        for piece in holes(&T::Raw) {
+            misled(&piece, &ty, &v);
+        }
     }
+}
+
+#[test]
+fn a_raw_whose_bytes_are_no_text_is_not_written() {
+    // No native makes one, but anybody can who has the descriptor.
     inside(|at| {
         for piece in [
-            raw("<b>"),
+            raw(""),
             attribute("style", AttributeKind::Raw, T::Raw, text("")),
         ] {
             let (plan, _) = lowered(at.world, &page([piece]));
             let desc = at.world.desc(&T::Raw);
-            let made = handle::new_object(&at.host(), desc, Box::new(Other)).unwrap();
-            let message = internal(at.run(&plan, &Ops(vec![Value::Obj(made)])));
-            assert!(message.ends_with("operand 0 is not of its type"));
+            let mut body = NewBody::new(&mut at.host().cx(), desc, 0, 2).unwrap();
+            body.bytes_mut().copy_from_slice(b"a\xff");
+            let made = at.run(&plan, &Ops(vec![Value::Obj(body.finish())]));
+            assert_eq!(internal(made), "park.ryo:7:3: operand 0 is not of its type");
         }
-        // One that is closed has no text any more.
-        let (plan, _) = lowered(at.world, &page([raw("<b>")]));
-        let Value::Obj(closed) = at.make(&T::Raw, &text("<b>")) else {
-            panic!("an object")
-        };
-        assert!(handle::close(closed.val()));
-        internal(at.run(&plan, &Ops(vec![Value::Obj(closed)])));
     });
 }
 
@@ -855,6 +900,24 @@ fn the_arguments_of_a_part_are_of_their_types() {
     });
 }
 
+#[test]
+fn a_list_of_nothing_is_of_its_type_too() {
+    // It writes nothing whatever it is, and so nothing else would notice.
+    let empty = V::List(vec![]);
+    for ty in [list(T::Str), null(list(T::Str))] {
+        let class = attribute("class", AttributeKind::Class, ty.clone(), empty.clone());
+        for piece in [class, hole(ty, empty.clone())] {
+            misled(&piece, &list(T::Int), &empty);
+            misled(&piece, &list(list(T::Str)), &empty);
+        }
+    }
+    for ty in [list(list(T::Str)), null(list(list(T::Str)))] {
+        let piece = hole(ty, empty.clone());
+        misled(&piece, &list(T::Str), &empty);
+        misled(&piece, &list(list(T::Int)), &empty);
+    }
+}
+
 /// Operands that say one thing and give another.
 struct Lying<'r>(Owned<'r>, Owned<'r>);
 
@@ -888,21 +951,27 @@ fn a_page_longer_than_a_text_can_be_is_an_overflow() {
     // The same MiB again and again, so that nothing of 2 GiB is ever there: the
     // lengths are added up before the text is copied.
     let mib = || "a".repeat(1 << 20);
-    let element = page([constant(mib())]);
+    let between = |escape, ty| Piece::Content(escape, None, list(ty), V::List(vec![]));
+    let class = attribute("class", AttributeKind::Class, list(T::Str), V::List(vec![]));
+    let path = || text(format!("/{}", mib()));
     let cases = [
-        (T::Html, V::Html(Box::new(element)), Escape::Markup),
-        (T::Str, text(mib()), Escape::Text),
+        (
+            T::Html,
+            html(page([constant(mib())])),
+            between(Escape::Markup, T::Html),
+        ),
+        (T::Str, text(mib()), between(Escape::Text, T::Str)),
+        (T::Path, path(), between(Escape::Text, T::Path)),
+        (T::Raw, text(mib()), between(Escape::Raw, T::Raw)),
+        (T::Str, text(mib()), class),
     ];
-    for (ty, v, escape) in cases {
+    for (ty, v, piece) in cases {
         inside(|at| {
             let Value::Obj(one) = at.make(&ty, &v) else {
                 panic!("an object")
             };
             let ty = list(ty);
-            let (plan, _) = lowered(
-                at.world,
-                &page([Piece::Content(escape, None, ty.clone(), V::List(vec![]))]),
-            );
+            let (plan, _) = lowered(at.world, &page([piece]));
             let all = (0..2048).map(|_| Value::Obj(one.clone())).collect();
             let all = at.list(at.world.desc(&ty), all);
             let fault = at.run(&plan, &Ops(vec![Value::Obj(all)])).unwrap_err();
@@ -926,7 +995,6 @@ fn the_plans_of_an_image_are_written() {
         panic!("{} plans of markup", plans.len())
     };
     // A table in which the types of these plans have their numbers.
-    let class = OpaqueClass::Handle;
     let of = |id: TypeId| match id {
         types::BED_ID => {
             let (table, key) = ("park.Bed".into(), IdKey::Generated);
@@ -937,7 +1005,10 @@ fn the_plans_of_an_image_are_written() {
             (Kind::List { elem }, None)
         }
         types::PATH => (Kind::Opaque { class: CLASS }, Some(&PATH_HOOKS)),
-        types::RAW => (Kind::Opaque { class }, None),
+        types::RAW => {
+            let class = OpaqueClass::Function;
+            (Kind::Opaque { class }, Some(RAW_HOOKS))
+        }
         _ => {
             let (fields, row_of) = ([].into(), None);
             (Kind::Record { fields, row_of }, None)

@@ -1,4 +1,5 @@
-//! Writing a page of 200 elements with 50 holes, some 8 KiB. Run with
+//! Writing pages with 50 holes: one of 200 elements, some 8 KiB, and a smaller
+//! one in which every type and every kind of attribute has its turn. Run with
 //! `cargo bench -p ryo-web --bench markup`.
 //!
 //! | Name | What it does |
@@ -6,6 +7,7 @@
 //! | `page` | one plan, from its operands to the value, and its bytes into a buffer |
 //! | `rows` | the same bytes, but every row is a value of its own, put into a list |
 //! | `copy` | the same bytes from one buffer into another, and nothing else |
+//! | `mixed` | the page of all types, as `page` does it |
 //!
 //! The bound of 15 µs is for `page`. `copy` says how fast the machine is just
 //! then: of two runs, compare what the others are to it.
@@ -18,6 +20,7 @@ use std::time::Duration;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use markup_support::*;
+use ryo_plan::common::Verb;
 use ryo_plan::markup::{AttributeKind, Escape};
 use ryo_rt::abi::Value;
 use ryo_web::markup::{Html, Markup};
@@ -100,6 +103,57 @@ fn the_page() -> [Vec<Vec<Piece>>; 3] {
     ]
 }
 
+/// Hole `i` of 50 of the page of all types, two for each kind of hole, with the
+/// element that it is in.
+fn mixed(i: usize) -> Vec<Piece> {
+    use AttributeKind as K;
+    let component = || {
+        let row = [constant("<i>"), hole(T::Str, text("ash")), constant("</i>")];
+        html(page(row))
+    };
+    let between = |piece| vec![constant("<p class=\"of\">"), piece, constant("</p>")];
+    let tag = |name, kind, ty, v| {
+        let hole = attribute(name, kind, ty, v);
+        vec![constant("<b lang=\"en\""), hole, constant(">tree</b>")]
+    };
+    let method = K::Action(Verb::Delete);
+    match i % 25 {
+        0 => between(hole(T::Str, text("Ash & elm"))),
+        1 => tag("href", K::Address, T::Path, text("/trees/7?by=age&at=2")),
+        2 => between(hole(T::Int, text("1200"))),
+        3 => tag("class", K::Class, list(T::Str), texts(["wide", "old"])),
+        4 => between(hole(T::Decimal, text("80.25"))),
+        5 => tag("hidden", K::Flag, T::Bool, V::Bool(i < 25)),
+        6 => between(hole(T::Float, text("0.125"))),
+        7 => tag("title", K::Plain, T::Str, text("the \"old\" one")),
+        8 => between(hole(T::Date, text("2024-02-29"))),
+        9 => tag("title", K::Plain, null(T::Str), V::Null),
+        10 => between(hole(T::Time, text("2024-02-29T07:05:00.000000Z"))),
+        11 => tag(
+            "href",
+            K::Address,
+            null(T::Url),
+            text("https://park.test/map#t7"),
+        ),
+        12 => between(hole(T::Id, text("tree_01h2xcejqtf2nbrexx3vqjhp41"))),
+        13 => tag("class", K::Class, null(T::Str), text("narrow")),
+        14 => between(hole(T::Size, text("large"))),
+        15 => tag("data-n", K::Plain, T::Int, text("12")),
+        16 => between(hole(T::Path, text("/trees/7"))),
+        17 => tag("style", K::Raw, T::Raw, text("color: green")),
+        18 => between(hole(null(T::Str), V::Null)),
+        19 => tag("action", method, T::Path, text("/trees/7?by=age")),
+        20 => between(hole(list(T::Str), texts(["oak", "elm"]))),
+        21 => tag("value", K::Plain, T::IdStr, text("north<7>")),
+        22 => between(nodes(T::Html, component())),
+        23 => between(raw("<b>old</b>")),
+        _ => between(nodes(
+            list(null(T::Html)),
+            V::List(vec![component(), V::Null]),
+        )),
+    }
+}
+
 /// A plan made ready, with its operands.
 fn ready<'r>(at: At<'r>, of: &Page) -> (Markup, Ops<'r>) {
     let (plan, values) = lowered(at.world, of);
@@ -128,28 +182,27 @@ fn bench(c: &mut Criterion) {
         );
         let (around, _) = ready(at, &around);
         let html_list = at.world.desc(&list(T::Html));
+        let all: Vec<_> = (0..50).flat_map(mixed).collect();
+        let holes = all.iter().filter(|p| !matches!(p, Piece::Constant(_)));
+        assert_eq!(holes.count(), 50);
+        let (mixed, of_mixed) = ready(at, &page(all));
 
         // What a response does with the value.
         let mut buffer = Vec::with_capacity(1 << 14);
-        let one = |buffer: &mut Vec<u8>| {
-            let made = markup
-                .build(&mut at.host().cx(), black_box(&operands))
-                .unwrap();
+        let write = |markup: &Markup, operands: &Ops<'_>, buffer: &mut Vec<u8>| {
+            let made = markup.build(&mut at.host().cx(), operands).unwrap();
             let html = Html::of(made.val()).unwrap();
             buffer.clear();
             buffer.extend_from_slice(html.whole().unwrap().as_bytes());
         };
+        let one = |buffer: &mut Vec<u8>| write(&markup, black_box(&operands), buffer);
         let many = |buffer: &mut Vec<u8>| {
             let rows = rows.iter().map(|(markup, operands)| {
                 let row = markup.build(&mut at.host().cx(), black_box(operands));
                 Value::Obj(row.unwrap())
             });
             let rows = at.list(html_list, rows.collect());
-            let operands = Ops(vec![Value::Obj(rows)]);
-            let made = around.build(&mut at.host().cx(), &operands).unwrap();
-            let html = Html::of(made.val()).unwrap();
-            buffer.clear();
-            buffer.extend_from_slice(html.whole().unwrap().as_bytes());
+            write(&around, &Ops(vec![Value::Obj(rows)]), buffer);
         };
 
         one(&mut buffer);
@@ -158,7 +211,9 @@ fn bench(c: &mut Criterion) {
         assert!(bytes == buffer, "the two pages differ");
         let elements = bytes.windows(2).filter(|w| w[0] == b'<' && w[1] != b'/');
         assert_eq!(elements.count(), 200);
-        println!("{} bytes", bytes.len());
+        write(&mixed, &of_mixed, &mut buffer);
+        println!("{} bytes, and {} of all types", bytes.len(), buffer.len());
+        let of_all_types = buffer.len() as u64;
 
         let mut group = c.benchmark_group("markup");
         group.measurement_time(Duration::from_secs(4));
@@ -172,6 +227,10 @@ fn bench(c: &mut Criterion) {
                 buffer.extend_from_slice(black_box(&bytes));
                 black_box(&mut buffer);
             });
+        });
+        group.throughput(Throughput::Bytes(of_all_types));
+        group.bench_function(id("mixed"), |b| {
+            b.iter(|| write(&mixed, black_box(&of_mixed), black_box(&mut buffer)));
         });
         group.finish();
     });

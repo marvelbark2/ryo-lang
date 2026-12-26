@@ -14,10 +14,9 @@ use ryo_rt::abi::{
 };
 use ryo_rt::desc::{Direction, OpaqueClass, Ret};
 use ryo_rt::layout::Slot;
-use ryo_rt::region::RegionHost;
 
 use super::draft::Builder;
-use super::{internal, new_raw};
+use super::{RAW_HOOKS, internal, raw};
 
 /// The functions.
 pub static FUNCTIONS: &[NativeFn] = &[
@@ -25,8 +24,10 @@ pub static FUNCTIONS: &[NativeFn] = &[
     NativeFn::new::<Raw>("std_markup_json_raw"),
 ];
 
-/// The opaque types. `Raw` is a handle and so has no hooks (*interim*).
-pub static TYPES: &[OpaqueType] = &[OpaqueType::new("std_markup_types_raw", OpaqueClass::Handle)];
+/// The opaque types. The library calls `Raw` a handle; its values last, so its
+/// class is that of a function, which can be copied out and frozen.
+pub static TYPES: &[OpaqueType] =
+    &[OpaqueType::new("std_markup_types_raw", OpaqueClass::Function).with_hooks(RAW_HOOKS)];
 
 const REF: Param = Param::new(Slot::REF);
 
@@ -141,14 +142,12 @@ impl Native for Raw {
     }
 }
 
-/// The `Raw` of the argument, in the region of the task.
-fn trusted<'r>(cx: &NativeCx<'_, 'r>, args: &Args<'_, 'r>) -> Result<Owned<'r>, Fault> {
+/// The `Raw` of the argument. It asks for no task, because a module calls `raw`
+/// at its top.
+fn trusted<'r>(cx: &mut NativeCx<'_, 'r>, args: &Args<'_, 'r>) -> Result<Owned<'r>, Fault> {
     let text = args.val(0).and_then(|v| v.str());
     let text = text.ok_or_else(|| internal("what is trusted is no `str`"))?;
     let ty = cx.result_type();
     let ty = ty.ok_or_else(|| internal("`raw` is called without the type of its result"))?;
-    let task = cx.task();
-    let task = task.ok_or_else(|| internal("`raw` is called outside of a task"))?;
-    let host = RegionHost::new(task.region(), task.descs());
-    new_raw(&host, ty, text)
+    raw::make(cx, ty, text)
 }

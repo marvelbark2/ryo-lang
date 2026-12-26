@@ -9,7 +9,7 @@ use ryo_rt::desc::DescId;
 use ryo_rt::layout::{MAX_LEN, Scalar, ScalarKind};
 use ryo_rt::text::TextFault;
 
-use super::body::{self, END, Html, Record, Stored};
+use super::body::{self, HEAD, Html, Record, Stored};
 use super::escape::{self, Position};
 use super::{HTML_HOOKS, internal};
 
@@ -56,12 +56,24 @@ impl<'r> Draft<'r> {
         }
     }
 
-    /// Makes room for a text of at least `more` bytes, or refuses it before
-    /// there is any memory for it.
-    pub(super) fn room(&mut self, more: usize) -> Result<(), Fault> {
+    /// The text that is written so far.
+    #[cfg(test)]
+    pub(super) fn so_far(&self) -> String {
+        String::from_utf8(self.text.clone()).unwrap()
+    }
+
+    /// Refuses `more` bytes of text if that is too much.
+    pub(super) fn fits(&self, more: usize) -> Result<(), Fault> {
         if more > self.limit - self.text.len() {
             return Err(too_long());
         }
+        Ok(())
+    }
+
+    /// Makes room for a text of at least `more` bytes, or refuses it before
+    /// there is any memory for it.
+    pub(super) fn room(&mut self, more: usize) -> Result<(), Fault> {
+        self.fits(more)?;
         self.text.reserve(more);
         Ok(())
     }
@@ -177,27 +189,27 @@ impl<'r> Draft<'r> {
         if !desc.hooks().is_some_and(|h| std::ptr::eq(h, &HTML_HOOKS)) {
             return Err(internal("`html` was not given its hooks"));
         }
-        let end = body::end(
-            length(self.text.len())?,
-            length(self.records.len())?,
+        let head = body::head(
             self.document.unwrap_or(false),
+            length(self.records.len())?,
+            length(self.text.len())?,
         );
         let records = self.records.len() * Record::SIZE;
-        let bytes = self.text.len() + records + self.rest.len() + END;
+        let bytes = HEAD + self.text.len() + records + self.rest.len();
         let refused = |e| match e {
             WriteError::TooLong => too_long(),
             e => internal(format!("an `html` cannot be made: {e}")),
         };
         let mut body = NewBody::new(cx, desc, self.slots.len(), bytes).map_err(refused)?;
-        let (text, more) = body.bytes_mut().split_at_mut(self.text.len());
+        let (to, more) = body.bytes_mut().split_at_mut(HEAD);
+        to.copy_from_slice(&head);
+        let (text, more) = more.split_at_mut(self.text.len());
         text.copy_from_slice(&self.text);
-        let (to, more) = more.split_at_mut(records);
+        let (to, rest) = more.split_at_mut(records);
         for (to, record) in to.as_chunks_mut().0.iter_mut().zip(&self.records) {
             *to = record.bytes();
         }
-        let (rest, to) = more.split_at_mut(self.rest.len());
         rest.copy_from_slice(&self.rest);
-        to.copy_from_slice(&end);
         for (i, v) in self.slots.into_iter().enumerate() {
             body.set(i, v).map_err(refused)?;
         }
@@ -216,7 +228,7 @@ fn append(text: &mut Vec<u8>, limit: usize, piece: &[u8]) -> Result<(), Fault> {
 }
 
 /// The fault `overflow`, with the words of every text that is too long.
-fn too_long() -> Fault {
+pub(super) fn too_long() -> Fault {
     TextFault::TooLong.fault()
 }
 

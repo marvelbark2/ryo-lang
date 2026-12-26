@@ -103,6 +103,22 @@ fn a_value_is_text_with_parts_between() {
 }
 
 #[test]
+fn an_argument_belongs_to_one_part() {
+    // Without a name between them, the arguments of the next part follow at once.
+    inside(|at| {
+        let one = |n: &str| part(1, "", [(T::Int, text(n))]);
+        let made = at.page(&page([part(1, "", []), one("1"), one("2")]));
+        let first = |part| match argument(&made, part, 0) {
+            Some(Value::Scalar(Scalar::Int(n))) => Some(n),
+            None => None,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!([0, 1, 2, 3].map(first), [None, Some(1), Some(2), None]);
+        assert!(argument(&made, 1, 1).is_none());
+    });
+}
+
+#[test]
 fn parts_can_meet_and_stand_at_the_ends() {
     inside(|at| {
         let made = at.page(&page([part(1, "a.B", []), part(1, "a.B", [])]));
@@ -188,15 +204,22 @@ fn a_builder_moves_parts_along_too() {
 
 #[test]
 fn other_values_are_no_html() {
+    // Not even those whose bytes would do: these say, no document and no parts,
+    // and a text of one byte.
+    let as_html = "\0\0\0\0\0\0\0\0\u{1}\0\0\0a";
     inside(|at| {
         for (ty, v) in [
             (T::Str, text("<b>")),
-            (T::Json, V::Null),
+            (T::Str, text(as_html)),
+            (T::Tree, V::Tree("oak".into(), 9)),
+            (T::Path, text("/thirteen/byt")),
             (T::Raw, text("<b>")),
+            (T::Raw, text(as_html)),
+            (T::Twin, text(as_html)),
             (list(T::Html), V::List(vec![])),
         ] {
             let Value::Obj(v) = at.make(&ty, &v) else {
-                continue;
+                panic!("an object")
             };
             assert!(Html::of(v.val()).is_none());
             assert!(argument(&v, 0, 0).is_none());
@@ -315,6 +338,7 @@ fn the_first_piece_that_writes_something_decides_about_a_document() {
 fn a_builder_makes_a_document_of_none_but_of_what_it_is_given() {
     inside(|at| {
         let whole = at.page(&document([constant("<html></html>")]));
+        let empty = at.page(&document([]));
         let is = |fill: &dyn Fn(&mut Builder<'_>)| {
             let mut b = Builder::new();
             fill(&mut b);
@@ -326,6 +350,7 @@ fn a_builder_makes_a_document_of_none_but_of_what_it_is_given() {
             let mut b = Builder::new();
             b.markup(before);
             b.text(before);
+            b.html(&empty).unwrap();
             b.html(&whole).unwrap();
             read(&b.finish(&mut at.host().cx()).unwrap()).is_document()
         };
@@ -503,6 +528,80 @@ fn equality_sees_the_serialised_form() {
     ]);
 }
 
+/// Writes down what it is given, and in how many pieces.
+#[derive(Default)]
+struct Told(Vec<u8>, u32);
+
+impl Hasher for Told {
+    fn finish(&self) -> u64 {
+        unreachable!("nobody asks for the hash")
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.extend_from_slice(bytes);
+        self.1 += 1;
+    }
+}
+
+fn told(v: Val<'_>) -> Told {
+    let mut told = Told::default();
+    cmp::hash(&OwnerBodies, Item::Obj(v), &mut told).unwrap();
+    told
+}
+
+#[test]
+fn the_hash_of_a_value_says_where_the_value_ends() {
+    // §6.3(4). If what one page tells the hasher began what another one does,
+    // two lists of pages could tell the same: so each length comes before what
+    // it is the length of.
+    let one = |name: &str, arguments: Vec<(T, V)>| page([constant("t"), part(1, name, arguments)]);
+    let flag = |v| one("a.B", vec![(null(T::Bool), v)]);
+    let pages = [
+        page([]),
+        page([constant("t")]),
+        page([constant("tt")]),
+        page([constant("t\0\0\0\0")]),
+        // The numbers of a part, as a text.
+        page([constant("t\u{1}\0\0\0\u{1}\0\0\0a.B\0\0\0\0")]),
+        page([constant("t"), part(1, "a.B", []), part(1, "a.B", [])]),
+        page([part(1, "a.B", []), constant("t")]),
+        one("a.B", vec![]),
+        one("a.Bc", vec![]),
+        one("a.B\0\0\0\0", vec![]),
+        one("", vec![]),
+        flag(V::Null),
+        flag(V::Bool(false)),
+        flag(V::Bool(true)),
+    ];
+    inside(|at| {
+        let all: Vec<_> = pages.iter().map(|p| told(at.page(p).val()).0).collect();
+        for (i, a) in all.iter().enumerate() {
+            for (j, b) in all.iter().enumerate() {
+                assert!(
+                    i == j || !b.starts_with(a),
+                    "{:?} begins {:?}",
+                    pages[i],
+                    pages[j]
+                );
+            }
+        }
+        // Without parts it is one piece.
+        for page in &pages[..5] {
+            assert_eq!(told(at.page(page).val()).1, 1, "{page:?}");
+        }
+        // So these are told apart, though their texts are the same in a row.
+        let lists = [["ab", ""], ["a", "b"], ["", "ab"]].map(|texts| {
+            let pages = texts.map(|s| html(page([constant(s)])));
+            match at.make(&list(T::Html), &V::List(pages.into())) {
+                Value::Obj(v) => v,
+                other => panic!("{other:?}"),
+            }
+        });
+        let [a, b, c] = lists.each_ref().map(|v| hash(v.val()));
+        assert!(a != b && b != c && a != c);
+    });
+}
+
 #[test]
 fn a_part_counts_as_its_name_and_its_arguments() {
     // §14.8(9).
@@ -561,6 +660,13 @@ fn arguments_are_compared_as_values() {
         vec![float("1")],
         vec![float("NaN")],
     ]);
+    // The digits that a type asks for are no part of the number.
+    let decimal = |s: &str| one(T::Decimal, text(s));
+    groups(&[
+        vec![decimal("1.5"), decimal("1.50"), decimal("1.500")],
+        vec![decimal("15")],
+        vec![decimal("0"), decimal("0.00")],
+    ]);
     let inner = |s: &str| html(page([hole(T::Str, text(s)), part(5, "a.In", [])]));
     groups(&[
         vec![one(T::Html, inner("x")), one(T::Html, inner("x"))],
@@ -572,6 +678,68 @@ fn arguments_are_compared_as_values() {
         vec![names(["ab", ""])],
         vec![names(["a", "c"])],
     ]);
+}
+
+#[test]
+fn an_argument_of_every_type_is_kept_and_counts() {
+    let some = |ty, one: &str, other: &str| (ty, text(one), text(other));
+    let tree = |height| V::Tree("oak".into(), height);
+    let card = |title: &str| V::Card(title.into(), page([part(2, "a.In", [])]));
+    let of_types = [
+        (T::Bool, V::Bool(true), V::Bool(false)),
+        some(T::Int, "0", "-9223372036854775808"),
+        some(T::Decimal, "0.001", "0.01"),
+        some(T::Float, "1e300", "Infinity"),
+        some(T::Str, "", "\0"),
+        some(T::Date, "2024-02-29", "2024-03-01"),
+        some(
+            T::Time,
+            "2024-02-29T07:05:00.000000Z",
+            "2024-02-29T07:05:00.000001Z",
+        ),
+        some(T::Duration, "PT1S", "PT2S"),
+        some(T::Size, "small", "extra_large"),
+        some(
+            T::Id,
+            "tree_01h2xcejqtf2nbrexx3vqjhp41",
+            "tree_01h2xcejqtf2nbrexx3vqjhp42",
+        ),
+        some(T::IdStr, "7", "07"),
+        some(T::IdInt, "7", "-7"),
+        some(T::Path, "/a", "/a?"),
+        some(T::Url, "https://park.test/a", "https://park.test/a#"),
+        some(T::Json, "[1]", r#"{"a":[1]}"#),
+        (T::Html, html(page([])), html(page([constant("<b>")]))),
+        (T::Tree, tree(1), tree(2)),
+        (T::Card, card("a"), card("b")),
+        (list(T::Int), V::List(vec![]), V::List(vec![text("0")])),
+    ];
+    let one = |ty: &T, v: &V| page([part(1, "a.B", [(ty.clone(), v.clone())])]);
+    for (ty, a, b) in &of_types {
+        groups(&[vec![one(ty, a), one(ty, a)], vec![one(ty, b)]]);
+        let ty = null(ty.clone());
+        let all = [a, b, &V::Null].map(|v| vec![one(&ty, v), one(&ty, v)]);
+        groups(&all);
+        inside(|at| {
+            // It comes out as it went in, of its type.
+            for v in [a, b, &V::Null] {
+                let made = at.page(&one(&ty, v));
+                let [there, here] = [argument(&made, 0, 0).unwrap(), at.make(&ty, v)];
+                let is_one = cmp::eq(&OwnerBodies, item(&there), item(&here));
+                assert!(matches!(is_one, Ok(true)), "{v:?} of {ty:?}: {is_one:?}");
+            }
+            let heap = FrozenHeap::new(&at.world.descs);
+            for page in all.iter().flatten() {
+                let made = at.page(page);
+                let copy = copy_out(made.val(), &at.host(), &[]).unwrap();
+                let frozen = heap.freeze(made.val()).unwrap().owned();
+                for other in [copy, frozen] {
+                    assert!(equal(made.val(), other.val()), "{page:?}");
+                    assert_eq!(hash(made.val()), hash(other.val()), "{page:?}");
+                }
+            }
+        });
+    }
 }
 
 #[test]
@@ -611,12 +779,30 @@ fn an_argument_that_is_no_data_is_an_error() {
         let mut hasher = DefaultHasher::new();
         let met = cmp::hash(&OwnerBodies, Item::Obj(a.val()), &mut hasher);
         assert!(matches!(met, Err(CmpError::NotData { .. })), "{met:?}");
-        // Nor can it leave the region, and what was copied of it is given back.
+        // It can leave the region all the same.
         let other = Region::new();
         let host = RegionHost::new(&other, &at.world.descs);
-        assert!(copy_out(a.val(), &host, &[]).is_err());
+        let heap = FrozenHeap::new(&at.world.descs);
+        let copy = copy_out(a.val(), &host, &[]).unwrap();
+        let frozen = heap.freeze(a.val()).unwrap();
+        for v in [copy, frozen.owned()] {
+            assert!(matches!(argument(&v, 0, 0), Some(Value::Obj(_))));
+        }
         assert_eq!(other.stats().live(), 0);
-        assert!(FrozenHeap::new(&at.world.descs).freeze(a.val()).is_err());
+    });
+}
+
+#[test]
+fn a_part_with_a_handle_stays_in_its_region() {
+    inside(|at| {
+        let given = [(T::Str, text("x")), (T::Door, V::Door)];
+        let made = at.page(&page([part(1, "a.B", given)]));
+        // What was copied before the handle was met is given back.
+        let other = Region::new();
+        let host = RegionHost::new(&other, &at.world.descs);
+        assert!(copy_out(made.val(), &host, &[]).is_err());
+        assert_eq!(other.stats().live(), 0);
+        assert!(FrozenHeap::new(&at.world.descs).freeze(made.val()).is_err());
     });
 }
 

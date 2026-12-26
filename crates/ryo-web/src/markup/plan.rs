@@ -13,7 +13,7 @@ use ryo_plan::common::{Place, Ty, Verb};
 use ryo_plan::id::FuncId;
 use ryo_plan::markup::{AttributeKind, Escape, HoleValue, MarkupPiece, MarkupPlan};
 use ryo_rt::abi::{Fault, Item, NativeCx, Owned, Val};
-use ryo_rt::desc::{DescId, DescTable, IdKey, Kind, OpaqueClass, TyRef, TypeDesc};
+use ryo_rt::desc::{DescId, DescTable, IdKey, Kind, TyRef, TypeDesc};
 use ryo_rt::layout::Scalar;
 use ryo_rt::text::{TextBuilder, form};
 
@@ -133,6 +133,31 @@ impl Markup {
             draft: Draft::with_capacity(self.room),
             form: TextBuilder::new(),
         };
+        self.fill(&mut run)?;
+        run.draft.finish(cx)
+    }
+
+    /// How a run ends whose page has at most `limit` bytes, and what is written
+    /// by then: so a test sees what was done before a page was refused.
+    #[cfg(test)]
+    pub(super) fn within<'r>(
+        &self,
+        limit: usize,
+        descs: &'r DescTable,
+        operands: &dyn Operands<'r>,
+    ) -> (Result<(), Fault>, String) {
+        let mut run = Run {
+            descs,
+            operands,
+            draft: Draft::within(limit),
+            form: TextBuilder::new(),
+        };
+        let end = self.fill(&mut run);
+        (end, run.draft.so_far())
+    }
+
+    /// Does all steps.
+    fn fill<'r>(&self, run: &mut Run<'_, 'r>) -> Result<(), Fault> {
         for step in &self.steps {
             run.step(step, self.document).map_err(|stop| match stop {
                 Stop::Fault(fault) => fault,
@@ -142,7 +167,7 @@ impl Markup {
                 }
             })?;
         }
-        run.draft.finish(cx)
+        Ok(())
     }
 }
 
@@ -198,7 +223,7 @@ impl Maker<'_> {
                 let fits = match escape {
                     Escape::Text => has_text(leaf),
                     Escape::Markup => matches!(leaf.kind(), Kind::Html),
-                    Escape::Raw => is_trusted(leaf),
+                    Escape::Raw => raw::is_raw(leaf),
                 };
                 self.check(fits, hole, "between tags")?;
                 let escape = *escape;
@@ -289,15 +314,18 @@ impl Maker<'_> {
         })
     }
 
-    /// What is in a list, and in a list in that, and so on.
-    fn leaf(&self, mut ty: TyRef) -> &TypeDesc {
-        loop {
-            let desc = &self.descs[ty.desc];
-            match desc.kind() {
-                Kind::List { elem } => ty = *elem,
-                _ => return desc,
-            }
+    /// What is in a list, and in a list in that, and so on. A type whose lists
+    /// hold itself has nothing of the kind: that ends with one of the lists,
+    /// which no hole takes.
+    fn leaf(&self, ty: TyRef) -> &TypeDesc {
+        let mut desc = &self.descs[ty.desc];
+        for _ in 0..self.descs.len() {
+            let Kind::List { elem } = desc.kind() else {
+                break;
+            };
+            desc = &self.descs[elem.desc];
         }
+        desc
     }
 
     /// Whether an attribute of this kind takes the type.
@@ -315,7 +343,7 @@ impl Maker<'_> {
                 _ => false,
             },
             AttributeKind::Plain => has_text(desc),
-            AttributeKind::Raw => !ty.nullable && is_trusted(desc),
+            AttributeKind::Raw => !ty.nullable && raw::is_raw(desc),
         }
     }
 
@@ -377,13 +405,18 @@ fn has_text(desc: &TypeDesc) -> bool {
     }
 }
 
-/// Whether the type can be `Raw`. A descriptor says only that it is a handle;
-/// whether the value is one shows when it is read (*interim*).
-fn is_trusted(desc: &TypeDesc) -> bool {
-    let handle = Kind::Opaque {
-        class: OpaqueClass::Handle,
-    };
-    *desc.kind() == handle
+/// The bytes that a value between tags writes at least, as far as its body says
+/// so. An escape is longer than what it stands for.
+fn least(item: Item<'_>, escape: Escape) -> usize {
+    let bytes = item.as_obj().and_then(|v| match escape {
+        Escape::Text => match v.str() {
+            Some(text) => Some(text.as_bytes()),
+            None => Location::of(v.desc()).and(v.body_bytes()),
+        },
+        Escape::Markup => Html::of(v).map(Html::all_text),
+        Escape::Raw => raw::bytes_of(v),
+    });
+    bytes.map_or(0, <[u8]>::len)
 }
 
 /// One run of a plan.
@@ -408,7 +441,7 @@ impl From<Fault> for Stop {
     }
 }
 
-/// A list that is being written.
+/// A list that is gone through.
 struct List<'v> {
     list: Val<'v>,
     /// The next element.
@@ -416,10 +449,42 @@ struct List<'v> {
     elem: TyRef,
 }
 
+/// The lists that are gone through, one in the other.
+#[derive(Default)]
+struct Lists<'v> {
+    /// Those around the one that is gone through, the outermost first. It has
+    /// room as soon as there is a list in a list.
+    outer: Vec<List<'v>>,
+    inner: Option<List<'v>>,
+}
+
+impl<'v> Lists<'v> {
+    /// Goes into a list. What follows it comes after its elements.
+    fn enter(&mut self, list: Val<'v>, elem: TyRef) {
+        let next = 0;
+        let around = self.inner.replace(List { list, next, elem });
+        self.outer.extend(around);
+    }
+
+    /// The next element, with its type.
+    fn next(&mut self) -> Option<(Item<'v>, TyRef)> {
+        loop {
+            let List { list, next, elem } = self.inner.as_mut()?;
+            let item = list.list_get(*next);
+            *next += 1;
+            match item {
+                Some(item) => return Some((item, *elem)),
+                None => self.inner = self.outer.pop(),
+            }
+        }
+    }
+}
+
 /// A value between tags that is written now, or a list to go through.
 enum Content<'v> {
     Written,
-    List(List<'v>),
+    /// The list, and the type of its elements.
+    List(Val<'v>, TyRef),
     /// Markup with deferred parts, of which counts are needed.
     Parts(Val<'v>),
 }
@@ -483,37 +548,30 @@ impl<'a, 'r> Run<'a, 'r> {
     /// Writes a hole between tags.
     fn content(&mut self, hole: Hole, escape: Escape) -> Result<(), Stop> {
         let wrong = || Stop::Operand(hole.operand);
-        // The lists around the one that is gone through, the outermost first. It
-        // has room as soon as there is a list in a list.
-        let mut outer: Vec<List<'a>> = Vec::new();
-        let mut inner: Option<List<'a>> = None;
-        let (mut item, mut ty) = (self.item(hole)?, hole.ty);
-        loop {
+        let mut lists = Lists::default();
+        let mut next = Some((self.item(hole)?, hole.ty));
+        while let Some((item, ty)) = next {
             match self.value(item, ty, escape, hole)? {
                 Content::Written => {}
-                Content::List(list) => outer.extend(inner.replace(list)),
+                Content::List(list, elem) => {
+                    if lists.inner.is_none() {
+                        self.room(&mut lists, list, elem, escape)?;
+                    }
+                    lists.enter(list, elem);
+                }
                 Content::Parts(v) => {
                     // The way to it, once more, with counts.
                     let mut own = self.operands.own(hole.operand);
-                    for list in outer.iter().chain(&inner) {
+                    for list in lists.outer.iter().chain(&lists.inner) {
                         own = own.and_then(|v| v.own_elem(list.next - 1));
                     }
                     let own = own.filter(|own| own.val().ptr_eq(v)).ok_or_else(wrong)?;
                     self.draft.html(Html::of(v).ok_or_else(wrong)?, &own)?;
                 }
             }
-            (item, ty) = loop {
-                let Some(list) = &mut inner else {
-                    return Ok(());
-                };
-                let next = list.list.list_get(list.next);
-                list.next += 1;
-                match next {
-                    Some(item) => break (item, list.elem),
-                    None => inner = outer.pop(),
-                }
-            };
+            next = lists.next();
         }
+        Ok(())
     }
 
     /// Writes one value between tags, unless there is more to it.
@@ -535,12 +593,7 @@ impl<'a, 'r> Run<'a, 'r> {
         let desc = self.descs.get(ty.desc).ok_or_else(wrong)?;
         if let Kind::List { elem } = desc.kind() {
             let list = self.list(item, ty).ok_or_else(wrong)?;
-            self.room(list, escape)?;
-            return Ok(Content::List(List {
-                list,
-                next: 0,
-                elem: *elem,
-            }));
+            return Ok(Content::List(list, *elem));
         }
         match escape {
             Escape::Text => self.text(item, desc, hole, Position::Content)?,
@@ -553,10 +606,8 @@ impl<'a, 'r> Run<'a, 'r> {
                 self.draft.markup(html.all_text(), html.is_document())?;
             }
             Escape::Raw => {
-                let v = item.as_obj().ok_or_else(wrong)?;
-                let draft = &mut self.draft;
-                let written = raw::with_text(v, |text| draft.markup(text.as_bytes(), false));
-                written.ok_or_else(wrong)??;
+                let text = item.as_obj().and_then(raw::text_of).ok_or_else(wrong)?;
+                self.draft.markup(text.as_bytes(), false)?;
             }
         }
         Ok(Content::Written)
@@ -569,19 +620,34 @@ impl<'a, 'r> Run<'a, 'r> {
         is_one.then_some(list)
     }
 
-    /// Takes the room for what a list will write at least, all at once, or finds
-    /// that it is too much.
-    fn room(&mut self, list: Val<'a>, escape: Escape) -> Result<(), Stop> {
-        let elements = (0..list.list_len().unwrap_or(0)).filter_map(|i| list.list_get(i));
-        let bytes = elements.filter_map(|item| {
-            let v = item.as_obj()?;
-            match escape {
-                Escape::Text => v.str().map(str::len),
-                Escape::Markup => Html::of(v).map(|html| html.all_text().len()),
-                Escape::Raw => None,
+    /// Takes the room for what a list will write at least, with all lists in it,
+    /// or finds that it is too much before there is memory for any of it, and
+    /// without a look at the others. What is not of its type is no matter here:
+    /// whoever writes it refuses it.
+    ///
+    /// `lists` is empty before and afterwards, and keeps its room.
+    fn room(
+        &mut self,
+        lists: &mut Lists<'a>,
+        list: Val<'a>,
+        elem: TyRef,
+        escape: Escape,
+    ) -> Result<(), Stop> {
+        lists.enter(list, elem);
+        let mut bytes = 0_usize;
+        while let Some((item, ty)) = lists.next() {
+            match self.descs.get(ty.desc).map(TypeDesc::kind) {
+                Some(Kind::List { elem }) => {
+                    if let Some(list) = self.list(item, ty) {
+                        lists.enter(list, *elem);
+                    }
+                }
+                _ => {
+                    bytes = bytes.saturating_add(least(item, escape));
+                    self.draft.fits(bytes)?;
+                }
             }
-        });
-        let bytes = bytes.fold(0, usize::saturating_add);
+        }
         Ok(self.draft.room(bytes)?)
     }
 
@@ -648,6 +714,7 @@ impl<'a, 'r> Run<'a, 'r> {
             AttributeKind::Class => match desc.kind() {
                 Kind::List { elem } => {
                     let list = self.list(item, hole.ty).ok_or_else(wrong)?;
+                    self.room(&mut Lists::default(), list, *elem, Escape::Text)?;
                     let elem = self.descs.get(elem.desc).ok_or_else(wrong)?;
                     for i in 0..list.list_len().unwrap_or(0) {
                         if i > 0 {
@@ -660,11 +727,8 @@ impl<'a, 'r> Run<'a, 'r> {
                 _ => self.text(item, desc, hole, Position::Attribute)?,
             },
             AttributeKind::Raw => {
-                let v = item.as_obj().ok_or_else(wrong)?;
-                let draft = &mut self.draft;
-                let position = Position::TrustedAttribute;
-                let written = raw::with_text(v, |text| draft.text(text, position));
-                written.ok_or_else(wrong)??;
+                let text = item.as_obj().and_then(raw::text_of).ok_or_else(wrong)?;
+                self.draft.text(text, Position::TrustedAttribute)?;
             }
         }
         Ok(self.draft.markup(b"\"", false)?)

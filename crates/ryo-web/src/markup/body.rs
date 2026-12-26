@@ -4,18 +4,19 @@
 //!
 //! | Part | Holds |
 //! |---|---|
+//! | the head | whether it is a document, how many records, the length of the text |
 //! | the text | everything that is written, escaped, without the deferred parts |
 //! | the records | one [`Record`] for each deferred part, in the order of the page |
 //! | the rest | for each part its arguments, one [`ARGUMENT`] each, and then its name |
-//! | the end | the length of the text, how many records, whether it is a document |
 //!
 //! Each part has its slots in one row: that of the fallback first, if it has
 //! one, then those of the arguments that are references. An argument names its
 //! slot by its place in that row. So markup that goes into other markup has only
 //! three numbers of each record changed, and the rest is copied as it is.
 //!
-//! The text comes first and the lengths come last because most values have no
-//! parts: such a one is its text and twelve bytes.
+//! Most values have no parts: such a one is twelve bytes and its text. The two
+//! numbers before the text go into the hash with it, in one piece, so that the
+//! hash of a value says where the value ends.
 //!
 //! Anybody can make a body for the descriptor of `html`, so nothing here trusts
 //! what it reads: a body that does not fit together gives `None`, or an error
@@ -31,16 +32,19 @@ use ryo_rt::layout::{Scalar, ScalarKind, Word};
 
 use super::HTML_HOOKS;
 
-/// The bytes at the end of a body.
-pub(super) const END: usize = 12;
+/// The bytes at the beginning of a body.
+pub(super) const HEAD: usize = 12;
+
+/// Of these, the ones that equality does not see.
+const UNSEEN: usize = 4;
 
 /// The bytes of an argument: what it is, a number that goes with that, and the
 /// two words that a scalar has at most.
 pub(super) const ARGUMENT: usize = 24;
 
-/// What the end of a body says.
-pub(super) fn end(text: u32, parts: u32, document: bool) -> [u8; END] {
-    numbers([text, parts, document.into()])
+/// What the head of a body says.
+pub(super) fn head(document: bool, parts: u32, text: u32) -> [u8; HEAD] {
+    numbers([document.into(), parts, text])
 }
 
 /// `N` numbers of four bytes in `M` bytes.
@@ -198,16 +202,16 @@ impl<'v> Html<'v> {
         {
             return None;
         }
-        let (bytes, end) = v.body_bytes()?.split_last_chunk::<END>()?;
-        let (text, more) = bytes.split_at_checked(number(end, 0) as usize)?;
-        let records = (number(end, 1) as usize).checked_mul(Record::SIZE)?;
+        let (head, bytes) = v.body_bytes()?.split_first_chunk::<HEAD>()?;
+        let (text, more) = bytes.split_at_checked(number(head, 2) as usize)?;
+        let records = (number(head, 1) as usize).checked_mul(Record::SIZE)?;
         let (records, rest) = more.split_at_checked(records)?;
         Some(Html {
             value: v,
             text,
             records,
             rest,
-            document: number(end, 2) != 0,
+            document: number(head, 0) != 0,
         })
     }
 
@@ -217,7 +221,8 @@ impl<'v> Html<'v> {
         self.document
     }
 
-    /// All of it, or `None` if it has deferred parts.
+    /// All of it, or `None` if it has deferred parts. It is `None` too for a body
+    /// that is made by hand and is not UTF-8.
     pub fn whole(self) -> Option<&'v str> {
         if self.records.is_empty() {
             std::str::from_utf8(self.text).ok()
@@ -267,6 +272,12 @@ impl<'v> Html<'v> {
     /// Everything that is written, without the parts.
     pub(super) fn all_text(self) -> &'v [u8] {
         self.text
+    }
+
+    /// How many parts, the length of the text, and the text, as one piece.
+    fn measured_text(self) -> Option<&'v [u8]> {
+        let bytes = self.value.body_bytes()?;
+        bytes.get(UNSEEN..)?.get(..HEAD - UNSEEN + self.text.len())
     }
 
     /// The bytes of the arguments and the names.
@@ -396,6 +407,9 @@ pub(super) fn equal<'v>(
 }
 
 /// The next step of the hash, which reads what [`equal`] does, in its order.
+/// Whatever has no fixed length is hashed behind its length, and an argument
+/// behind whether it is `null`: so what a value gives says where it ends, also
+/// when more follows. What an argument gives is for its own type to say.
 pub(super) fn hash<'v>(
     v: Val<'v>,
     at: &mut MapCursor,
@@ -405,23 +419,26 @@ pub(super) fn hash<'v>(
     let malformed = CmpError::Malformed {
         desc: v.desc().id(),
     };
-    let nested = |(part, i)| {
+    let nested = |hasher: &mut dyn Hasher, (part, i)| {
         let item = x.record(part).and_then(|p| x.item(p, i));
-        item.map(HashStep::Nested).ok_or(malformed)
+        let item = item.ok_or(malformed)?;
+        hasher.write_u8(item.is_null().into());
+        Ok(HashStep::Nested(item))
     };
     if at.state == MapCursor::START.state {
-        hasher.write(x.text);
+        hasher.write(x.measured_text().ok_or(malformed)?);
     } else if let Some(next) = next_argument(x, at).ok_or(malformed)? {
-        return nested(next);
+        return nested(hasher, next);
     }
     while let Some(part) = next_part(x, at) {
         let p = x.record(part).ok_or(malformed)?;
         hasher.write_u32(p.place);
         hasher.write_u32(p.component);
+        hasher.write_u32(p.name);
         hasher.write(x.name(p).ok_or(malformed)?);
         hasher.write_u32(p.arguments);
         if let Some(next) = next_argument(x, at).ok_or(malformed)? {
-            return nested(next);
+            return nested(hasher, next);
         }
     }
     Ok(HashStep::Done)

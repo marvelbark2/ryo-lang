@@ -11,16 +11,18 @@ use markup_support::*;
 use ryo_codec::json::natives::ToJson;
 use ryo_plan::markup::AttributeKind;
 use ryo_rt::abi::{
-    CallArg, CallTypes, Called, Failure, Fault, FaultKind, Output, Value, WriteStep,
+    CallArg, CallTypes, Called, Failure, Fault, FaultKind, Item, Output, Owned, Value, WriteStep,
 };
-use ryo_rt::desc::{DescId, Format, OpaqueClass, Ret};
+use ryo_rt::cmp::{self, CmpError};
+use ryo_rt::desc::{DescId, Format, OpaqueClass, OwnerBodies, Ret};
 use ryo_rt::layout::Scalar;
-use ryo_rt::region::Region;
+use ryo_rt::rc::copy_out;
+use ryo_rt::region::{FrozenHeap, Region};
 use ryo_rt::task::testing::{Program, Sim};
 use ryo_rt::task::{Task, TurnEnd, TurnKind};
 use ryo_rt::text::value::new_str;
 use ryo_web::markup::natives::{FUNCTIONS, Json, Raw, TYPES};
-use ryo_web::markup::{Html, new_raw};
+use ryo_web::markup::{Html, RAW_HOOKS, new_raw};
 
 fn told(failure: &Failure<'_>) -> (Option<FaultKind>, String) {
     match failure {
@@ -340,20 +342,64 @@ fn raw_keeps_a_text_as_it_is() {
     });
 }
 
+/// Calls `raw` in a context that has no task, as the top of a module is run.
+fn raw_at_the_top<'r>(at: At<'r>, s: &str, result: &T) -> Result<Owned<'r>, String> {
+    let mut host = at.host();
+    let mut cx = host.cx();
+    assert!(cx.task().is_none());
+    let given = Value::Obj(new_str(&mut cx, s).unwrap());
+    let types = CallTypes::NONE.with_result(at.world.ty(result).desc);
+    match cx.call_native_with::<Raw>(&[CallArg::value(&given)], types) {
+        Ok(Called::Done(Value::Obj(v))) => Ok(v),
+        Ok(Called::Failed(failure)) => Err(told(&failure).1),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What a page of `at` writes for this `Raw` between tags, and in an attribute.
+fn on_a_page<'r>(at: At<'r>, raw: &Owned<'r>) -> String {
+    let pieces = [
+        markup_support::raw(""),
+        attribute("style", AttributeKind::Raw, T::Raw, text("")),
+    ];
+    let (plan, _) = lowered(at.world, &page(pieces));
+    let operands = Ops(vec![Value::Obj(raw.clone()), Value::Obj(raw.clone())]);
+    whole(&at.run(&plan, &operands).unwrap())
+}
+
 #[test]
-fn raw_is_made_in_a_task_only() {
+fn a_raw_lasts_and_needs_no_task() {
+    // `let badge = raw(...)` at the top of a module: made without a task, frozen
+    // for all workers, and read by a page in the region of a turn.
+    for given in ["", "<svg/>", "<b title=\"&\">\u{0}\u{1f333}</b>"] {
+        let in_quotes = given.replace('&', "&amp;").replace('"', "&quot;");
+        let written = format!("{given} style=\"{in_quotes}\"");
+        let world = &CODECS.world;
+        let heap = FrozenHeap::new(&world.descs);
+        let frozen = inside_of(world, |at| {
+            let made = raw_at_the_top(at, given, &T::Raw).unwrap();
+            assert_eq!(on_a_page(at, &made), written);
+            heap.freeze(made.val()).unwrap()
+        });
+        inside_of(world, |at| {
+            assert_eq!(on_a_page(at, &frozen.owned()), written);
+            // From one region to another, and the first is gone.
+            let copy = inside_of(world, |from| {
+                let made = raw_at_the_top(from, given, &T::Raw).unwrap();
+                copy_out(made.val(), &at.host(), &[]).unwrap()
+            });
+            assert_eq!(on_a_page(at, &copy), written);
+        });
+    }
+}
+
+#[test]
+fn raw_gives_what_its_result_is_said_to_be() {
     inside_of(&CODECS.world, |at| {
-        let given = [at.make(&T::Str, &text("<b>"))];
-        let args = given.each_ref().map(CallArg::value);
-        let raw = at.world.ty(&T::Raw).desc;
-        let mut host = at.host();
-        let types = CallTypes::NONE.with_result(raw);
-        let called = host.cx().call_native_with::<Raw>(&args, types).unwrap();
-        let Called::Failed(Failure::Fault(fault)) = called else {
-            panic!("{called:?}")
-        };
-        assert_eq!(fault.kind, FaultKind::Internal);
-        assert_eq!(fault.message, "`raw` is called outside of a task");
+        for (ty, name) in [(T::Str, "str"), (T::Door, "Door"), (T::Twin, "Twin")] {
+            let said = raw_at_the_top(at, "<b>", &ty).unwrap_err();
+            assert_eq!(said, format!("`{name}` is no `Raw`"));
+        }
     });
     in_a_turn(|task| {
         task.with_cx(|cx| {
@@ -372,19 +418,37 @@ fn raw_is_made_in_a_task_only() {
 }
 
 #[test]
-fn a_raw_is_a_handle_of_its_table() {
+fn a_raw_is_a_value_of_its_table() {
     inside_of(&CODECS.world, |at| {
         let made = new_raw(&at.host(), at.world.desc(&T::Raw), "<b>").unwrap();
-        assert_eq!(at.region.open_handles(), 1);
-        drop(made);
+        assert_eq!(at.region.stats().live(), 1);
         assert_eq!(at.region.open_handles(), 0);
+        drop(made);
+        assert_eq!(at.region.stats().live(), 0);
         // Of another type, and of a table that is not the region's.
         let internal = |made: Result<_, Fault>| {
-            let made: Result<ryo_rt::abi::Owned<'_>, _> = made;
+            let made: Result<Owned<'_>, _> = made;
             markup_support::internal(made)
         };
         internal(new_raw(&at.host(), at.world.desc(&T::Str), "<b>"));
+        internal(new_raw(&at.host(), at.world.desc(&T::Door), "<b>"));
         internal(new_raw(&at.host(), WORLD.desc(&T::Raw), "<b>"));
+        assert_eq!(at.region.stats().live(), 0);
+    });
+}
+
+#[test]
+fn a_raw_is_no_data() {
+    // The library calls it a handle: it is neither compared nor written.
+    inside_of(&CODECS.world, |at| {
+        let one = || raw_at_the_top(at, "<b>", &T::Raw).unwrap();
+        let (a, b) = (one(), one());
+        let met = cmp::eq(&OwnerBodies, Item::Obj(a.val()), Item::Obj(b.val()));
+        assert!(matches!(met, Err(CmpError::NotData { .. })), "{met:?}");
+        for format in [Format::Text, Format::Json, Format::Column] {
+            let step = at.host().cx().write_owned(one(), format, Output::new());
+            assert!(matches!(step, WriteStep::NoForm(_)), "{step:?}");
+        }
     });
 }
 
@@ -395,9 +459,12 @@ fn a_raw_that_is_kept_goes_with_its_region() {
         region: &region,
         world: &CODECS.world,
     };
-    let made = new_raw(&at.host(), at.world.desc(&T::Raw), "<b>").unwrap();
+    // Its text is memory of the region, and nothing of it is elsewhere.
+    let long = "<b>".repeat(1 << 18);
+    let made = new_raw(&at.host(), at.world.desc(&T::Raw), &long).unwrap();
     std::mem::forget(made);
-    assert_eq!(region.open_handles(), 1);
+    let stats = region.stats();
+    assert_eq!((stats.live(), stats.large, stats.handles), (1, 1, 0));
     drop(region);
 }
 
@@ -411,6 +478,7 @@ fn the_symbols_are_those_of_the_library() {
         panic!("{} types", TYPES.len())
     };
     assert_eq!(raw.symbol(), "std_markup_types_raw");
-    assert_eq!(raw.class(), OpaqueClass::Handle);
-    assert!(raw.hooks().is_none());
+    // Not that of a handle, which could not be frozen.
+    assert_eq!(raw.class(), OpaqueClass::Function);
+    assert!(raw.hooks().is_some_and(|h| std::ptr::eq(h, RAW_HOOKS)));
 }

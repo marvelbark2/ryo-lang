@@ -13,7 +13,8 @@ use std::pin::{Pin, pin};
 use std::sync::{Arc, LazyLock};
 use std::task::{Context, Poll, Waker};
 
-use ryo_codec::json::JSON_HOOKS;
+use ryo_codec::json::{self, JSON_HOOKS};
+use ryo_codec::text::Findings;
 use ryo_codec::text::location::{CLASS, Location, PATH_HOOKS, URL_HOOKS};
 use ryo_plan::common::{Place, Signature, Ty};
 use ryo_plan::id::{FuncId, TypeId};
@@ -25,10 +26,11 @@ use ryo_rt::desc::{
     DescBuilder, DescId, DescTable, FieldDecl, IdKey, Kind, OpaqueClass, OwnerHooks, TyRef,
     TypeDesc,
 };
+use ryo_rt::handle::{self, Resource};
 use ryo_rt::layout::Scalar;
 use ryo_rt::region::{Region, RegionHost};
 use ryo_rt::text::{form, value};
-use ryo_web::markup::{HTML_HOOKS, Html, Markup, Operands, new_raw};
+use ryo_web::markup::{HTML_HOOKS, Html, Markup, Operands, natives, new_raw};
 
 /// A type as the author of a program writes it.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -59,6 +61,10 @@ pub enum T {
     Card,
     /// An opaque type that waits when it is written.
     Slow,
+    /// An opaque type whose values are handles.
+    Door,
+    /// An opaque type that is as `Raw` in all but whose hooks it has.
+    Twin,
     List(Box<T>),
     Null(Box<T>),
 }
@@ -91,14 +97,17 @@ pub const TEXTS: [T; 12] = [
 ];
 
 /// The other types without parts that are named here.
-pub const OTHERS: [T; 7] = [
+pub const OTHERS: [T; 10] = [
     T::Bool,
     T::Duration,
     T::Json,
     T::Html,
     T::Raw,
     T::Tree,
-    T::Float,
+    T::Card,
+    T::Slow,
+    T::Door,
+    T::Twin,
 ];
 
 /// A value, written out.
@@ -106,7 +115,8 @@ pub const OTHERS: [T; 7] = [
 pub enum V {
     Null,
     Bool(bool),
-    /// Of any type with a text form, that form; of `Raw`, its text.
+    /// Of any type with a text form, that form; of `Json`, a document other than
+    /// `null`; of `Raw` and `Twin`, the text.
     Text(String),
     List(Vec<V>),
     /// The two fields.
@@ -114,6 +124,7 @@ pub enum V {
     Card(String, Page),
     /// It waits so many times, and then writes `"<slow>"`, or fails.
     Slow(u8, bool),
+    Door,
     Html(Box<Page>),
     /// The markup that `Json` makes for this `id` and this value of a type that
     /// [`codec::CODECS`] has a program for.
@@ -284,7 +295,14 @@ fn add(b: &mut DescBuilder, ids: &mut BTreeMap<T, DescId>, ty: &T) -> TyRef {
         T::Html => DescId::HTML,
         T::Path => opaque("Path", CLASS, Some(&PATH_HOOKS)),
         T::Url => opaque("Url", CLASS, Some(&URL_HOOKS)),
-        T::Raw => opaque("Raw", OpaqueClass::Handle, None),
+        T::Raw => {
+            let [raw] = natives::TYPES else {
+                panic!("{} types", natives::TYPES.len())
+            };
+            opaque("Raw", raw.class(), raw.hooks())
+        }
+        T::Door => opaque("Door", OpaqueClass::Handle, None),
+        T::Twin => opaque("Twin", OpaqueClass::Function, Some(&TWIN_HOOKS)),
         T::Slow => opaque("Slow", CLASS, Some(&SLOW_HOOKS)),
         T::Size => {
             let cases = SIZES.map(Box::from).into();
@@ -320,6 +338,17 @@ fn add(b: &mut DescBuilder, ids: &mut BTreeMap<T, DescId>, ty: &T) -> TyRef {
     ids.insert(ty.clone(), id);
     TyRef::of(id)
 }
+
+/// What a handle of the type `Door` is for.
+struct Door;
+
+impl Resource for Door {
+    fn close(self: Box<Self>) {}
+}
+
+/// In a constant, which has no place of its own: an optimised build can put it
+/// where something with the same content is already.
+const TWIN_HOOKS: OwnerHooks = OwnerHooks::slots();
 
 static SLOW_HOOKS: OwnerHooks = OwnerHooks::slots().with_write(|_, v, _, out| {
     let waits = v.val().body_bytes().unwrap()[0];
@@ -395,6 +424,16 @@ impl<'r> At<'r> {
             (_, V::Null) => return Value::Null,
             (_, V::Bool(b)) => return Value::Scalar(Scalar::Bool(*b)),
             (T::Raw, V::Text(s)) => new_raw(&host, desc, s).unwrap(),
+            (T::Twin, V::Text(s)) => {
+                let mut body = NewBody::new(&mut host.cx(), desc, 0, s.len()).unwrap();
+                body.bytes_mut().copy_from_slice(s.as_bytes());
+                body.finish()
+            }
+            (T::Json, V::Text(s)) => {
+                let mut findings = Findings::new();
+                let read = json::read_value(&mut host.cx(), 0, s.as_bytes(), &mut findings);
+                read.unwrap_or_else(|e| panic!("{s}: {e:?}")).unwrap()
+            }
             (T::Path | T::Url, V::Text(s)) => {
                 let location = Location::of(desc).unwrap();
                 let checked = location.check(s).unwrap_or_else(|e| panic!("{s}: {e}"));
@@ -431,6 +470,7 @@ impl<'r> At<'r> {
                 body.bytes_mut().copy_from_slice(&[*waits, (*fails).into()]);
                 body.finish()
             }
+            (T::Door, V::Door) => handle::new_object(&host, desc, Box::new(Door)).unwrap(),
             (T::Html, V::Html(page)) => self.page(page),
             (T::Html, V::Script(id, ty, v)) => codec::script(self, id, ty, v),
             _ => panic!("{v:?} is no {ty:?}"),

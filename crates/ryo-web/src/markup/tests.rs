@@ -3,27 +3,32 @@
 
 use std::cell::RefCell;
 use std::future::Future;
+use std::hash::{DefaultHasher, Hasher};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::{Pin, pin};
 use std::rc::Rc;
 use std::sync::LazyLock;
 use std::task::{Context, Poll, Waker};
 
-use ryo_plan::id::FuncId;
+use ryo_codec::text::location::{CLASS, Location, PATH_HOOKS};
+use ryo_plan::common::{Place, Signature, Ty};
+use ryo_plan::id::{FuncId, TypeId};
+use ryo_plan::markup::{AttributeKind, Escape, HoleValue, MarkupPiece, MarkupPlan};
 use ryo_rt::abi::{
-    Failure, Fault, FaultKind, Item, NativeCx, NewBody, Output, Owned, SignalKind, Value, WriteStep,
+    Failure, Fault, FaultKind, Item, NativeCx, NewBody, NewObj, Output, Owned, SignalKind, Value,
+    WriteStep,
 };
 use ryo_rt::cmp::{self, CmpError};
-use ryo_rt::desc::{DescBuilder, DescId, DescTable, OwnerBodies};
+use ryo_rt::desc::{DescBuilder, DescId, DescTable, Kind, OpaqueClass, OwnerBodies, TyRef};
 use ryo_rt::layout::{Scalar, ScalarKind};
 use ryo_rt::region::{Region, RegionHost};
 use ryo_rt::text::value::new_str;
 
-use super::body::{self, END, Html, Record};
+use super::body::{self, HEAD, Html, Record};
 use super::draft::{Argument, Draft};
 use super::escape::Position;
 use super::write::{Form, walk};
-use super::{HTML_HOOKS, argument, fallback};
+use super::{HTML_HOOKS, Markup, Operands, RAW_HOOKS, argument, fallback, raw};
 use crate::deferred::{InPlace, Then};
 
 static DESCS: LazyLock<DescTable> = LazyLock::new(|| {
@@ -336,6 +341,50 @@ fn what_a_part_gives_is_escaped_for_json() {
     assert_eq!(said.unwrap(), r#""\"\\\n\";""#);
 }
 
+/// Writes one value twice, going on with the two by turns, and with the second
+/// twice as fast.
+fn twice<'r>(region: &'r Region, script: &[Does]) -> [String; 2] {
+    let mut host = host(region);
+    let v = page(&mut host.cx(), "", &[0, 1]);
+    let mut both = [Form::Markup, Form::Json].map(|form| {
+        let script = script.to_vec();
+        let evaluate = move |cx: &mut NativeCx<'_, 'r>, html: &Owned<'r>, part: u32| {
+            let part = Html::of(html.val()).unwrap().part(part).unwrap();
+            does(cx, &script[part.component.0 as usize])
+        };
+        let (cx, v) = (&mut host.cx(), v.clone());
+        Some(walk(cx, v, Output::new(), form, evaluate))
+    });
+    let mut ends = [String::new(), String::new()];
+    for i in [0, 1, 1].into_iter().cycle().take(20) {
+        both[i] = match both[i].take() {
+            Some(WriteStep::Waiting(pending)) => {
+                let next = finish(pending.wait());
+                Some(host.cx().go_on(next))
+            }
+            Some(WriteStep::Done(out)) => {
+                ends[i] = String::from_utf8(out.into_bytes()).unwrap();
+                None
+            }
+            None => None,
+            Some(step) => panic!("{step:?}"),
+        };
+    }
+    ends
+}
+
+#[test]
+fn one_value_is_written_twice_at_once() {
+    // Each write has its own place in the value, and nothing of the other's.
+    use Does::*;
+    let script = [
+        after(1, Gives("a", vec![2])),
+        after(2, Gives("b", vec![])),
+        after(1, Nothing),
+    ];
+    inside(|region| assert_eq!(twice(region, &script), ["a;;b;", "\"a;;b;\""]));
+}
+
 /// Writes a value whose part gives the next, `deep` times. Every tenth waits
 /// first.
 fn chain<'r>(region: &'r Region, form: Form, deep: u32) -> usize {
@@ -431,29 +480,206 @@ fn a_text_that_is_too_long_is_an_overflow() {
     assert_eq!(within(|draft, _| draft.room(usize::MAX)), None);
 }
 
+/// The operands of a plan with one.
+struct One<'r>(Owned<'r>);
+
+impl<'r> Operands<'r> for One<'r> {
+    fn item(&self, _: u32) -> Option<Item<'_>> {
+        Some(Item::Obj(self.0.val()))
+    }
+
+    fn own(&self, _: u32) -> Option<Owned<'r>> {
+        Some(self.0.clone())
+    }
+}
+
+/// A list of the type `ty` with `n` texts of ten bytes, each a value of the type
+/// `leaf`. In a list of lists they are five to a list.
+fn tens<'r>(host: &mut RegionHost<'r>, ty: DescId, leaf: DescId, n: usize) -> Owned<'r> {
+    let descs = host.descs();
+    let mut cx = host.cx();
+    let Kind::List { elem } = descs[ty].kind() else {
+        let made = match Location::of(&descs[leaf]) {
+            Some(path) => path
+                .check("/123456789")
+                .unwrap()
+                .make(&mut cx, &descs[leaf]),
+            None if raw::is_raw(&descs[leaf]) => raw::make(&mut cx, &descs[leaf], "0123456789"),
+            None if leaf == DescId::HTML => Ok(page(&mut cx, "0123456789", &[])),
+            None => return new_str(&mut cx, "0123456789").unwrap(),
+        };
+        return made.unwrap();
+    };
+    let (each, n) = match descs[elem.desc].kind() {
+        Kind::List { .. } => (5, n.div_ceil(5)),
+        _ => (1, n),
+    };
+    let one = tens(host, elem.desc, leaf, each);
+    let mut out = NewObj::list(&mut host.cx(), &descs[ty], n).unwrap();
+    (0..n).for_each(|_| out.push(one.clone()).unwrap());
+    out.finish().unwrap()
+}
+
+/// Runs a plan of this one piece, whose operand is `v` of the type `ty`, for a
+/// page of `limit` bytes: how it ends, and what is written by then.
+fn run_within<'r>(
+    limit: usize,
+    descs: &'r DescTable,
+    piece: MarkupPiece,
+    ty: DescId,
+    v: Owned<'r>,
+) -> (Result<(), FaultKind>, String) {
+    let html = Ty::of(TypeId(DescId::HTML.0));
+    let plan = MarkupPlan {
+        pieces: [piece].into(),
+        document: false,
+        signature: Signature::direct([Ty::of(TypeId(ty.0))], [html]),
+        place: Place::new("park.ryo", 0, 0),
+    };
+    let markup = Markup::new(&plan, descs, &|_| None).unwrap();
+    let (end, written) = markup.within(limit, descs, &One(v));
+    (end.map_err(|fault| fault.kind), written)
+}
+
+#[test]
+fn a_list_that_is_too_long_is_refused_before_it_is_written() {
+    // Whatever is in the list, and in a list of lists as well.
+    let mut b = DescBuilder::new();
+    b.set_hooks(DescId::HTML, &HTML_HOOKS).unwrap();
+    let opaque = [
+        ("Path", CLASS, &PATH_HOOKS),
+        ("Raw", OpaqueClass::Function, RAW_HOOKS),
+    ];
+    let [path, raw] = opaque.map(|(name, class, hooks)| {
+        let id = b.add(name, Kind::Opaque { class });
+        b.set_hooks(id, hooks).unwrap();
+        id
+    });
+    let mut list = |elem| b.add("list", Kind::List { elem });
+    let lists = [
+        (DescId::STR, Escape::Text),
+        (path, Escape::Text),
+        (DescId::HTML, Escape::Markup),
+        (raw, Escape::Raw),
+    ];
+    let lists = lists.map(|(leaf, escape)| {
+        let one = list(TyRef::nullable(leaf));
+        (leaf, escape, [one, list(TyRef::nullable(one))])
+    });
+    let classes = list(TyRef::of(DescId::STR));
+    let descs = b.build().unwrap();
+
+    let region = Region::new();
+    {
+        let mut host = RegionHost::new(&region, &descs);
+        for (leaf, escape, types) in lists {
+            let hole = || MarkupPiece::Content {
+                operand: 0,
+                escape,
+                scale: None,
+            };
+            for ty in types {
+                let fits = tens(&mut host, ty, leaf, 10);
+                let (end, written) = run_within(100, &descs, hole(), ty, fits);
+                assert_eq!((end, written.len()), (Ok(()), 100));
+                let more = tens(&mut host, ty, leaf, 11);
+                let end = run_within(100, &descs, hole(), ty, more);
+                assert_eq!(end, (Err(FaultKind::Overflow), String::new()));
+            }
+        }
+        // Classes have a blank between them, and the attribute is around them.
+        let class = || MarkupPiece::Attribute {
+            name: "class".into(),
+            kind: AttributeKind::Class,
+            value: HoleValue::Operand(0),
+            scale: None,
+        };
+        let fits = tens(&mut host, classes, DescId::STR, 8);
+        let (end, written) = run_within(100, &descs, class(), classes, fits);
+        assert_eq!((end, written.len()), (Ok(()), 96));
+        let more = tens(&mut host, classes, DescId::STR, 10);
+        let end = run_within(100, &descs, class(), classes, more);
+        assert_eq!(end, (Err(FaultKind::Overflow), " class=\"".into()));
+        // 4 GiB in all, which as a number of four bytes would be nothing.
+        let mib = new_str(&mut host.cx(), &"a".repeat(1 << 20)).unwrap();
+        let mut all = NewObj::list(&mut host.cx(), &descs[classes], 4096).unwrap();
+        (0..4096).for_each(|_| all.push(mib.clone()).unwrap());
+        let piece = MarkupPiece::Content {
+            operand: 0,
+            escape: Escape::Text,
+            scale: None,
+        };
+        let end = run_within(3 << 20, &descs, piece, classes, all.finish().unwrap());
+        assert_eq!(end, (Err(FaultKind::Overflow), String::new()));
+    }
+    assert_eq!(region.stats().live(), 0);
+}
+
+#[test]
+fn a_list_is_not_counted_to_its_end_once_it_is_too_long() {
+    // Three levels of 65536 times the same: to go through all of it would take
+    // days.
+    let mut b = DescBuilder::new();
+    b.set_hooks(DescId::HTML, &HTML_HOOKS).unwrap();
+    let mut types = vec![DescId::STR];
+    for i in 0..3 {
+        let elem = TyRef::of(types[i]);
+        types.push(b.add("list", Kind::List { elem }));
+    }
+    let descs = b.build().unwrap();
+    let region = Region::new();
+    {
+        let mut host = RegionHost::new(&region, &descs);
+        let mut v = new_str(&mut host.cx(), "a").unwrap();
+        for ty in &types[1..] {
+            let mut list = NewObj::list(&mut host.cx(), &descs[*ty], 1 << 16).unwrap();
+            (0..1 << 16).for_each(|_| list.push(v.clone()).unwrap());
+            v = list.finish().unwrap();
+        }
+        let piece = MarkupPiece::Content {
+            operand: 0,
+            escape: Escape::Text,
+            scale: None,
+        };
+        let end = run_within(100, &descs, piece, types[3], v);
+        assert_eq!(end, (Err(FaultKind::Overflow), String::new()));
+    }
+    assert_eq!(region.stats().live(), 0);
+}
+
 // ── bodies that nobody here made ─────────────────────────────────────────────
 
-/// A body with these bytes, and with an empty `html` in its one slot.
-fn forged<'r>(host: &mut RegionHost<'r>, bytes: &[u8]) -> Owned<'r> {
+/// A body with these bytes and so many slots: an empty `html` is in the first,
+/// and nothing in the others.
+fn forged<'r>(host: &mut RegionHost<'r>, bytes: &[u8], slots: usize) -> Owned<'r> {
     let mut cx = host.cx();
     let empty = page(&mut cx, "", &[]);
-    let mut body = NewBody::new(&mut cx, &DESCS[DescId::HTML], 1, bytes.len()).unwrap();
+    let mut body = NewBody::new(&mut cx, &DESCS[DescId::HTML], slots, bytes.len()).unwrap();
     body.bytes_mut().copy_from_slice(bytes);
-    body.set(0, empty).unwrap();
+    if slots > 0 {
+        body.set(0, empty).unwrap();
+    }
     body.finish()
 }
 
 /// Reads all there is to read. It may find nothing, but must not panic.
 fn read_all<'r>(cx: &mut NativeCx<'_, 'r>, v: &Owned<'r>, sound: &Owned<'r>) {
-    use std::hash::DefaultHasher;
+    let hash = |v: &Owned<'_>| {
+        let mut hasher = DefaultHasher::new();
+        let done = cmp::hash(&OwnerBodies, Item::Obj(v.val()), &mut hasher);
+        done.map(|()| hasher.finish())
+    };
     for (a, b) in [(v, sound), (sound, v), (v, v)] {
-        let _ = cmp::eq(&OwnerBodies, Item::Obj(a.val()), Item::Obj(b.val()));
+        // Whatever they are, they are one value for both or for neither.
+        if let Ok(true) = cmp::eq(&OwnerBodies, Item::Obj(a.val()), Item::Obj(b.val())) {
+            assert_eq!(hash(a), hash(b));
+        }
     }
-    let _ = cmp::hash(&OwnerBodies, Item::Obj(v.val()), &mut DefaultHasher::new());
-    let step = walk(cx, v.clone(), Output::new(), Form::Json, |_, _, _| {
-        InPlace::Nothing
-    });
-    drop(step);
+    let _ = hash(v);
+    for form in [Form::Markup, Form::Json] {
+        let nothing = |_: &mut NativeCx<'_, 'r>, _: &Owned<'r>, _: u32| InPlace::Nothing;
+        drop(walk(cx, v.clone(), Output::new(), form, nothing));
+    }
     let Some(read) = Html::of(v.val()) else {
         return;
     };
@@ -462,7 +688,8 @@ fn read_all<'r>(cx: &mut NativeCx<'_, 'r>, v: &Owned<'r>, sound: &Owned<'r>) {
         drop(draft.finish(cx));
     }
     let _ = (read.whole(), read.is_document());
-    for part in 0..read.parts().min(4) {
+    let last = read.parts();
+    for part in (0..=last.min(4)).chain([last, u32::MAX]) {
         let _ = (read.text(part), read.part(part), fallback(v, part));
         for i in [0, 1, 2, 7, u32::MAX] {
             let _ = argument(v, part, i);
@@ -493,16 +720,102 @@ fn a_body_that_does_not_fit_together_is_no_panic() {
             for n in [0, 1, 2, 3, 28, 1 << 16, i32::MAX as u32, u32::MAX] {
                 let mut bytes = bytes.clone();
                 bytes[at..at + 4].copy_from_slice(&n.to_le_bytes());
-                let v = forged(&mut host, &bytes);
+                let v = forged(&mut host, &bytes, 1);
                 read_all(&mut host.cx(), &v, &sound);
             }
         }
         for length in 0..bytes.len() {
             for cut in [&bytes[..length], &bytes[length..]] {
-                let v = forged(&mut host, cut);
+                let v = forged(&mut host, cut, 1);
                 read_all(&mut host.cx(), &v, &sound);
             }
         }
+    });
+}
+
+/// Random numbers (SplitMix64).
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let n = (self.0 ^ self.0 >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let n = (n ^ n >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+        n ^ n >> 31
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+#[test]
+fn a_body_of_random_bytes_is_no_panic() {
+    // Numbers that nearly fit are the ones that lead anywhere, so most of these
+    // are small, and most heads say no more than there is.
+    let mut random = Random(1);
+    let (mut read, mut with_parts) = (0, 0);
+    inside(|region| {
+        let mut host = host(region);
+        let sound = page(&mut host.cx(), "a", &[1, 2]);
+        let mut before = page(&mut host.cx(), "", &[]);
+        for _ in 0..30_000 {
+            let mut bytes = Vec::new();
+            for _ in 0..random.below(40) {
+                let n = match random.below(8) {
+                    0 => random.next() as u32,
+                    1 => u32::MAX - random.below(30) as u32,
+                    2 => 24 * random.below(4) as u32,
+                    _ => random.below(12) as u32,
+                };
+                bytes.extend(n.to_le_bytes());
+            }
+            bytes.extend((0..random.below(5)).map(|_| 0xe2));
+            if random.below(4) > 0 && bytes.len() >= HEAD {
+                let room = bytes.len() - HEAD;
+                let parts = random.below(room / Record::SIZE + 1);
+                let text = random.below(room - parts * Record::SIZE + 1);
+                let head = body::head(random.below(2) == 0, parts as u32, text as u32);
+                bytes[..HEAD].copy_from_slice(&head);
+            }
+            let v = forged(&mut host, &bytes, random.below(4));
+            if let Some(html) = Html::of(v.val()) {
+                read += 1;
+                with_parts += u32::from(html.parts() > 0);
+            }
+            read_all(&mut host.cx(), &v, &sound);
+            read_all(&mut host.cx(), &v, &before);
+            before = v;
+        }
+    });
+    assert!(read > 10_000 && with_parts > 5_000, "{read}, {with_parts}");
+}
+
+#[test]
+fn a_text_that_is_no_utf_8_is_no_str() {
+    inside(|region| {
+        let mut host = host(region);
+        // Two bytes of three; and `é` with a part in the middle of it.
+        let cut = [&body::head(false, 0, 2)[..], &[0xe2, 0x80]].concat();
+        let v = forged(&mut host, &cut, 0);
+        let html = Html::of(v.val()).unwrap();
+        assert_eq!((html.whole(), html.text(0)), (None, ""));
+        let part = Record {
+            place: 1,
+            component: 1,
+            rest: 0,
+            arguments: 0,
+            name: 1,
+            slots: 0,
+            fallback: false,
+        };
+        let head = body::head(false, 1, 2);
+        let split = [&head[..], "é".as_bytes(), &part.bytes(), &[0xff]].concat();
+        let v = forged(&mut host, &split, 0);
+        let html = Html::of(v.val()).unwrap();
+        assert_eq!([html.text(0), html.text(1)], ["", ""]);
+        // Nor is its name one.
+        assert_eq!(html.part(0), None);
     });
 }
 
@@ -512,12 +825,12 @@ fn a_body_that_cannot_be_read_is_malformed() {
         let mut host = host(region);
         let sound = page(&mut host.cx(), "a", &[]);
         let desc = DescId::HTML;
-        // Too short for its end; a text longer than all; more parts than fit.
-        let short = vec![0; END - 1];
-        let long = [&b"a"[..], &body::end(2, 0, false)].concat();
-        let parts = [&[0; Record::SIZE - 1][..], &body::end(0, 1, false)].concat();
+        // Too short for its head; a text longer than all; more parts than fit.
+        let short = vec![0; HEAD - 1];
+        let long = [&body::head(false, 0, 2)[..], b"a"].concat();
+        let parts = [&body::head(false, 1, 0)[..], &[0; Record::SIZE - 1]].concat();
         for bytes in [short, long, parts] {
-            let v = forged(&mut host, &bytes);
+            let v = forged(&mut host, &bytes, 1);
             assert!(Html::of(v.val()).is_none());
             let met = cmp::eq(&OwnerBodies, Item::Obj(sound.val()), Item::Obj(v.val()));
             assert_eq!(met, Err(CmpError::Malformed { desc }));
