@@ -1,0 +1,4 @@
+[package]
+name = "tiler"
+kind = "lib"
+edition = "1"

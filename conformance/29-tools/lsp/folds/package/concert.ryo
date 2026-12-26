@@ -1,0 +1,48 @@
+// The programme of the winter concert.
+// It is printed on the evening before.
+
+use songbook.{
+  Song,
+  longest,
+}
+use singers.{ Voice }
+
+/// A part of the evening.
+/// An interval follows it.
+type Part {
+  title: str
+  songs: [Song]
+}
+
+let welcome = "Good evening"
+// The order in which they come in.
+let running_order: [Voice] = [
+  .low,
+  .middle,
+  .high,
+]
+
+fn minutes_of(part: Part) -> int {
+  part.songs.map(song => {
+    let pause = 1
+    song.minutes + pause
+  }).sum()
+}
+
+fn encore(part: Part) -> Song? {
+  longest(part.songs)
+}
+
+fn Programme(parts: [Part]) -> html {
+  <section>
+    <h1>{welcome}</h1>
+    {for part in parts {
+      <article>
+        <h2>{part.title}</h2>
+        <p>About {minutes_of(part)} minutes</p>
+      </article>
+    }}
+    <p>The doors open at seven,
+    the bar at half past six.</p>
+  </section>
+}

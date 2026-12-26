@@ -1,0 +1,4 @@
+kind = "accept"
+title = "ryo.toml is deleted under an open file, and written anew"
+rules = ["R-29.7-P1", "R-4.1-1", "R-25.2-2"]
+issues = ["SFI-513"]

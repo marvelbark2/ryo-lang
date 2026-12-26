@@ -1,0 +1,18 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":null,"workspaceFolders":null}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+// The package is found one directory up, and its other files are told of too, one with a warning.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/keepers/shifts.ryo","languageId":"ryo","version":1,"text":"pub fn shifts(days: int) -> int { days * 3 }\n"}}}}
+{"diagnostics":{"$ROOT/lamps.ryo":["NAM0006 0:38-0:52"],"$ROOT/matches.ryo":["NAM0005 0:5-0:10"]}}
+// Opened once more and never closed: the newer text is the one that counts.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/keepers/shifts.ryo","languageId":"ryo","version":2,"text":"pub fn shifts(days: int) -> int { days * shifts_a_day }\n"}}}}
+{"diagnostics":{"$ROOT/lamps.ryo":["NAM0006 0:38-0:52"],"$ROOT/matches.ryo":["NAM0005 0:5-0:10"],"$ROOT/keepers/shifts.ryo":["NAM0006 0:41-0:53"]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/keepers/shifts.ryo","version":3},"contentChanges":[{"text":"pub fn shifts(days: int) -> int { days * 3 }\n"}]}}}
+{"diagnostics":{"$ROOT/lamps.ryo":["NAM0006 0:38-0:52"],"$ROOT/matches.ryo":["NAM0005 0:5-0:10"]}}
+// Without the file nobody asks for the package.
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/keepers/shifts.ryo"}}}}
+{"diagnostics":{}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

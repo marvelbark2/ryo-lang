@@ -326,7 +326,13 @@ pub fn check(package: &dyn FileLayer) -> Result<Checked, CheckError> {
 /// Those of [`check`].
 pub fn check_at(package: &dyn FileLayer, root: &Path) -> Result<Checked, CheckError> {
     let library = ryo_sig::std_library().map_err(CheckError::Library)?;
-    check_all(package, Some(root), library, ryo_std::prelude::FILES, PASSES)
+    check_all(
+        package,
+        Some(root),
+        library,
+        ryo_std::prelude::FILES,
+        PASSES,
+    )
 }
 
 /// [`check`], with the library and the lists of the prelude's files and of the

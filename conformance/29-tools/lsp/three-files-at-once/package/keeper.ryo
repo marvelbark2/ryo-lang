@@ -1,0 +1,1 @@
+fn ripe_ones(hives: [Hive]) -> [Hive] { hives.filter(h => is_ripe(h)) }

@@ -1,0 +1,9 @@
+# On disk, by file and place:
+# - R-4.4-2 at crew (summer).ryo:3:49: `hourly`
+kind = "reject"
+title = "a file is closed without being saved, and opened once more"
+rules = ["R-29.7-P1", "R-4.4-2"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

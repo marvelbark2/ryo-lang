@@ -1,0 +1,3 @@
+pub let seats_a_row = 18
+
+pub fn seats(rows: int) -> int { rows * seats_a_row }

@@ -1,0 +1,42 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/post.ryo","languageId":"ryo","version":1,"text":"fn stamps(letters: int) -> int { letters * stamp_price }\n"}}}}
+{"diagnostics":{"$ROOT/post.ryo":["NAM0006 0:43-0:54"]}}
+// Requests that the server does not know, one with a name for an id.
+{"send":{"id":2,"method":"textDocument/documentColor","params":{"textDocument":{"uri":"$ROOT/post.ryo"}}}}
+{"answer":{"id":2,"error":-32601}}
+{"send":{"id":"count-1","method":"$/inventory","params":{}}}
+{"answer":{"id":"count-1","error":-32601}}
+// Notifications that it does not know, and the answer to a question that it never put.
+{"send":{"method":"$/setTrace","params":{"value":"off"}}}
+{"send":{"method":"workspace/didRenameFiles","params":{"files":[]}}}
+{"send":{"id":99,"result":null}}
+// What it knows, but without what belongs to it.
+{"send":{"id":3,"method":"textDocument/documentSymbol","params":{}}}
+{"answer":{"id":3,"error":-32602}}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"files":["$ROOT/post.ryo"]}}}
+{"notified":"window/logMessage"}
+// Its last brace is lost; a list; an id and nothing more; an id that is null.
+{"bytes":"Content-Length: 28\r\n\r\n{\"id\":20,\"method\":\"shutdown\""}
+{"answer":{"id":null,"error":-32700}}
+{"bytes":"Content-Length: 2\r\n\r\n[]"}
+{"answer":{"id":null,"error":-32600}}
+{"bytes":"Content-Length: 9\r\n\r\n{\"id\":21}"}
+{"answer":{"id":21,"error":-32600}}
+{"bytes":"Content-Length: 31\r\n\r\n{\"id\":null,\"method\":\"shutdown\"}"}
+{"answer":{"id":null,"error":-32600}}
+// Names of header fields in small letters, and a field that says nothing new.
+{"bytes":"content-length: 96\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n{\"id\":22,\"method\":\"textDocument/foldingRange\",\"params\":{\"textDocument\":{\"uri\":\"untitled:none\"}}}"}
+{"answer":{"id":22,"result":null}}
+// A request is taken back, and so is one that was never made.
+{"send":{"id":4,"method":"textDocument/foldingRange","params":{"textDocument":{"uri":"$ROOT/post.ryo"}}}}
+{"send":{"method":"$/cancelRequest","params":{"id":4}}}
+{"send":{"method":"$/cancelRequest","params":{"id":"count-2"}}}
+{"send":{"id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/post.ryo"}}}}
+{"answer":{"id":5,"result":[{"name":"stamps","kind":12,"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":56}},"selectionRange":{"start":{"line":0,"character":3},"end":{"line":0,"character":9}}}]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/post.ryo","version":2},"contentChanges":[{"text":"let stamp_price = 95\n\nfn stamps(letters: int) -> int { letters * stamp_price }\n\nfn bags(letters: int) -> int { letters.div(bag_size) }\n"}]}}}
+{"diagnostics":{"$ROOT/post.ryo":["NAM0006 4:43-4:51"]}}
+// A header without a length: from here on nobody knows where a message begins.
+{"bytes":"Content-Length: twelve\r\n\r\n{}"}
+{"end":2}

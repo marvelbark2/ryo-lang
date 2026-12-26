@@ -1,0 +1,4 @@
+[package]
+name = "apiary"
+kind = "lib"
+edition = "1"

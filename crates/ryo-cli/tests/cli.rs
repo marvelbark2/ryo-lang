@@ -2,6 +2,7 @@
 //! gets what (§29.2).
 
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -179,4 +180,56 @@ fn an_argument_that_is_not_utf_8_is_no_crash() {
         .output()
         .expect("the program starts");
     assert_eq!(output.status.code(), Some(2));
+}
+
+/// A message of the language server protocol as it goes over the pipe.
+fn framed(body: &str) -> String {
+    format!("Content-Length: {}\r\n\r\n{body}", body.len())
+}
+
+#[test]
+fn lsp_serves_an_editor_until_it_leaves() {
+    let package = package(&[("ryo.toml", TOML)]);
+    let talk = |messages: &[String]| {
+        let mut server = Command::new(env!("CARGO_BIN_EXE_ryo"))
+            .arg("lsp")
+            .current_dir(package.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the program starts");
+        let mut input = server.stdin.take().expect("a pipe");
+        for one in messages {
+            input.write_all(one.as_bytes()).expect("it reads");
+        }
+        drop(input);
+        let output = server.wait_with_output().expect("it ends");
+        let text = |bytes| String::from_utf8(bytes).expect("UTF-8");
+        let code = output.status.code().expect("no signal ended it");
+        (code, text(output.stdout), text(output.stderr))
+    };
+    let hello = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#;
+    let leave = r#"{"jsonrpc":"2.0","id":2,"method":"shutdown"}"#;
+    let exit = r#"{"jsonrpc":"2.0","method":"exit"}"#;
+    let [hello, leave, exit] = [hello, leave, exit].map(framed);
+    let (code, out, err) = talk(&[hello.clone(), leave, exit]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    assert!(out.starts_with("Content-Length: "), "{out}");
+    assert!(out.contains(r#""documentSymbolProvider":true"#), "{out}");
+    // Nothing but the protocol is on the standard output: each message is one line
+    // behind its length.
+    let mut rest = out.as_str();
+    while !rest.is_empty() {
+        let (header, body) = rest.split_once("\r\n\r\n").expect("a header");
+        let length = header.strip_prefix("Content-Length: ").expect("a length");
+        let (body, next) = body.split_at(length.parse().expect("a number"));
+        assert!(body.starts_with('{') && body.ends_with('}'), "{out}");
+        rest = next;
+    }
+    let (code, out, _) = talk(std::slice::from_ref(&hello));
+    assert_eq!(code, 1, "{out}");
+    let (code, out, err) = talk(&[hello, "no header\r\n\r\n".to_owned()]);
+    assert_eq!(code, 2, "{out}");
+    assert!(err.starts_with("ryo lsp: "), "{err}");
 }

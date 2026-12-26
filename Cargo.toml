@@ -82,6 +82,7 @@ ryo-data = { path = "crates/ryo-data" }
 ryo-jobs = { path = "crates/ryo-jobs" }
 ryo-out = { path = "crates/ryo-out" }
 ryo-driver = { path = "crates/ryo-driver" }
+ryo-lsp = { path = "crates/ryo-lsp" }
 ryo-conform = { path = "crates/ryo-conform" }
 ryo-metrics = { path = "crates/ryo-metrics" }
 ryo-supervisor = { path = "crates/ryo-supervisor" }

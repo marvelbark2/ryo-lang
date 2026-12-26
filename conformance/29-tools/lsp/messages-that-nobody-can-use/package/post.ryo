@@ -1,0 +1,1 @@
+fn stamps(letters: int) -> int { letters * stamp_price }

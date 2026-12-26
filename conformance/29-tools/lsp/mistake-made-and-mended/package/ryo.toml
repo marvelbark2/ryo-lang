@@ -1,0 +1,4 @@
+[package]
+name = "cinema"
+kind = "lib"
+edition = "1"

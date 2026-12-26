@@ -1,0 +1,11 @@
+# On disk, by file and place:
+# - R-4.4-4 at harvest/jars.ryo:6:7: `filled`
+# - R-4.4-2 at harvest/jars.ryo:10:42: `jars_a_crate`
+# - R-4.4-2 at hives.ryo:4:53: `ripe_frames`
+# - R-3.7-2 at shop.ryo:4:45: `strng`
+kind = "reject"
+title = "no file is open, and the mistakes of three files are shown"
+rules = ["R-29.7-P1", "R-29.1-2", "R-29.1-3", "R-3.7-2", "R-4.4-2", "R-4.4-4"]
+
+[expect]
+rejected_by = ["R-3.7-2", "R-4.4-2", "R-4.4-4"]

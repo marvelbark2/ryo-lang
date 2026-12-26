@@ -105,13 +105,15 @@ each check their own tree, and `gate.sh` needs no per-checkout build of it.
 bb_render_budget` (T-G-06's bound: 10,000 diagnostics rendered in at most
 50 ms by each renderer; the test compiles only with debug assertions off, so
 neither debug clippy nor the test job sees it), then the tests `overhead` of
-`ryo-conform` (T-CF-01) and `start` of `ryo-cli` (T-TL-01: at most 30 ms from
-the start of `ryo check` to its first diagnostic), which debug builds ignore.
+`ryo-conform` (T-CF-01), `start` of `ryo-cli` (T-TL-01: at most 30 ms from the
+start of `ryo check` to its first diagnostic) and `speed` of `ryo-lsp` (T-LS-01:
+at most 300 ms from a change in an editor to the diagnostics, in a package of
+5,000 lines), which debug builds ignore.
 It is a job of its own in `gate.yml`, running beside the debug builds, so it
 adds no time to the gate as long as it finishes before clippy and test do.
 Measured on an 8-core workstation for `ryo-base` alone: 46 s from an empty
 target directory (85 crates compiled in the release profile), 9 s with a warm
-one; the three medians were 13.5, 14.6 and 10.0 ms. The two other tests build
+one; the three medians were 13.5, 14.6 and 10.0 ms. The three other tests build
 the front end in the release profile, which takes a few minutes more from an
 empty directory. A hosted runner has fewer and slower cores, so expect longer
 on a cache miss. The bounds are timing tests on a shared machine: if one ever

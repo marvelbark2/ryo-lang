@@ -1,0 +1,3 @@
+let bee = "🐝"
+
+fn greeting(name: str) -> str { "{bee} Grüße, {name} 👩‍🌾 from {apiary}" }

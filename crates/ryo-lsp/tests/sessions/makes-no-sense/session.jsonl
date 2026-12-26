@@ -1,0 +1,19 @@
+// Bodies that are no message, and in the end a header that is none.
+{"bytes":"Content-Length: 5\r\n\r\nhello"}
+{"answer":{"id":null,"error":-32700}}
+{"bytes":"content-length: 8\r\nContent-Type: text\r\n\r\n{\"id\":7}"}
+{"answer":{"id":7,"error":-32600}}
+{"send":{"id":1,"method":"textDocument/formatting","params":{}}}
+{"answer":{"id":1,"error":-32002}}
+{"send":{"id":2,"method":"initialize","params":{"capabilities":{}}}}
+{"answer":{"id":2,"result":{}}}
+{"send":{"id":3,"method":"initialize","params":{"capabilities":{}}}}
+{"answer":{"id":3,"error":-32600}}
+{"send":{"id":4,"method":"textDocument/hover","params":{}}}
+{"answer":{"id":4,"error":-32601}}
+{"send":{"id":5,"method":"textDocument/formatting","params":{}}}
+{"answer":{"id":5,"error":-32602}}
+{"send":{"method":"textDocument/didOpen","params":{}}}
+{"notified":"window/logMessage"}
+{"bytes":"Content-Length: many\r\n\r\n"}
+{"end":2}

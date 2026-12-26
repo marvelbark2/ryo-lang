@@ -1,0 +1,1 @@
+pub enum Voice { high, middle, low }

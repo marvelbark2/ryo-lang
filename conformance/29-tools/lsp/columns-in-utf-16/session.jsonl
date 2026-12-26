@@ -1,0 +1,12 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{"general":{"positionEncodings":["utf-32","utf-16"]},"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/cards.ryo":["NAM0006 2:65-2:71"]}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/cards.ryo","languageId":"ryo","version":7,"text":"let bee = \"🐝\"\n\nlet apiary = \"🍯 Hillside\"\n\nfn greeting(name: str) -> str { \"{bee} Grüße, {name} 👩\u200d🌾 from {apiary}\" }\n\nfn lid(year: int) -> str { \"🍯🍯 {year} 𝐍𝐨. {batch} – {weight} g\" }\n\ntest \"a 🐝 is on the card\" { expect(greeting(\"keeper\").starts_with(\"🐝\")) }\n"}}}}
+{"diagnostics":{"$ROOT/cards.ryo":["NAM0006 6:47-6:52","NAM0006 6:57-6:63"]}}
+{"send":{"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/cards.ryo"}}}}
+{"answer":{"id":2,"result":[{"name":"bee","kind":14,"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":14}},"selectionRange":{"start":{"line":0,"character":4},"end":{"line":0,"character":7}}},{"name":"apiary","kind":14,"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":26}},"selectionRange":{"start":{"line":2,"character":4},"end":{"line":2,"character":10}}},{"name":"greeting","kind":12,"range":{"start":{"line":4,"character":0},"end":{"line":4,"character":75}},"selectionRange":{"start":{"line":4,"character":3},"end":{"line":4,"character":11}}},{"name":"lid","kind":12,"range":{"start":{"line":6,"character":0},"end":{"line":6,"character":69}},"selectionRange":{"start":{"line":6,"character":3},"end":{"line":6,"character":6}}},{"name":"\"a 🐝 is on the card\"","kind":6,"range":{"start":{"line":8,"character":0},"end":{"line":8,"character":75}},"selectionRange":{"start":{"line":8,"character":5},"end":{"line":8,"character":26}}}]}}
+{"send":{"id":3,"method":"shutdown"}}
+{"answer":{"id":3,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

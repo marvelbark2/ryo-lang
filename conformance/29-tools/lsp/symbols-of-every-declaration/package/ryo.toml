@@ -1,0 +1,10 @@
+[package]
+name = "crossings"
+edition = "1"
+
+[app]
+origin = "https://crossings.example"
+secret = "env:APP_SECRET"
+
+[database]
+url = "env:DATABASE_URL"

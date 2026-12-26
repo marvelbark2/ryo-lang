@@ -1,0 +1,12 @@
+// Tea for a table of guests.
+let cup_size=250
+
+fn pot(guests:int) -> int {
+    let cups = guests*2
+  cups * cup_size;
+}
+
+
+fn leaves( cups: int ) -> int { cups * spoons }
+
+let warm = 3m

@@ -1,0 +1,8 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":null,"workspaceFolders":[{"uri":"$ROOT","name":"package"}]}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/harvest/jars.ryo":["NAM0007 5:6-5:12","NAM0006 9:41-9:53"],"$ROOT/hives.ryo":["NAM0006 3:52-3:63"],"$ROOT/shop.ryo":["PMK0002 3:44-3:49"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

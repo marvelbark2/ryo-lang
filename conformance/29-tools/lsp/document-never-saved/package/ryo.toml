@@ -1,0 +1,4 @@
+[package]
+name = "stockroom"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,9 @@
+# On disk, by file and place:
+# - R-4.4-2 at store.ryo:1:51: `barrel_size`
+kind = "reject"
+title = "two nested packages have a say about one file"
+rules = ["R-29.7-P1", "R-4.1-1", "R-4.4-2"]
+issues = ["SFI-512", "SFI-513"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

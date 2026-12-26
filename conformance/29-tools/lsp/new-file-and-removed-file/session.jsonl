@@ -1,0 +1,20 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/orders.ryo":["NAM0006 4:35-4:43"]}}
+// A file that is in the editor and not yet on disk is one of the package.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/prices.ryo","languageId":"ryo","version":1,"text":"fn price_of(boards: int, planed: bool) -> decimal {\n  let board = if planed { 6.40 } else { 4.90 }\n  boards * board\n}\n"}}}}
+{"diagnostics":{}}
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/prices.ryo"}}}}
+{"diagnostics":{"$ROOT/orders.ryo":["NAM0006 4:35-4:43"]}}
+{"write":{"prices.ryo":"fn price_of(boards: int, planed: bool) -> decimal {\n  let board = if planed { 6.40 } else { 4.90 }\n  boards * board\n}\n","cutting/saw.ryo":"pub fn cuts(length: int) -> int { length.div(blade) }\n"}}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/prices.ryo","type":1},{"uri":"$ROOT/cutting/saw.ryo","type":1}]}}}
+{"diagnostics":{"$ROOT/cutting/saw.ryo":["NAM0006 0:45-0:50"]}}
+{"remove":"cutting"}
+{"remove":"prices.ryo"}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/cutting/saw.ryo","type":3},{"uri":"$ROOT/prices.ryo","type":3}]}}}
+{"diagnostics":{"$ROOT/orders.ryo":["NAM0006 4:35-4:43"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

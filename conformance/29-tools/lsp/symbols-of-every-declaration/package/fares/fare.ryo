@@ -1,0 +1,1 @@
+pub type Fare { adult: decimal, child: decimal }

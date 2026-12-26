@@ -1,0 +1,4 @@
+[package]
+name = "allotment"
+kind = "lib"
+edition = "1"

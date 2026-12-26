@@ -1,0 +1,17 @@
+// Symbols, folds and the layout of a text that is on no disk.
+{"send":{"id":1,"method":"initialize","params":{"capabilities":{"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}},"rootUri":null}}}
+{"send":{"method":"initialized"}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:Untitled-1","languageId":"ryo","version":1,"text":"type Ship {\n  name: str\n    masts: int\n}\n"}}}}
+{"send":{"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"untitled:Untitled-1"}}}}
+{"send":{"id":3,"method":"textDocument/foldingRange","params":{"textDocument":{"uri":"untitled:Untitled-1"}}}}
+{"send":{"id":4,"method":"textDocument/formatting","params":{"textDocument":{"uri":"untitled:Untitled-1"},"options":{"tabSize":8,"insertSpaces":false}}}}
+{"answer":{"id":3,"result":[{"startLine":0,"endLine":2}]}}
+{"answer":{"id":2,"result":[{"name":"Ship","kind":23,"range":{"start":{"line":0,"character":0},"end":{"line":3,"character":1}},"selectionRange":{"start":{"line":0,"character":5},"end":{"line":0,"character":9}},"children":[{"name":"name","kind":8,"range":{"start":{"line":1,"character":2},"end":{"line":1,"character":11}},"selectionRange":{"start":{"line":1,"character":2},"end":{"line":1,"character":6}}},{"name":"masts","kind":8,"range":{"start":{"line":2,"character":4},"end":{"line":2,"character":14}},"selectionRange":{"start":{"line":2,"character":4},"end":{"line":2,"character":9}}}]}]}}
+{"answer":{"id":4,"result":[{"range":{"start":{"line":2,"character":0},"end":{"line":3,"character":0}},"newText":"  masts: int\n"}]}}
+// It is not open under this name.
+{"send":{"id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"untitled:Untitled-2"}}}}
+{"answer":{"id":5,"result":null}}
+{"diagnostics":{}}
+{"send":{"id":6,"method":"shutdown"}}
+{"answer":{"id":6,"result":null}}
+{"end":0}

@@ -1,0 +1,9 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/floor.ryo","languageId":"ryo","version":1,"text":"fn tiles(width: int, depth: int) -> int { width * depth * tiles_a_metre }\n"}}}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/floor.ryo","version":2},"contentChanges":[{"text":"let tiles_a_metre = 25\n\nfn tiles(width: int, depth: int) -> int { width * depth * tiles_a_metre }\n"}]}}}
+{"send":{"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/floor.ryo"}}}}
+{"answer":{"id":2,"result":[{"name":"tiles_a_metre","kind":14,"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":22}},"selectionRange":{"start":{"line":0,"character":4},"end":{"line":0,"character":17}}},{"name":"tiles","kind":12,"range":{"start":{"line":2,"character":0},"end":{"line":2,"character":73}},"selectionRange":{"start":{"line":2,"character":3},"end":{"line":2,"character":8}}}]}}
+// The editor has crashed. A check may be running, and nobody waits for it.
+{"end":1}

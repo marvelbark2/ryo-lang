@@ -1,0 +1,4 @@
+// The harbours in the order of the route.
+let harbours = ["Vik", "Sund", "Holm"]
+
+fn next_stop(visited: int) -> str { harbours[visited + skipped] }

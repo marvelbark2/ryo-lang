@@ -1,0 +1,4 @@
+[package]
+name = "lighthouse"
+kind = "lib"
+edition = "1"

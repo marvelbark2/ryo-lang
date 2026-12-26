@@ -1,0 +1,15 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{"general":{"positionEncodings":["utf-16","utf-8"]}},"rootUri":null,"workspaceFolders":[{"uri":"$ROOT","name":"package"}]}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-8"}}}}
+{"send":{"method":"initialized","params":{}}}
+// The mark at the start of the file is no part of what is counted here,
+{"diagnostics":{"$ROOT/menu.ryo":["NAM0006 0:50-0:57","NAM0006 2:45-2:50"]}}
+// but it is where the editor has it in its own text: three more on the first line alone.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/menu.ryo","languageId":"ryo","version":1,"text":"\ufefffn soup(day: int) -> str { \"Crème n° {day} – {garnish} 🥖\" }\n\nfn bread(day: int) -> str { \"🥖🥖 {day} {flour}\" }\n"}}}}
+{"diagnostics":{"$ROOT/menu.ryo":["NAM0006 0:53-0:60","NAM0006 2:45-2:50"]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/menu.ryo","version":2},"contentChanges":[{"text":"fn soup(day: int) -> str { \"Crème n° {day} – {garnish} 🥖\" }\n\nfn bread(day: int) -> str { \"🥖🥖 {day} rye\" }\n\nfn sweet(day: int) -> str { \"Gâteau {day}: {topping} {topping}\" }\n"}]}}}
+// Without the mark in its text its first line has the smaller columns again.
+{"diagnostics":{"$ROOT/menu.ryo":["NAM0006 0:50-0:57","NAM0006 4:45-4:52","NAM0006 4:55-4:62"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

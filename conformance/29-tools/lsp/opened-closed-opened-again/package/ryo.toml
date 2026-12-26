@@ -1,0 +1,4 @@
+[package]
+name = "playhouse"
+kind = "lib"
+edition = "1"

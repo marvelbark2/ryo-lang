@@ -1,0 +1,4 @@
+[package]
+name = "canteen"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,1 @@
+fn oil(nights: int) -> int { nights * litres_a_night }

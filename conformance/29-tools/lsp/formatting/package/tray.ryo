@@ -1,0 +1,1 @@
+fn tray(cups:int) -> int { cups + }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "comments, uses, brackets and elements that take more than one line fold"
+rules = ["R-29.7-P1"]
+issues = ["SFI-513"]

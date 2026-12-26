@@ -16,7 +16,8 @@
 #                    10,000 diagnostics rendered in at most 50 ms (T-G-06),
 #                    the conformance runner's own 5 ms per case (T-CF-01), and
 #                    30 ms from the start of `ryo check` to its first
-#                    diagnostic (T-TL-01)
+#                    diagnostic (T-TL-01), and 300 ms from a change in an
+#                    editor to the diagnostics (T-LS-01)
 #   layering         cargo xtask layering: the permitted edges of plan ch. 4.2
 #   unsafe-audit     cargo xtask unsafe-audit: `unsafe` only where ch. 4.5 allows
 #   deny             cargo deny check, for the new workspace and for legacy/
@@ -496,6 +497,19 @@ job_release_profile() {
   [ "$status" -eq 0 ] || return "$status"
   if [ "$TEST_PASSED" -eq 0 ]; then
     die "the start target ran no test (is debug-assertions on in the release profile?), so the 30 ms bound was not checked"
+  fi
+  # From a change in an editor to the diagnostics, in a package of 5,000 lines
+  # (plan T-LS-01 Bench), timed only in release for the same reason. One test
+  # after the other: each times a server that has the machine to itself.
+  if cargo_test_reported "release-profile: diagnostics in the editor (ryo-lsp speed)" \
+    cargo test --release -p ryo-lsp --locked --test speed -- --nocapture --test-threads 1; then
+    status=0
+  else
+    status=$?
+  fi
+  [ "$status" -eq 0 ] || return "$status"
+  if [ "$TEST_PASSED" -eq 0 ]; then
+    die "the speed target of ryo-lsp ran no test (is debug-assertions on in the release profile?), so the 300 ms bound was not checked"
   fi
 }
 

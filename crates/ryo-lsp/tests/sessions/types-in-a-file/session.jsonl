@@ -1,0 +1,18 @@
+// What is typed in one file makes an error in another, and takes it away again.
+{"send":{"id":1,"method":"initialize","params":{"capabilities":{"general":{"positionEncodings":["utf-16","utf-8"]}},"workspaceFolders":[{"uri":"$ROOT","name":"harbour"}]}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-8"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/chart.ryo","languageId":"ryo","version":1,"text":"let depth = 4\n"}}}}
+{"diagnostics":{}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/chart.ryo","version":2},"contentChanges":[{"text":"let height = 4\n"}]}}}
+{"notified":"textDocument/publishDiagnostics"}
+{"diagnostics":{"$ROOT/keel.ryo":["NAM0006 0:21-0:26"]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/chart.ryo","version":3},"contentChanges":[{"text":"let height = \"é𝄞\" + low\n"}]}}}
+{"diagnostics":{"$ROOT/keel.ryo":["NAM0006 0:21-0:26"],"$ROOT/chart.ryo":["NAM0006 0:24-0:27"]}}
+
+// Closed, it counts as it is on the disk.
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/chart.ryo"}}}}
+{"diagnostics":{}}
+{"send":{"id":"bye","method":"shutdown"}}
+{"send":{"method":"exit"}}
+{"end":0}

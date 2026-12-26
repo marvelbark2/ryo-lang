@@ -1,0 +1,4 @@
+kind = "accept"
+title = "of several texts in one message the last counts, and a part of one does not"
+rules = ["R-29.7-P1"]
+issues = ["SFI-513"]

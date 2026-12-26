@@ -1,0 +1,23 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/stock.ryo":["NAM0006 0:43-0:54"]}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:Untitled-1","languageId":"ryo","version":1,"text":"type Packet { weight: decimal, fragile: bool }\n\nfn postage(packet: Packet)->decimal {\n  let kilos = packet.weight\n  kilos * rate_a_kilo\n}\n"}}}}
+// This editor does not know an outline of several levels.
+{"send":{"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"untitled:Untitled-1"}}}}
+{"answer":{"id":2,"result":[{"name":"Packet","kind":23,"location":{"uri":"untitled:Untitled-1"}},{"name":"weight","kind":8,"containerName":"Packet","location":{"uri":"untitled:Untitled-1"}},{"name":"fragile","kind":8,"containerName":"Packet","location":{"uri":"untitled:Untitled-1"}},{"name":"postage","kind":12,"location":{"uri":"untitled:Untitled-1"}}]}}
+{"send":{"id":3,"method":"textDocument/foldingRange","params":{"textDocument":{"uri":"untitled:Untitled-1"}}}}
+{"answer":{"id":3,"result":[{"startLine":2,"endLine":4}]}}
+{"send":{"id":4,"method":"textDocument/formatting","params":{"textDocument":{"uri":"untitled:Untitled-1"},"options":{"tabSize":4,"insertSpaces":true}}}}
+{"answer":{"id":4,"result":[{"range":{"start":{"line":2,"character":0},"end":{"line":3,"character":0}},"newText":"fn postage(packet: Packet) -> decimal {\n"}]}}
+// Its unknown name is nobody's mistake, whatever else is checked.
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"untitled:Untitled-1","version":2},"contentChanges":[{"text":"type Packet { weight: decimal, fragile: bool }\n\nfn postage(packet: Packet)->decimal {\n  let kilos = packet.weight\n  kilos * rate_a_kilo\n}\n\nlet packets = packets_today\n"}]}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/stock.ryo","languageId":"ryo","version":1,"text":"fn shelf_life(weeks: int) -> int { weeks * open_days_a_week }\n"}}}}
+{"diagnostics":{"$ROOT/stock.ryo":["NAM0006 0:43-0:59"]}}
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"untitled:Untitled-1"}}}}
+{"send":{"id":5,"method":"textDocument/foldingRange","params":{"textDocument":{"uri":"untitled:Untitled-1"}}}}
+{"answer":{"id":5,"result":null}}
+{"send":{"id":6,"method":"shutdown"}}
+{"answer":{"id":6,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

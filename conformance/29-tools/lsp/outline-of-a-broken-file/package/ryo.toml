@@ -1,0 +1,4 @@
+[package]
+name = "nightmarket"
+kind = "lib"
+edition = "1"

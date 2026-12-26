@@ -1,0 +1,19 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/store.ryo":["NAM0006 0:50-0:61"]}}
+// With one of its files the inner package comes into view. It knows nothing of the outer one.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/press/juice.ryo","languageId":"ryo","version":1,"text":"let litres_a_tree = 11.5\n\npub fn litres(trees: int) -> decimal { trees * litres_a_tree }\n\nfn rows_needed(trees: int) -> int { trees.div(trees_a_row) }\n"}}}}
+{"diagnostics":{"$ROOT/store.ryo":["NAM0006 0:50-0:61"],"$ROOT/press/juice.ryo":["NAM0006 4:46-4:57"]}}
+// What both packages miss is told once, and the outer one misses a function besides.
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/press/juice.ryo","version":2},"contentChanges":[{"text":"let litres_a_tree = 11.5\n\npub fn juice(trees: int) -> decimal { trees * litres_a_tree }\n\nfn rows_needed(trees: int) -> int { trees.div(trees_a_row) }\n\nfn sweet(litres: decimal) -> decimal { litres * sugar }\n"}]}}}
+{"diagnostics":{"$ROOT/store.ryo":["NAM0006 0:50-0:61"],"$ROOT/press/juice.ryo":["NAM0006 4:46-4:57","NAM0006 6:48-6:53"],"$ROOT/trees.ryo":["NAM0008 2:39-2:45"]}}
+// With its last open file the inner package goes out of view.
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/press/juice.ryo"}}}}
+{"diagnostics":{"$ROOT/store.ryo":["NAM0006 0:50-0:61"]}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/press/juice.ryo","languageId":"ryo","version":3,"text":"let litres_a_tree = 11.5\n\npub fn litres(trees: int) -> decimal { trees * litres_a_tree }\n\nfn rows_needed(trees: int) -> int { trees.div(trees_a_row) }\n"}}}}
+{"diagnostics":{"$ROOT/store.ryo":["NAM0006 0:50-0:61"],"$ROOT/press/juice.ryo":["NAM0006 4:46-4:57"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

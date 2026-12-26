@@ -1,0 +1,10 @@
+# On disk, by file and place:
+# - R-4.4-2 at menu.ryo:1:47: `garnish`
+# - R-4.4-2 at menu.ryo:3:40: `flour`
+kind = "reject"
+title = "columns count bytes where the editor can count them"
+rules = ["R-29.7-P1", "R-29.1-2", "R-2.1-1", "R-4.4-2"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

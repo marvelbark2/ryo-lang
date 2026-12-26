@@ -1,0 +1,9 @@
+# On disk, by file and place:
+# - R-4.4-2 at samples/reed.ryo:1:45: `reeds_a_metre`
+kind = "reject"
+title = "settings are edited, and count before anybody saves them"
+rules = ["R-29.7-P1", "R-25.1-P1", "R-25.2-2", "R-25.2-T1-14", "R-4.4-2"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

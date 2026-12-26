@@ -1,0 +1,4 @@
+[package]
+name = "press"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,24 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{"workspace":{"didChangeWatchedFiles":{"dynamicRegistration":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"notified":"client/registerCapability"}
+{"diagnostics":{"$ROOT/beds.ryo":["NAM0006 0:37-0:47"]}}
+// Another program, a checkout say, writes two files.
+{"write":{"beds.ryo":"let bed_length = 120\n\nfn soil(width: int) -> int { width * bed_length }\n","plan.ryo":"let path_gap = 30\n\nfn rows_in(width: int) -> int { width.div(row_gap) }\n"}}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/beds.ryo","type":2},{"uri":"$ROOT/plan.ryo","type":2}]}}}
+{"diagnostics":{"$ROOT/plan.ryo":["NAM0006 2:42-2:49"]}}
+{"write":{"ryo.toml":"[package]\nname = \"allotment\"\nkind = \"lib\"\nedition = \"1\"\nseason = \"spring\"\n"}}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/ryo.toml","type":2}]}}}
+{"diagnostics":{"$ROOT/plan.ryo":["NAM0006 2:42-2:49"],"$ROOT/ryo.toml":["CFG0002 4:0-4:6"]}}
+// The text in the editor counts, not the one on disk, for as long as it is open.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/plan.ryo","languageId":"ryo","version":1,"text":"let row_gap = 30\n\nfn rows_in(width: int) -> int { width.div(row_gap) }\n"}}}}
+{"diagnostics":{"$ROOT/ryo.toml":["CFG0002 4:0-4:6"]}}
+{"write":{"plan.ryo":"let row_gap = 30\n\nfn rows_in(width: int) -> int { width.div(row_gap) + spare_rows }\n","ryo.toml":"[package]\nname = \"allotment\"\nkind = \"lib\"\nedition = \"1\"\n"}}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/plan.ryo","type":2},{"uri":"$ROOT/ryo.toml","type":2}]}}}
+{"diagnostics":{}}
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/plan.ryo"}}}}
+{"diagnostics":{"$ROOT/plan.ryo":["NAM0006 2:53-2:63"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

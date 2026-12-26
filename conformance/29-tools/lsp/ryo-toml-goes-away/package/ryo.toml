@@ -1,0 +1,4 @@
+[package]
+name = "goat_farm"
+kind = "lib"
+edition = "1"

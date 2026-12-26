@@ -1,0 +1,11 @@
+# On disk, by file and place:
+# - G-program at lanterns.ryo:12:13: `*`
+# - G-program at lanterns.ryo:16:6: `{`
+# - G-program at lanterns.ryo:30:1: the end of the file
+kind = "reject"
+title = "a file with three mistakes of form keeps its outline and its folds"
+rules = ["R-29.7-P1", "R-29.1-3", "G-program"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["G-program"]

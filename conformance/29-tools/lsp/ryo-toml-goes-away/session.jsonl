@@ -1,0 +1,25 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/pens/goats.ryo","languageId":"ryo","version":1,"text":"pub fn hay(goats: int) -> int { goats * 2 }\n"}}}}
+{"diagnostics":{}}
+// The folder that the editor shows is where it is missed, not the directory of the open file.
+{"remove":"ryo.toml"}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/ryo.toml","type":3}]}}}
+{"diagnostics":{"$ROOT/ryo.toml":["CFG0009 0:0-0:0"]}}
+// One that is only in the editor will do.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/ryo.toml","languageId":"toml","version":1,"text":"[package]\nname = \"goat_farm\"\nkind = \"lib\"\nedition = \"1\"\n"}}}}
+{"diagnostics":{}}
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/ryo.toml"}}}}
+{"diagnostics":{"$ROOT/ryo.toml":["CFG0009 0:0-0:0"]}}
+// Now no file is open and there is no package either, so nothing is left to say.
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/pens/goats.ryo"}}}}
+{"diagnostics":{}}
+// With a new one it is, also if there is a mistake in it.
+{"write":{"ryo.toml":"[package]\nname = \"goat_farm\"\nkind = \"lib\"\nedition = \"1\"\nherd = 40\n"}}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/ryo.toml","type":1}]}}}
+{"diagnostics":{"$ROOT/ryo.toml":["CFG0002 4:0-4:4"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

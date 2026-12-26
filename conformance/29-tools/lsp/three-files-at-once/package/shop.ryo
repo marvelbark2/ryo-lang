@@ -1,0 +1,5 @@
+use harvest.{ jars }
+
+fn PriceTag(grams: int, price: decimal) -> html {
+  <p>{jars(grams)} jars at <strong>{price}</strng></p>
+}

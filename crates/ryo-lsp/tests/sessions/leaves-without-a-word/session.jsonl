@@ -1,0 +1,4 @@
+// The editor goes away and has not asked the server to shut down.
+{"send":{"id":1,"method":"initialize","params":{"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{}}}
+{"end":1}

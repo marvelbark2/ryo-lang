@@ -37,7 +37,7 @@ pub const MAX_BYTES: u64 = 64 << 20;
 pub const MAX_PATH: usize = 1024;
 
 /// The names that do not count, be it a file or a directory, at any depth.
-const LEFT_OUT: [&str; 3] = [".git", ".ryo", ".DS_Store"];
+pub const LEFT_OUT: [&str; 3] = [".git", ".ryo", ".DS_Store"];
 
 /// The files of a package, and their hash.
 #[derive(Debug)]

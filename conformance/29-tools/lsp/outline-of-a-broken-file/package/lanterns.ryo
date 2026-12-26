@@ -1,0 +1,29 @@
+// Lanterns for the night market,
+// and who carries them.
+
+let colours = ["red", "amber"]
+
+type Lantern {
+  colour: str
+  height: int
+}
+
+fn carry(lantern: Lantern) -> int {
+  let arm = * 60
+  lantern.height + arm
+}
+
+type {
+  oil: decimal
+}
+
+fn price(lantern: Lantern) -> decimal {
+  if lantern.height > 40 {
+    let wick = 1.25
+    8.25 + wick
+  } else {
+    6.00
+  }
+}
+
+fn hang(lantern: Lantern

@@ -1,0 +1,4 @@
+[package]
+name = "honeycards"
+kind = "lib"
+edition = "1"

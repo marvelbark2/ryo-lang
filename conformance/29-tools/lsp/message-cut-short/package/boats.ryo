@@ -1,0 +1,3 @@
+type Boat { name: str, berths: int }
+
+fn crew(boat: Boat) -> int { boat.berths - guests }

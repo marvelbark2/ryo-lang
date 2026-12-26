@@ -1,0 +1,4 @@
+[package]
+name = "clockwork"
+kind = "lib"
+edition = "1"

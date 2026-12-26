@@ -1,0 +1,9 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":null,"workspaceFolders":[{"uri":"$ROOT","name":"package"}]}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/boats.ryo":["NAM0006 2:43-2:49"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+// Less comes than the header has promised.
+{"bytes":"Content-Length: 64\r\n\r\n{\"method\":\"ex"}
+{"end":2}

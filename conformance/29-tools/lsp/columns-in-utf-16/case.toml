@@ -1,0 +1,9 @@
+# On disk, by file and place:
+# - R-4.4-2 at cards.ryo:3:64: `apiary`
+kind = "reject"
+title = "a character beyond the basic plane takes two columns"
+rules = ["R-29.7-P1", "R-29.1-2", "R-4.4-2"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

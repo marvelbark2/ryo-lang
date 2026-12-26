@@ -1,0 +1,4 @@
+[package]
+name = "postoffice"
+kind = "lib"
+edition = "1"

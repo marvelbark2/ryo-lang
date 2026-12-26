@@ -1,0 +1,8 @@
+# On disk, by file and place:
+# - R-4.4-2 at orders.ryo:5:36: `price_of`
+kind = "reject"
+title = "a file comes, first in the editor and then on disk, and goes again"
+rules = ["R-29.7-P1", "R-4.1-2", "R-4.4-2"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

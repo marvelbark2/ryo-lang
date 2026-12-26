@@ -1,0 +1,1 @@
+fn winter_hay(goats: int) -> int { 120 * pens.hay(goats) }

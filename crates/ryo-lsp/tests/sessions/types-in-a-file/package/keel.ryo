@@ -1,0 +1,1 @@
+fn below() -> bool { depth > 3 }

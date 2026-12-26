@@ -1,0 +1,4 @@
+[package]
+name = "teahouse"
+kind = "lib"
+edition = "1"

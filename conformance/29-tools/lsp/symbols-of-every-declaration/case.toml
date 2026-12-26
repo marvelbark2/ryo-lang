@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the outline of a file with a declaration of each kind"
+rules = ["R-29.7-P1"]
+issues = ["SFI-513"]

@@ -1,0 +1,4 @@
+[package]
+name = "aquarium"
+kind = "lib"
+edition = "1"

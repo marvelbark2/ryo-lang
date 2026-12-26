@@ -1,0 +1,4 @@
+[package]
+name = "depot"
+kind = "lib"
+edition = "1"

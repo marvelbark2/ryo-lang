@@ -1,0 +1,9 @@
+# On disk, by file and place:
+# - R-4.4-2 at route.ryo:4:56: `skipped`
+kind = "reject"
+title = "lines end with CR LF, and once with a carriage return alone"
+rules = ["R-29.7-P1", "R-2.1-2", "R-29.2-T1-6", "R-4.4-2"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

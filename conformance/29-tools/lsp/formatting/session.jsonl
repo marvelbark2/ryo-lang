@@ -1,0 +1,25 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16","documentFormattingProvider":true}}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/kettle.ryo","languageId":"ryo","version":1,"text":"/// The minutes that a tea needs.\npub fn steep(grams: int) -> int { 2 + grams.div(2) }\n"}}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/pot.ryo","languageId":"ryo","version":1,"text":"// Tea for a table of guests.\nlet cup_size=250\n\nfn pot(guests:int) -> int {\n    let cups = guests*2\n  cups * cup_size;\n}\n\n\nfn leaves( cups: int ) -> int { cups * spoons }\n\nlet warm = 3m\n"}}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/tray.ryo","languageId":"ryo","version":1,"text":"fn tray(cups:int) -> int { cups + }\n"}}}}
+// It has the layout already.
+{"send":{"id":2,"method":"textDocument/formatting","params":{"textDocument":{"uri":"$ROOT/kettle.ryo"},"options":{"tabSize":8,"insertSpaces":false}}}}
+{"answer":{"id":2,"result":[]}}
+// It has not. The first and the last lines stay, and the unknown name is no hindrance.
+{"send":{"id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":"$ROOT/pot.ryo"},"options":{"tabSize":8,"insertSpaces":false}}}}
+{"answer":{"id":3,"result":[{"range":{"start":{"line":1,"character":0},"end":{"line":10,"character":0}},"newText":"let cup_size = 250\n\nfn pot(guests: int) -> int {\n  let cups = guests * 2\n  cups * cup_size\n}\n\nfn leaves(cups: int) -> int { cups * spoons }\n"}]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/pot.ryo","version":2},"contentChanges":[{"text":"// Tea for a table of guests.\nlet cup_size = 250\n\nfn pot(guests: int) -> int {\n  let cups = guests * 2\n  cups * cup_size\n}\n\nfn leaves(cups: int) -> int { cups * spoons }\n\nlet warm = 3m\n"}]}}}
+{"send":{"id":4,"method":"textDocument/formatting","params":{"textDocument":{"uri":"$ROOT/pot.ryo"},"options":{"tabSize":8,"insertSpaces":false}}}}
+{"answer":{"id":4,"result":[]}}
+// It does not parse, so nothing in it is touched until it does.
+{"send":{"id":5,"method":"textDocument/formatting","params":{"textDocument":{"uri":"$ROOT/tray.ryo"},"options":{"tabSize":8,"insertSpaces":false}}}}
+{"answer":{"id":5,"result":null}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/tray.ryo","version":2},"contentChanges":[{"text":"fn tray(cups:int) -> int { cups+1 }\n"}]}}}
+{"send":{"id":6,"method":"textDocument/formatting","params":{"textDocument":{"uri":"$ROOT/tray.ryo"},"options":{"tabSize":8,"insertSpaces":false}}}}
+{"answer":{"id":6,"result":[{"range":{"start":{"line":0,"character":0},"end":{"line":1,"character":0}},"newText":"fn tray(cups: int) -> int { cups + 1 }\n"}]}}
+{"send":{"id":7,"method":"shutdown"}}
+{"answer":{"id":7,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

@@ -1,0 +1,9 @@
+# On disk, by file and place:
+# - R-4.4-2 at boats.ryo:3:44: `guests`
+kind = "reject"
+title = "a message that breaks off halfway"
+rules = ["R-29.7-P1", "R-4.4-2"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

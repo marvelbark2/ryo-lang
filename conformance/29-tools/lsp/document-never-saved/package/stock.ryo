@@ -1,0 +1,1 @@
+fn shelf_life(weeks: int) -> int { weeks * days_a_week }

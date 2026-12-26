@@ -1,0 +1,5 @@
+type Order { boards: int(1..200), planed: bool }
+
+let delivery = 35.00
+
+fn bill(order: Order) -> decimal { price_of(order.boards, order.planed) + delivery }

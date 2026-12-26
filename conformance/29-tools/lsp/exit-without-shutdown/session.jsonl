@@ -1,0 +1,7 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/clocks.ryo","languageId":"ryo","version":1,"text":"let minutes_a_week = 1_440\n\nfn days(minutes: int) -> int { minutes.div(minutes_a_day) }\n"}}}}
+{"diagnostics":{"$ROOT/clocks.ryo":["NAM0006 2:43-2:56"]}}
+{"send":{"method":"exit"}}
+{"end":1}

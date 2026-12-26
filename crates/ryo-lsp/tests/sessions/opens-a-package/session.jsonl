@@ -1,0 +1,9 @@
+// A folder is opened, and nobody opens a file. Each of three files has an error.
+{"send":{"id":1,"method":"initialize","params":{"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16","textDocumentSync":{"openClose":true,"change":1,"save":true},"documentSymbolProvider":true,"foldingRangeProvider":true,"documentFormattingProvider":true},"serverInfo":{"name":"ryo"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/ships.ryo":["NAM0006 0:13-0:19"],"$ROOT/docks/crane.ryo":["NAM0007 1:8-1:9"],"$ROOT/docks/night.ryo":["PAR0001 0:10-0:11"]}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

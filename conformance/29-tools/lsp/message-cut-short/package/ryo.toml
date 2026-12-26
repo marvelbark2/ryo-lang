@@ -1,0 +1,4 @@
+[package]
+name = "marina"
+kind = "lib"
+edition = "1"

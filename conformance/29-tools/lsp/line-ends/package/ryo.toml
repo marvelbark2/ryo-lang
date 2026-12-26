@@ -1,0 +1,4 @@
+[package]
+name = "ferry"
+kind = "lib"
+edition = "1"

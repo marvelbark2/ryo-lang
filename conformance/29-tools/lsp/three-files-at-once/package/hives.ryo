@@ -1,0 +1,4 @@
+/// A hive and the frames of honey in it.
+pub type Hive { name: str, frames: int(0..20) }
+
+pub fn is_ripe(hive: Hive) -> bool { hive.frames >= ripe_frames }

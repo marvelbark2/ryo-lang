@@ -1,0 +1,27 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/samples/reed.ryo":["NAM0006 0:44-0:57"]}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/ryo.toml","languageId":"toml","version":1,"text":"[package]\nname = \"aquarium\"\nkind = \"lib\"\nedition = \"1\"\nglass = \"thick\"\n"}}}}
+{"diagnostics":{"$ROOT/samples/reed.ryo":["NAM0006 0:44-0:57"],"$ROOT/ryo.toml":["CFG0002 4:0-4:5"]}}
+// It is no source file: no outline, nothing to fold and no layout.
+{"send":{"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/ryo.toml"}}}}
+{"answer":{"id":2,"result":null}}
+{"send":{"id":3,"method":"textDocument/foldingRange","params":{"textDocument":{"uri":"$ROOT/ryo.toml"}}}}
+{"answer":{"id":3,"result":null}}
+{"send":{"id":4,"method":"textDocument/formatting","params":{"textDocument":{"uri":"$ROOT/ryo.toml"},"options":{"tabSize":2,"insertSpaces":true}}}}
+{"answer":{"id":4,"result":null}}
+// Now the directory is one of files to be served, so its source is no part of the program.
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/ryo.toml","version":2},"contentChanges":[{"text":"[package]\nname = \"aquarium\"\nkind = \"lib\"\nedition = \"1\"\n\n[assets]\ndir = \"samples\"\n"}]}}}
+{"diagnostics":{}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/samples/reed.ryo","languageId":"ryo","version":1,"text":"pub fn reeds(metres: int) -> int { metres * reeds_a_metre }\n"}}}}
+{"diagnostics":{}}
+{"send":{"id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/samples/reed.ryo"}}}}
+{"answer":{"id":5,"result":[{"name":"reeds","kind":12,"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":59}},"selectionRange":{"start":{"line":0,"character":7},"end":{"line":0,"character":12}}}]}}
+// The settings on disk never said so.
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/ryo.toml"}}}}
+{"diagnostics":{"$ROOT/samples/reed.ryo":["NAM0006 0:44-0:57"]}}
+{"send":{"id":6,"method":"shutdown"}}
+{"answer":{"id":6,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

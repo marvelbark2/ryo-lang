@@ -1,0 +1,26 @@
+{"send":{"id":1,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/crates.ryo"}}}}
+{"answer":{"id":1,"error":-32002}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/crates.ryo","languageId":"ryo","version":1,"text":"let crates_a_van = 32\n\nlet vans = 4\n"}}}}
+{"send":{"id":2,"method":"initialize","params":{"processId":null,"capabilities":{"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":2,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+// What was sent before is forgotten: no document is open.
+{"send":{"id":3,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/crates.ryo"}}}}
+{"answer":{"id":3,"result":null}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/crates.ryo","languageId":"ryo","version":2,"text":"fn loads(crates: int) -> int { crates.div(crates_a_van) }\n"}}}}
+{"diagnostics":{"$ROOT/crates.ryo":["NAM0006 0:42-0:54"]}}
+{"send":{"id":4,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}}
+{"answer":{"id":4,"error":-32600}}
+{"send":{"id":5,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/crates.ryo"}}}}
+{"answer":{"id":5,"result":[{"name":"loads","kind":12,"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":57}},"selectionRange":{"start":{"line":0,"character":3},"end":{"line":0,"character":8}}}]}}
+{"send":{"id":6,"method":"shutdown"}}
+{"answer":{"id":6,"result":null}}
+// From here on every request is refused, and no list is sent any more.
+{"send":{"id":7,"method":"textDocument/foldingRange","params":{"textDocument":{"uri":"$ROOT/crates.ryo"}}}}
+{"answer":{"id":7,"error":-32600}}
+{"write":{"vans.ryo":"let crates_a_van = 32\n\nlet vans = 4\n"}}
+{"send":{"method":"workspace/didChangeWatchedFiles","params":{"changes":[{"uri":"$ROOT/vans.ryo","type":1}]}}}
+{"send":{"id":8,"method":"shutdown"}}
+{"answer":{"id":8,"error":-32600}}
+// The editor goes without a farewell. After its shutdown that is as good.
+{"end":0}

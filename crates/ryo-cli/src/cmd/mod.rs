@@ -10,6 +10,7 @@ pub mod env;
 pub mod fix;
 pub mod fmt;
 pub mod jobs;
+pub mod lsp;
 pub mod migrate;
 pub mod routes;
 pub mod run;

@@ -1,0 +1,1 @@
+fn litres(long: int, wide: int, high: int) -> int { (long * wide * high).div(1_000) }

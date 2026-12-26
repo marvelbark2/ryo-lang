@@ -1,0 +1,10 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16","foldingRangeProvider":true}}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/concert.ryo","languageId":"ryo","version":1,"text":"// The programme of the winter concert.\n// It is printed on the evening before.\n\nuse songbook.{\n  Song,\n  longest,\n}\nuse singers.{ Voice }\n\n/// A part of the evening.\n/// An interval follows it.\ntype Part {\n  title: str\n  songs: [Song]\n}\n\nlet welcome = \"Good evening\"\n// The order in which they come in.\nlet running_order: [Voice] = [\n  .low,\n  .middle,\n  .high,\n]\n\nfn minutes_of(part: Part) -> int {\n  part.songs.map(song => {\n    let pause = 1\n    song.minutes + pause\n  }).sum()\n}\n\nfn encore(part: Part) -> Song? {\n  longest(part.songs)\n}\n\nfn Programme(parts: [Part]) -> html {\n  <section>\n    <h1>{welcome}</h1>\n    {for part in parts {\n      <article>\n        <h2>{part.title}</h2>\n        <p>About {minutes_of(part)} minutes</p>\n      </article>\n    }}\n    <p>The doors open at seven,\n    the bar at half past six.</p>\n  </section>\n}\n"}}}}
+{"send":{"id":2,"method":"textDocument/foldingRange","params":{"textDocument":{"uri":"$ROOT/concert.ryo"}}}}
+{"answer":{"id":2,"result":[{"startLine":0,"endLine":1,"kind":"comment"},{"startLine":3,"endLine":7,"kind":"imports"},{"startLine":9,"endLine":10,"kind":"comment"},{"startLine":11,"endLine":13},{"startLine":18,"endLine":21},{"startLine":24,"endLine":28},{"startLine":25,"endLine":27},{"startLine":31,"endLine":32},{"startLine":35,"endLine":46},{"startLine":36,"endLine":45},{"startLine":38,"endLine":42},{"startLine":39,"endLine":41}]}}
+{"send":{"id":3,"method":"shutdown"}}
+{"answer":{"id":3,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

@@ -1,0 +1,10 @@
+// Honey is sold in jars of half a kilogram.
+let jar_grams = 500
+
+pub fn jars(grams: int) -> int {
+  let filled = grams.div(jar_grams)
+  let filled = filled + 1
+  filled
+}
+
+fn crates(count: int) -> int { count.div(jars_a_crate) }

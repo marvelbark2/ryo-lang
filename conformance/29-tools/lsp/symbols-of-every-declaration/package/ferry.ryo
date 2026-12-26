@@ -1,0 +1,73 @@
+use fares.{ Fare }
+
+/// How long the ferry is on the water.
+pub let crossing_time = 40m
+
+enum Place { open, covered(seats: int) }
+
+type Contact { name: str(1..60), phone: str(5..20) }
+
+type Booking {
+  ...Contact
+  seats: int(1..8) = 1
+  fare: Fare
+  require seats < 8 || name != "" else "a large party gives a name"
+}
+
+error NoSeats(left: int) -> 409
+
+table Sailing as "sailings" {
+  leaves_at: time unique
+  seats_left: int(0..400) = 400
+  night: bool = false
+
+  index(night, leaves_at)
+  require seats_left <= 200 || !night else "half the seats are closed at night"
+}
+
+type SeatsSold { sailing: id<Sailing>, seats: int }
+
+context tomorrow: date { today().add_days(1) }
+
+fn place_name(place: Place) -> str {
+  match place {
+    .open => "on deck"
+    .covered(seats) => "one of {seats} seats inside"
+  }
+}
+
+fn Timetable(times: [time]) -> html {
+  <ul>{for at in times { <li>{at.format("HH:mm")}</li> }}</ul>
+}
+
+job forget_sailings() with { every: 1d } {
+  let limit = now() - 30d
+  Sailing.where(s => s.leaves_at < limit).delete()
+}
+
+on SeatsSold (sold) { log.info("seats were sold", sold) }
+
+client weather with { base: env("WEATHER_URL"), timeout: 3s } {
+  fn wind(harbour: str) -> decimal = get "/wind/{harbour}"
+  fn report(harbour: str, waves: int) = post "/waves/{harbour}"
+}
+
+get "/" with { public: true } {
+  Timetable(Sailing.order_by(s => s.leaves_at).all().map(s => s.leaves_at))
+}
+
+group "/sailings" with { public: true } {
+  get "/{sailing}" (sailing: Sailing) { sailing.{ leaves_at, seats_left } }
+
+  post "/{sailing}/seats" (sailing: Sailing, input: Booking) {
+    require sailing.seats_left >= input.seats else NoSeats(left: sailing.seats_left)
+    emit(SeatsSold(sailing: sailing.id, seats: input.seats))
+    redirect("/sailings/{sailing.id}")
+  }
+
+  group with { rate_limit: rate(30, per: 1m) } {
+    get "/night" { Sailing.where(night: true).{ leaves_at } }
+  }
+}
+
+test "the deck is open" { expect_eq(place_name(.open), "on deck") }

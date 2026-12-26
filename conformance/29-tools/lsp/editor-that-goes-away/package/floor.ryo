@@ -1,0 +1,1 @@
+fn tiles(width: int, depth: int) -> int { width * depth * tiles_a_metre }

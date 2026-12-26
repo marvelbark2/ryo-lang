@@ -314,7 +314,7 @@ fn the_help_says_how_it_ends() {
     }
     let (_, err) = place.told(&["run"]);
     assert!(
-        err.contains("`ryo check`, `ryo deps` and `ryo fmt`"),
+        err.contains("`ryo check`, `ryo deps`, `ryo fmt` and `ryo lsp`"),
         "{err}"
     );
 }

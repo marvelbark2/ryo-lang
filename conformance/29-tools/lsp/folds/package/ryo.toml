@@ -1,0 +1,4 @@
+[package]
+name = "concert"
+kind = "lib"
+edition = "1"

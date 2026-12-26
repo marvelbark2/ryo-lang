@@ -1,0 +1,10 @@
+# On disk, by file and place:
+# - R-4.4-2 at pot.ryo:10:40: `spoons`
+# - G-program at tray.ryo:1:35: `}`
+kind = "reject"
+title = "a file is laid out if it needs it and if it parses"
+rules = ["R-29.7-P1", "R-29.2-T1-6", "G-program", "R-4.4-2"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["G-program", "R-4.4-2"]

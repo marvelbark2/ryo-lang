@@ -1,0 +1,1 @@
+type Match { length_mm: int, seconds: int }

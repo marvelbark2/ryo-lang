@@ -416,7 +416,7 @@ fn a_command_of_0_1_is_told_where_0_1_is() {
 
 #[test]
 fn a_command_of_a_later_version_is_not_there_yet() {
-    for call in ["run", "test", "build", "migrate", "lsp"] {
+    for call in ["run", "test", "build", "migrate"] {
         let said = said(&[call]).unwrap_or_else(|| panic!("nothing about {call}"));
         assert!(said.contains("not there yet"), "{said}");
         assert!(!said.contains("0.1"), "{said}");

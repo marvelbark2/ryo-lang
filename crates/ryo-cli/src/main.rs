@@ -1,5 +1,6 @@
-//! The `ryo` command-line tool. It parses arguments and calls `ryo-driver`;
-//! it contains no logic of its own (plan ch. 4.11).
+//! The `ryo` command-line tool. It parses arguments and calls `ryo-driver`, and
+//! `ryo-lsp` for the editor server; it contains no logic of its own (plan
+//! ch. 4.11).
 //!
 //! The exit code is the driver's ([`ryo_driver::command::Exit`]); what clap
 //! refuses ends with 2, as whatever could not be done. Only `main` ends the
@@ -30,6 +31,7 @@ enum Command {
     Check(cmd::check::Arguments),
     Deps(cmd::deps::Arguments),
     Fmt(cmd::fmt::Arguments),
+    Lsp(cmd::lsp::Arguments),
 }
 
 fn color(name: &str) -> Result<Color, String> {
@@ -82,6 +84,7 @@ fn run() -> io::Result<u8> {
         Command::Check(arguments) => cmd::check::run(arguments, &mut console),
         Command::Deps(arguments) => cmd::deps::run(arguments, &mut console),
         Command::Fmt(arguments) => cmd::fmt::run(arguments, &mut console),
+        Command::Lsp(arguments) => cmd::lsp::run(arguments, &mut console),
     }?;
     console.out.flush()?;
     Ok(exit.code())

@@ -1,0 +1,3 @@
+pub type Song { title: str, minutes: int }
+
+pub fn longest(songs: [Song]) -> Song? { songs.max_by(s => s.minutes) }

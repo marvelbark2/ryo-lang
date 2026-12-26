@@ -105,12 +105,12 @@ impl Color {
 }
 
 /// The commands that this version has.
-const HERE: &[&str] = &["check", "deps", "fmt"];
+const HERE: &[&str] = &["check", "deps", "fmt", "lsp"];
 
 /// The commands of §29.2 that this version does not have yet.
 const LATER: &[&str] = &[
-    "build", "client", "db", "dev", "env", "fix", "jobs", "lsp", "migrate", "openapi", "routes",
-    "run", "test",
+    "build", "client", "db", "dev", "env", "fix", "jobs", "migrate", "openapi", "routes", "run",
+    "test",
 ];
 
 /// The commands of 1.0 that took a file in Ryo 0.1.

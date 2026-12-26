@@ -1,0 +1,1 @@
+pub fn hay(goats: int) -> int { goats * 2 }

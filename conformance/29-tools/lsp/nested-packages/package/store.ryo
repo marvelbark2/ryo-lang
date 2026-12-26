@@ -1,0 +1,1 @@
+fn barrels(litres: decimal) -> decimal { litres / barrel_size }

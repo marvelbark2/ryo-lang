@@ -1,0 +1,3 @@
+let minutes_a_day = 1_440
+
+fn days(minutes: int) -> int { minutes.div(minutes_a_day) }

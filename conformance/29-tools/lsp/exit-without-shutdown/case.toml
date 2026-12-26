@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an editor that says exit and not shutdown before it"
+rules = ["R-29.7-P1"]
+issues = ["SFI-513"]

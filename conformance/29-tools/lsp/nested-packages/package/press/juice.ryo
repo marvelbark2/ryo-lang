@@ -1,0 +1,5 @@
+let litres_a_tree = 11.5
+
+pub fn litres(trees: int) -> decimal { trees * litres_a_tree }
+
+fn rows_needed(trees: int) -> int { trees.div(trees_a_row) }

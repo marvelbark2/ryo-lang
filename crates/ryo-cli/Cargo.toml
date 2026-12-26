@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 ryo-driver = { workspace = true }
+ryo-lsp = { workspace = true }
 clap = { workspace = true }
 
 [dev-dependencies]

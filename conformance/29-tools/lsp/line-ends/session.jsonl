@@ -1,0 +1,18 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/route.ryo":["NAM0006 3:55-3:62"]}}
+// A carriage return alone: a mistake, and for the editor the end of a line.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/route.ryo","languageId":"ryo","version":1,"text":"// The harbours in the order of the route.\r\nlet harbours = [\"Vik\", \"Sund\rHolm\"]\r\n\r\nfn next_stop(visited: int) -> str { harbours[visited + skipped] }\r\n"}}}}
+{"diagnostics":{"$ROOT/route.ryo":["LEX0001 1:28-2:0","NAM0006 4:55-4:62"]}}
+{"send":{"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/route.ryo"}}}}
+{"answer":{"id":2,"result":[{"name":"harbours","kind":14,"range":{"start":{"line":1,"character":0},"end":{"line":2,"character":6}},"selectionRange":{"start":{"line":1,"character":4},"end":{"line":1,"character":12}}},{"name":"next_stop","kind":12,"range":{"start":{"line":4,"character":0},"end":{"line":4,"character":65}},"selectionRange":{"start":{"line":4,"character":3},"end":{"line":4,"character":12}}}]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/route.ryo","version":2},"contentChanges":[{"text":"// The harbours in the order of the route.\r\nlet harbours = [\"Vik\", \"Sund\", \"Holm\"]\r\n\r\nfn next_stop(visited: int) -> str { harbours[visited+1] }\r\n"}]}}}
+{"diagnostics":{}}
+// The layout has line feeds alone, so every line is another one.
+{"send":{"id":3,"method":"textDocument/formatting","params":{"textDocument":{"uri":"$ROOT/route.ryo"},"options":{"tabSize":2,"insertSpaces":true}}}}
+{"answer":{"id":3,"result":[{"range":{"start":{"line":0,"character":0},"end":{"line":4,"character":0}},"newText":"// The harbours in the order of the route.\nlet harbours = [\"Vik\", \"Sund\", \"Holm\"]\n\nfn next_stop(visited: int) -> str { harbours[visited + 1] }\n"}]}}
+{"send":{"id":4,"method":"shutdown"}}
+{"answer":{"id":4,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

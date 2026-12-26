@@ -1,0 +1,3 @@
+fn hall_size(stalls: int, balcony: int) -> int {
+  seats(stalls) + seats(balcony)
+}

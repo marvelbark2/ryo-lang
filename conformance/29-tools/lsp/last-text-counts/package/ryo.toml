@@ -1,0 +1,4 @@
+[package]
+name = "seedbank"
+kind = "lib"
+edition = "1"

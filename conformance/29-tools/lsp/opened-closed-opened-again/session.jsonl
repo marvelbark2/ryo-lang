@@ -1,0 +1,30 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{"textDocument":{"documentSymbol":{"hierarchicalDocumentSymbolSupport":true}}},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"diagnostics":{"$ROOT/crew%20%28summer%29.ryo":["NAM0006 2:48-2:54"]}}
+// The editor writes the brackets in the name another way, so the list moves to its name.
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo","languageId":"ryo","version":1,"text":"type Shift { worker: str, hours: int(1..12) }\n\nfn pay(shift: Shift) -> decimal { shift.hours * hourly }\n"}}}}
+{"diagnostics":{"$ROOT/crew%20(summer).ryo":["NAM0006 2:48-2:54"]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo","version":2},"contentChanges":[{"text":"let hourly = 14.50\n\ntype Shift { worker: str, hours: int(1..12) }\n\nfn pay(shift: Shift) -> decimal { shift.hours * hourly }\n"}]}}}
+{"diagnostics":{}}
+// Closed without being saved: the file is what it was on disk.
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo"}}}}
+{"diagnostics":{"$ROOT/crew%20%28summer%29.ryo":["NAM0006 2:48-2:54"]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo","version":3},"contentChanges":[{"text":"type Shift { worker: str, hours: int(1..12) }\n\nfn pay(shift: Shift) -> decimal { shift.hours * weekly }\n"}]}}}
+{"send":{"id":2,"method":"textDocument/documentSymbol","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo"}}}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo","languageId":"ryo","version":4,"text":"let hourly = 14.50\n\ntype Shift { worker: str, hours: int(1..12) }\n\nfn pay(shift: Shift) -> decimal { shift.hours * hourly }\n\nfn rest(shift: Shift) -> int { day_hours - shift.hours }\n"}}}}
+{"diagnostics":{"$ROOT/crew%20(summer).ryo":["NAM0006 6:31-6:40"]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo","version":5},"contentChanges":[{"text":"let hourly = 14.50\n\ntype Shift { worker: str, hours: int(1..12) }\n\nfn pay(shift: Shift) -> decimal { shift.hours * hourly }\n\nfn rest(shift: Shift) -> int { 24 - shift.hours }\n"}]}}}
+{"diagnostics":{}}
+{"write":{"crew (summer).ryo":"let hourly = 14.50\n\ntype Shift { worker: str, hours: int(1..12) }\n\nfn pay(shift: Shift) -> decimal { shift.hours * hourly }\n\nfn rest(shift: Shift) -> int { 24 - shift.hours }\n"}}
+{"send":{"method":"textDocument/didSave","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo"}}}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo","version":6},"contentChanges":[{"text":"type Shift { worker: str, hours: int(1..12) }\n\nfn pay(shift: Shift) -> decimal { shift.hours * weekly }\n"}]}}}
+{"diagnostics":{"$ROOT/crew%20(summer).ryo":["NAM0006 2:48-2:54"]}}
+// This time the file on disk is the good one.
+{"send":{"method":"textDocument/didClose","params":{"textDocument":{"uri":"$ROOT/crew%20(summer).ryo"}}}}
+{"diagnostics":{}}
+{"send":{"id":3,"method":"shutdown"}}
+{"answer":{"id":3,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}

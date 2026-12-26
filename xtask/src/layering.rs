@@ -63,7 +63,8 @@ pub(crate) const PERMITTED: &[(&str, &[&str])] = &[
             "ryo-supervisor",
         ],
     ),
-    ("ryo-cli", &["ryo-driver"]),
+    // `ryo lsp` is a command of the tool (D-207).
+    ("ryo-cli", &["ryo-driver", "ryo-lsp"]),
     ("ryo-lsp", &["ryo-driver"]),
     ("ryo-conform", &["ryo-driver"]),
     ("ryo-metrics", &[]),

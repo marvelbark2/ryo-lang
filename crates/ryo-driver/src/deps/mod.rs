@@ -85,7 +85,7 @@ mod source;
 mod store;
 mod verify;
 
-pub use contents::{ContentsError, MAX_BYTES, MAX_FILES, MAX_PATH, contents_hash};
+pub use contents::{ContentsError, LEFT_OUT, MAX_BYTES, MAX_FILES, MAX_PATH, contents_hash};
 pub use library::check as check_declarations;
 pub use lock::LOCK_FILE;
 pub use source::MAX_TAG;

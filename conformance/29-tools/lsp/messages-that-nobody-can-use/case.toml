@@ -1,0 +1,9 @@
+# On disk, by file and place:
+# - R-4.4-2 at post.ryo:1:44: `stamp_price`
+kind = "reject"
+title = "the server goes on after what it cannot use, until it cannot read a header"
+rules = ["R-29.7-P1", "R-4.4-2"]
+issues = ["SFI-513"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

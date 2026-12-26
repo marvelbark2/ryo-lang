@@ -1,0 +1,3 @@
+pub let trees_a_row = 24
+
+fn cider(rows: int) -> decimal { press.litres(rows * trees_a_row) }

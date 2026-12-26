@@ -1,0 +1,3 @@
+﻿fn soup(day: int) -> str { "Crème n° {day} – {garnish} 🥖" }
+
+fn bread(day: int) -> str { "🥖🥖 {day} {flour}" }

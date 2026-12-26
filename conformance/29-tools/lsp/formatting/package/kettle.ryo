@@ -1,0 +1,2 @@
+/// The minutes that a tea needs.
+pub fn steep(grams: int) -> int { 2 + grams.div(2) }

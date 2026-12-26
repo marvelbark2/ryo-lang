@@ -1,0 +1,19 @@
+{"send":{"id":1,"method":"initialize","params":{"processId":null,"capabilities":{},"rootUri":"$ROOT"}}}
+{"answer":{"id":1,"result":{"capabilities":{"positionEncoding":"utf-16"}}}}
+{"send":{"method":"initialized","params":{}}}
+{"send":{"method":"textDocument/didOpen","params":{"textDocument":{"uri":"$ROOT/rows.ryo","languageId":"ryo","version":1,"text":"pub let seats_a_row = 18\n\npub fn seats(rows: int) -> int { rows * seats_a_row }\n"}}}}
+{"diagnostics":{}}
+// A line is begun, and the file ends where its value should stand.
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/rows.ryo","version":2},"contentChanges":[{"text":"pub let seats_a_row = 18\n\npub fn seats(rows: int) -> int { rows * seats_a_row }\n\nlet seats_a_box = \n"}]}}}
+{"diagnostics":{"$ROOT/rows.ryo":["PAR0001 5:0-5:0"]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/rows.ryo","version":3},"contentChanges":[{"text":"pub let seats_a_row = 18\n\npub fn seats(rows: int) -> int { rows * seats_a_row }\n\nlet seats_a_box = 4\n\nfn boxes(guests: int) -> int { guests.div(seats_a_box) }\n"}]}}}
+{"diagnostics":{}}
+// Another name for a function: the calls in the other file, which is not open, lead nowhere.
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/rows.ryo","version":4},"contentChanges":[{"text":"pub let seats_a_row = 18\n\npub fn seats_in(rows: int) -> int { rows * seats_a_row }\n\nlet seats_a_box = 4\n\nfn boxes(guests: int) -> int { guests.div(seats_a_box) }\n"}]}}}
+{"diagnostics":{"$ROOT/hall.ryo":["NAM0006 1:2-1:7","NAM0006 1:18-1:23"]}}
+{"send":{"method":"textDocument/didChange","params":{"textDocument":{"uri":"$ROOT/rows.ryo","version":5},"contentChanges":[{"text":"pub let seats_a_row = 18\n\npub fn seats(rows: int) -> int { rows * seats_a_row }\n\nlet seats_a_box = 4\n\nfn boxes(guests: int) -> int { guests.div(seats_a_box) }\n"}]}}}
+{"diagnostics":{}}
+{"send":{"id":2,"method":"shutdown"}}
+{"answer":{"id":2,"result":null}}
+{"send":{"method":"exit"}}
+{"end":0}
