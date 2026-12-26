@@ -1,0 +1,16 @@
+error Aground(metres: int) -> 409
+
+fn highest() -> int {
+  let tides = stream(int) { out =>
+    out.send(3)
+    throw Aground(metres: 1)
+  }
+  var top = 0
+  for metres in tides { top = metres }
+  top
+}
+
+pub fn outcome() -> int {
+  highest()
+  4
+}

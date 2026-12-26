@@ -1,0 +1,11 @@
+fn first_of<T>(things: [T]) -> T {
+  if things.is_empty() { throw NotFound("first") }
+  things[0]
+}
+
+fn calm(names: [str]) -> str { first_of(names) catch { NotFound => "nobody" } }
+
+pub fn outcome(names: [str]) -> int {
+  calm(names)
+  4
+}

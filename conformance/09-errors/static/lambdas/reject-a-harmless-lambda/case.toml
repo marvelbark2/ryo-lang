@@ -1,0 +1,7 @@
+# The mistake is at 12:3: the call of twice, whose lambda throws nothing.
+kind = "reject"
+title = "a function that calls what it is given throws nothing by that"
+rules = ["R-7.2-4", "R-10.3-P1", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

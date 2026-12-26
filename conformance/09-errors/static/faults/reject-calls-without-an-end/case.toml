@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the call of steps, which can throw nothing.
+kind = "reject"
+title = "a function that calls itself can run out of depth, which is a fault"
+rules = ["R-7.2-4", "R-8.1-5", "R-9.3-T1-9", "R-9.8-2"]
+issues = ["SFI-65"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

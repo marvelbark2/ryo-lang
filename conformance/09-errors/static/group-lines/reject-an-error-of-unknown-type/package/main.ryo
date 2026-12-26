@@ -1,0 +1,9 @@
+context clerk: str { req.header("x-clerk") ?? "" }
+
+fn refusal(who: str) -> Error { if who.is_empty() { Unauthorized() } else { Forbidden(who) } }
+
+group "/office" {
+  require clerk == "Ada" else refusal(clerk)
+
+  get "/keys" { "in the drawer" }
+}

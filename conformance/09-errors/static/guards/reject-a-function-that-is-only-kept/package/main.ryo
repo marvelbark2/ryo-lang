@@ -1,0 +1,10 @@
+type Desk {
+  number: int
+  check: (str) -> str
+}
+
+fn refuse(who: str) -> str { throw Forbidden("not you, {who}") }
+
+context desk: Desk { Desk(number: 4, check: refuse) }
+
+get "/desk" { "desk {desk.number}" }

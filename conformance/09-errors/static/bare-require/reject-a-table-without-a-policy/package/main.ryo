@@ -1,0 +1,6 @@
+table Berth { number: int }
+
+pub fn outcome(number: int) -> int {
+  require Berth.where(b => b.number == number).exists()
+  number
+}

@@ -1,0 +1,8 @@
+context clerk: str { "Ada" }
+
+fn is_clerk(owner: str) -> bool { owner == clerk }
+
+pub fn outcome(owners: [str]) -> int {
+  require owners.any(is_clerk)
+  owners.len()
+}

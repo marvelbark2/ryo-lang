@@ -1,0 +1,15 @@
+error Adrift -> 409
+
+fn cast_off(boats: int) { if boats == 0 { throw Adrift() } }
+
+fn counted(boats: int) -> int {
+  defer cast_off(boats)
+  boats + 1
+}
+
+fn calm(boats: int) -> int { counted(boats) catch { Adrift => 0 } }
+
+pub fn outcome(boats: int) -> int {
+  calm(boats)
+  4
+}

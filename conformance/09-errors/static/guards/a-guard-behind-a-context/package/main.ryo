@@ -1,0 +1,5 @@
+context clerk: str { req.header("x-clerk") ?? throw Unauthorized() }
+
+context desk: int { clerk.len() }
+
+get "/keys" { "the keys of desk {desk}" }

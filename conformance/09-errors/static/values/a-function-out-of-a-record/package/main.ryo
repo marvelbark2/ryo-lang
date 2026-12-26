@@ -1,0 +1,19 @@
+error Aground(metres: int) -> 409
+
+type Step {
+  name: str
+  go: (int) -> int
+}
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn run(step: Step, depth: int) -> int { (step.go)(depth) }
+
+pub fn outcome(depth: int) -> int {
+  let step = Step(name: "sound", go: sound)
+  run(step, depth)
+  4
+}

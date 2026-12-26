@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a row that breaks a line of its table is a wrong input"
+rules = ["R-17.2-5", "R-9.8-2", "R-17.6-2"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

@@ -1,0 +1,102 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [
+    {
+      "verb": "post",
+      "path": "/berths",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [],
+      "effects": [],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [],
+      "writes": [],
+      "options": {
+        "public": "true"
+      }
+    },
+    {
+      "verb": "post",
+      "path": "/berths/{number}",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [
+        {
+          "name": "number",
+          "source": "path",
+          "shape": "int"
+        }
+      ],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "NotFound",
+          "status": 404
+        }
+      ],
+      "effects": [],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [],
+      "writes": [],
+      "options": {
+        "public": "true"
+      }
+    },
+    {
+      "verb": "post",
+      "path": "/find",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [
+        {
+          "name": "number",
+          "source": "query",
+          "shape": "int"
+        }
+      ],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "Invalid",
+          "status": 422
+        }
+      ],
+      "effects": [],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [],
+      "writes": [],
+      "options": {
+        "public": "true"
+      }
+    }
+  ],
+  "jobs": [],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

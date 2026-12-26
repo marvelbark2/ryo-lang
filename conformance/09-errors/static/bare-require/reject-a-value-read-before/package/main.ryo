@@ -1,0 +1,7 @@
+context clerk: str { "Ada" }
+
+pub fn outcome(owner: str) -> int {
+  let ours = owner == clerk
+  require ours
+  4
+}

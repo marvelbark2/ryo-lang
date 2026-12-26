@@ -1,0 +1,8 @@
+# The mistake is at 8:3: the call of nearest, which can throw nothing.
+# The default counts where it is left out, not for the function that declares it.
+kind = "reject"
+title = "a call that gives the argument does not throw what the default throws"
+rules = ["R-7.2-4", "R-8.1-2", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

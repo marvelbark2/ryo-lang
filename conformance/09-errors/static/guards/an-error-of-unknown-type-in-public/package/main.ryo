@@ -1,0 +1,5 @@
+fn refusal(what: str) -> Error { if what.is_empty() { BadRequest() } else { NotFound(what) } }
+
+context desk: int { ["Ada": 4, "Ida": 5][req.header("x-clerk") ?? ""] ?? throw refusal("desk") }
+
+get "/keys" with { public: true } { "the keys of desk {desk}" }

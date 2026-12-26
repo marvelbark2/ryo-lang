@@ -1,0 +1,8 @@
+# The mistake is at 11:3: the require, whose query is sent with the policies switched off.
+kind = "reject"
+title = "a condition looks for a row without the policy of its table"
+rules = ["R-9.5-3", "R-10.5-1", "R-21.5-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

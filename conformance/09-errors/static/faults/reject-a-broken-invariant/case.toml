@@ -1,0 +1,8 @@
+# The mistake is at 14:3: the call of area, which can throw nothing.
+kind = "reject"
+title = "a line that a record type requires throws nothing where the record is built"
+rules = ["R-7.2-4", "R-9.5-4", "R-5.5-6", "R-9.3-T1-4", "R-9.8-2"]
+issues = ["SFI-65"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

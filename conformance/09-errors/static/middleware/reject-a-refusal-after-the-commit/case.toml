@@ -1,0 +1,8 @@
+# The mistake is at 8:1: the route, whose middleware refuses when all is over.
+kind = "reject"
+title = "a refusal in a block for after the commit guards nothing"
+rules = ["R-12.10-1", "R-19.6-1", "R-12.6-2"]
+issues = ["SFI-504", "SFI-72"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

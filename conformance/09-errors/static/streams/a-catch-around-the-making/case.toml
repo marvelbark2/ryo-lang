@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a catch around the making of a stream does not take what the producer throws later"
+rules = ["R-16.2-2", "R-9.8-3", "R-9.8-4", "R-7.2-4", "R-9.8-2"]
+issues = ["SFI-503"]

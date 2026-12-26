@@ -1,0 +1,5 @@
+fn signed_in() -> str { req.header("x-clerk") ?? throw Unauthorized() }
+
+context clerk: str { signed_in() catch { Unauthorized => "nobody" } }
+
+get "/keys" { "the keys of {clerk}" }

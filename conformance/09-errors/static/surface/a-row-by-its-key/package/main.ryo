@@ -1,0 +1,8 @@
+table Berth {
+  code: int key
+  place: int
+}
+
+post "/find" (berth: id<Berth>) with { public: true } { "place {Berth.find(berth)?.place ?? 0}" }
+
+post "/get" (berth: id<Berth>) with { public: true } { "place {Berth.get(berth).place}" }

@@ -1,0 +1,4 @@
+pub fn outcome() -> str {
+  require req.method == "GET"
+  req.path
+}

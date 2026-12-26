@@ -1,0 +1,13 @@
+error Adrift -> 409
+
+fn reported(berth: int) { if berth == 9 { throw Adrift() } }
+
+fn moored(berth: int) -> int {
+  after_response { reported(berth) }
+  berth
+}
+
+pub fn outcome() -> int {
+  moored(4)
+  5
+}

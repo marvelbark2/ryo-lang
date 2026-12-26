@@ -1,0 +1,14 @@
+error Adrift -> 409
+
+fn moored(berth: int) -> int {
+  after_commit { if berth == 9 { throw Adrift() } }
+  if berth == 0 { throw NotFound("berth") }
+  berth
+}
+
+fn calm(berth: int) -> int { moored(berth) catch { Adrift => 0 } }
+
+pub fn outcome() -> int {
+  calm(4)
+  5
+}

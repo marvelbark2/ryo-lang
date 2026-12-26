@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a lambda calls the function that it is given, and that one throws"
+rules = ["R-9.8-4", "R-7.2-4", "R-9.8-2"]
+issues = ["SFI-508"]

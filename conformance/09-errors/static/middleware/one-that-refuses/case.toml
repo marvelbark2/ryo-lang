@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function that runs before the handler can refuse, and so it guards the route"
+rules = ["R-12.10-1", "R-12.12-1"]

@@ -1,0 +1,7 @@
+# The mistake is at 4:3: the require, whose condition looks at two parameters.
+kind = "reject"
+title = "a parameter that is always given a context is no context"
+rules = ["R-9.5-3"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

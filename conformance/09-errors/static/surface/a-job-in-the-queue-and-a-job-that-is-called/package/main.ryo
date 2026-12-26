@@ -1,0 +1,11 @@
+job audit() { throw Conflict(message: "the books are open") }
+
+post "/later" with { public: true } {
+  audit.enqueue()
+  "soon"
+}
+
+post "/now" with { public: true } {
+  audit()
+  "done"
+}

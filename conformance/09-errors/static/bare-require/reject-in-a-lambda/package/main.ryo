@@ -1,0 +1,9 @@
+context clerk: str { "Ada" }
+
+pub fn outcome(owners: [str]) -> str {
+  let named = owners.map(owner => {
+    require owner != ""
+    owner.upper()
+  })
+  "{clerk} and {named.len()} more"
+}

@@ -1,0 +1,10 @@
+fn known(key: str?) -> bool {
+  if key == null { throw Unauthorized() }
+  key == "east"
+}
+
+group "/office" {
+  require known(req.header("x-key")) else "that is no key"
+
+  get "/keys" { "in the drawer" }
+}

@@ -1,0 +1,7 @@
+# The mistake is at 8:3: the call of doubled for a number, which can throw nothing.
+kind = "reject"
+title = "what a function with a type parameter throws may depend on the type it is used with"
+rules = ["R-7.2-4", "R-5.9-4", "R-4.6-1", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

@@ -1,0 +1,15 @@
+error Taken(berth: int) -> 409
+
+fn refusal(berth: int) -> Taken { Taken(berth: berth) }
+
+fn moor(berth: int) -> int {
+  if berth == 4 { throw refusal(berth) }
+  berth
+}
+
+fn calm(berth: int) -> int { moor(berth) catch { Taken => 0 } }
+
+pub fn outcome(berth: int) -> int {
+  calm(berth)
+  4
+}

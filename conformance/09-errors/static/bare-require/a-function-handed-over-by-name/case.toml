@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a condition hands over a function by name, and that one asks a context"
+rules = ["R-9.5-3", "R-10.3-2", "R-10.5-1"]

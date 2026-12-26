@@ -1,0 +1,13 @@
+error Aground -> 409
+
+error Adrift -> 503
+
+post "/berths/last" with { public: true } {
+  let place = 4
+  if place == 1 { throw Unavailable() }
+  if place == 2 { throw Conflict() }
+  if place == 3 { throw Adrift() }
+  if place == 5 { throw Aground() }
+  if place == 6 { throw Conflict() }
+  "place {place}"
+}

@@ -1,0 +1,7 @@
+# The mistake is at 7:1: the route, which says that it is public and reads clerk.
+kind = "reject"
+title = "a public route reads a guard context two calls away"
+rules = ["R-12.10-2", "R-12.6-2"]
+
+[expect]
+rejected_by = ["R-12.10-2"]

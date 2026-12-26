@@ -1,0 +1,15 @@
+table Harbour {
+  code: int key
+  depth: int
+
+  policy read = it.depth > 3
+}
+
+table Berth {
+  code: int key
+  harbour: Harbour unique
+}
+
+post "/deep" with { public: true } { "{Berth.where(b => b.harbour.depth > 9).count()} deep berths" }
+
+post "/depths" with { public: true } { "{Berth.where(b => b.code > 4).{ code, harbour.{ depth } }.all().len()} depths" }

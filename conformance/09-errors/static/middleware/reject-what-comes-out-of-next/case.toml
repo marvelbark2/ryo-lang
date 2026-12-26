@@ -1,0 +1,7 @@
+# The mistake is at 6:1: the route, whose middleware throws nothing of its own.
+kind = "reject"
+title = "a function that runs before the handler does not guard by what the handler throws"
+rules = ["R-12.10-1", "R-12.12-4"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

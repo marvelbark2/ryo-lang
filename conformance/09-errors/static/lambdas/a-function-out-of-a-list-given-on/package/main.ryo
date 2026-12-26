@@ -1,0 +1,14 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn mapped(soundings: [(int) -> int]) -> [int] { [1, 2, 3].map(soundings[0]) }
+
+pub fn outcome() -> int {
+  let soundings = [sound]
+  mapped(soundings)
+  4
+}

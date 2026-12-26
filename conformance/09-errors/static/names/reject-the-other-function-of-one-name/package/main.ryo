@@ -1,0 +1,8 @@
+fn checked(berth: int) -> int { berth + 1 }
+
+fn checked(berth: str) -> int { int.parse(berth) + 1 }
+
+pub fn outcome() -> int {
+  checked(4)
+  checked("5")
+}

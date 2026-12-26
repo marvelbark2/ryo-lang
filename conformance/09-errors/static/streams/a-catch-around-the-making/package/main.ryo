@@ -1,0 +1,18 @@
+error Aground(metres: int) -> 409
+
+fn tides(from: int) -> stream<int> {
+  stream(int) { out =>
+    if from < 2 { throw Aground(metres: from) }
+    out.send(from)
+  }
+}
+
+fn all_tides(from: int) -> [int] {
+  let made = tides(from) catch _ => stream(int) { out => out.send(0) }
+  made.collect()
+}
+
+pub fn outcome() -> int {
+  all_tides(1)
+  4
+}

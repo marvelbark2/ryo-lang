@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a condition calls a function out of a list, and one of its type reads a context"
+rules = ["R-10.3-4", "R-10.5-1", "R-9.5-3"]

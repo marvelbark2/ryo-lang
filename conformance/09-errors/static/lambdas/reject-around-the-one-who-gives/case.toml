@@ -1,0 +1,8 @@
+# The mistake is at 15:3: the call of calm, which can throw nothing.
+kind = "reject"
+title = "a catch around the call that gives a function takes the errors of that function"
+rules = ["R-7.2-4", "R-10.3-P1", "R-9.8-3", "R-9.8-2"]
+issues = ["SFI-507"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

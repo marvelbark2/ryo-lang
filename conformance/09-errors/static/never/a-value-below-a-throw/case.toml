@@ -1,0 +1,4 @@
+# No rule refuses what cannot be reached.
+kind = "accept"
+title = "statements may stand below a throw"
+rules = ["R-9.2-1"]

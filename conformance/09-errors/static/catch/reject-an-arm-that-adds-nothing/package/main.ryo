@@ -1,0 +1,11 @@
+error Adrift -> 409
+
+fn deeper(depth: int) -> int { depth + 1 }
+
+fn calm(depth: int) -> int { deeper(depth) catch { Adrift => 0 } }
+
+pub fn outcome(depth: int) -> int {
+  calm(depth)
+  if depth > 90 { throw Adrift() }
+  4
+}

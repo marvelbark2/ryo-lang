@@ -1,0 +1,131 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [
+    {
+      "verb": "post",
+      "path": "/deep",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "Forbidden",
+          "status": 403
+        }
+      ],
+      "effects": [
+        "db.read"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [
+        "Berth",
+        "Harbour"
+      ],
+      "writes": [],
+      "options": {
+        "public": "true"
+      }
+    },
+    {
+      "verb": "post",
+      "path": "/depths",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "Forbidden",
+          "status": 403
+        }
+      ],
+      "effects": [
+        "db.read"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [
+        "Berth",
+        "Harbour"
+      ],
+      "writes": [],
+      "options": {
+        "public": "true"
+      }
+    }
+  ],
+  "jobs": [],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [
+    {
+      "name": "Berth",
+      "stored": "berth",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "name": "harbour",
+          "stored": "harbour_id",
+          "shape": "id<Harbour>",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "berth_harbour_id_fkey",
+        "berth_harbour_id_key",
+        "berth_pkey"
+      ],
+      "policies": []
+    },
+    {
+      "name": "Harbour",
+      "stored": "harbour",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "name": "depth",
+          "stored": "depth",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "harbour_pkey"
+      ],
+      "policies": [
+        "read"
+      ]
+    }
+  ],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

@@ -1,0 +1,16 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn all_tides() -> [int] {
+  let made = stream(int) { out => out.send(sound(1) catch { Aground => 0 }) }
+  made.collect()
+}
+
+pub fn outcome() -> int {
+  all_tides()
+  4
+}

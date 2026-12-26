@@ -1,0 +1,11 @@
+fn Place(number: int) -> html {
+  if number > 9 { throw NotFound("berth") }
+  <b>{number}</b>
+}
+
+fn page(number: int) -> html { <p>Berth <Place number={number} /></p> }
+
+pub fn outcome(number: int) -> int {
+  page(number)
+  4
+}

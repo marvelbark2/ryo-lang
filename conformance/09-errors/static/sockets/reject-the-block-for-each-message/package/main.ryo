@@ -1,0 +1,12 @@
+fn talk(conn: Socket<str, str>) -> int {
+  conn.each { msg =>
+    if msg.is_empty() { throw BadRequest("nothing was said") }
+    conn.send(msg.upper())
+  }
+  3
+}
+
+pub fn outcome(conn: Socket<str, str>) -> int {
+  talk(conn)
+  4
+}

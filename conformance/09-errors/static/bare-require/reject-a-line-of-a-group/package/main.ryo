@@ -1,0 +1,7 @@
+let open = false
+
+group "/office" {
+  require open
+
+  get "/keys" { "in the drawer" }
+}

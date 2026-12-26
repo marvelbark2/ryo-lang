@@ -1,0 +1,11 @@
+fn up(left: int) -> int { if left == 0 { 0 } else { down(left - 1) catch { NotFound => 0 } } }
+
+fn down(left: int) -> int {
+  if left == 5 { throw NotFound("step") }
+  if left == 0 { 0 } else { up(left - 1) }
+}
+
+pub fn outcome(left: int) -> int {
+  up(left)
+  4
+}

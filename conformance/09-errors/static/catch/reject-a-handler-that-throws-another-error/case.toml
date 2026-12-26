@@ -1,0 +1,7 @@
+# The mistake is at 15:3: the call of calm, which can throw nothing.
+kind = "reject"
+title = "an error that a handler turns into another one is gone"
+rules = ["R-7.2-4", "R-9.8-2", "R-9.8-3"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

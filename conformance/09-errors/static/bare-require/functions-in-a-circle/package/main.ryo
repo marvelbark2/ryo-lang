@@ -1,0 +1,10 @@
+context clerk: str { "Ada" }
+
+fn outer(owner: str, left: int) -> bool { if left == 0 { false } else { inner(owner, left - 1) } }
+
+fn inner(owner: str, left: int) -> bool { owner == clerk || outer(owner, left) }
+
+pub fn outcome() -> int {
+  require outer("Ida", 3)
+  4
+}

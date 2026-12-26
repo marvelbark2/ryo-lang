@@ -1,0 +1,9 @@
+fn counted(boats: int) -> int {
+  defer log.info("{boats} boats were counted")
+  boats + 1
+}
+
+pub fn outcome(boats: int) -> int {
+  counted(boats)
+  4
+}

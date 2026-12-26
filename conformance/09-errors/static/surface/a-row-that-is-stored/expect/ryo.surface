@@ -1,0 +1,71 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [
+    {
+      "verb": "post",
+      "path": "/berths",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "Conflict",
+          "status": 409
+        }
+      ],
+      "effects": [
+        "db.write"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [],
+      "writes": [
+        "Berth"
+      ],
+      "options": {
+        "public": "true"
+      }
+    }
+  ],
+  "jobs": [],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [
+    {
+      "name": "Berth",
+      "stored": "berth",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "name": "place",
+          "stored": "place",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "berth_pkey",
+        "berth_place_key"
+      ],
+      "policies": []
+    }
+  ],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

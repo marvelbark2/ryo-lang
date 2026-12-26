@@ -1,0 +1,13 @@
+fn first(left: int) -> int { if left == 0 { 0 } else { second(left - 1) } }
+
+fn second(left: int) -> int { if left == 0 { 0 } else { third(left - 1) } }
+
+fn third(left: int) -> int {
+  if left == 5 { throw NotFound("step") }
+  if left == 0 { 0 } else { first(left - 1) }
+}
+
+pub fn outcome(left: int) -> int {
+  first(left)
+  4
+}

@@ -1,0 +1,14 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn all_deep(soundings: [(int) -> int]) -> bool { soundings.every(s => s(4) > 3) }
+
+pub fn outcome() -> int {
+  let soundings = [sound]
+  all_deep(soundings)
+  4
+}

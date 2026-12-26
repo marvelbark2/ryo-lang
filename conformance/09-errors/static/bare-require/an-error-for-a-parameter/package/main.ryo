@@ -1,0 +1,4 @@
+pub fn outcome(boats: int) -> int {
+  require boats > 0 else Forbidden("no boats, no berth")
+  boats + 4
+}

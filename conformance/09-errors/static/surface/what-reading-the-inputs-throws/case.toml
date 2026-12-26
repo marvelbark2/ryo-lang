@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a route has the error for the kind of input that it reads"
+rules = ["R-9.8-2", "R-24.1-T1-1", "R-12.4-P1"]
+
+[expect]
+surface = "expect/ryo.surface"

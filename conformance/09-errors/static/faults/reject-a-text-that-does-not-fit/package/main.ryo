@@ -1,0 +1,11 @@
+type Label = str(1..9)
+
+fn labelled(name: str) -> str {
+  let label: Label = name.upper()
+  "[{label}]"
+}
+
+pub fn outcome(name: str) -> int {
+  labelled(name)
+  4
+}

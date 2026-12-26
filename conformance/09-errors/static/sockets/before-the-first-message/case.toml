@@ -1,0 +1,4 @@
+kind = "accept"
+title = "what the body does before it waits for messages can throw"
+rules = ["R-16.5-1", "R-7.2-4", "R-9.8-2"]
+issues = ["SFI-72"]

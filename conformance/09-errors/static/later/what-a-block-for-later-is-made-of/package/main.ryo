@@ -1,0 +1,12 @@
+fn berth_of(ship: str) -> int { ["Ada": 4, "Ida": 5][ship] ?? throw NotFound("ship") }
+
+fn moored(ship: str) -> int {
+  let berth = berth_of(ship)
+  after_commit { log.info("berth {berth} is taken") }
+  4
+}
+
+pub fn outcome(ship: str) -> int {
+  moored(ship)
+  5
+}

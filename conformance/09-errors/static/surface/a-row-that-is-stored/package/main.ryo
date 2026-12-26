@@ -1,0 +1,9 @@
+table Berth {
+  code: int key
+  place: int unique
+}
+
+post "/berths" with { public: true } {
+  Berth.insert({ code: 4, place: 9 })
+  "stored"
+}

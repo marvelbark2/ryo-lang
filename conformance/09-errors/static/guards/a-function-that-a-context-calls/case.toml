@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a context leaves it to a function to turn callers away"
+rules = ["R-12.10-1", "R-12.6-2"]

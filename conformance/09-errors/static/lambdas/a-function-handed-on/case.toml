@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the one who gives a function carries its errors, however often it is handed on"
+rules = ["R-10.3-P1", "R-7.2-4", "R-9.8-2"]
+issues = ["SFI-507"]

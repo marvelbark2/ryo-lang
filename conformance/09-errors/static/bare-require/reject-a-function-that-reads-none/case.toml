@@ -1,0 +1,7 @@
+# The mistake is at 6:3: the require, whose function compares two texts.
+kind = "reject"
+title = "a function that reads no context does not make up for a missing error"
+rules = ["R-9.5-3"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

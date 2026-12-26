@@ -1,0 +1,11 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+pub fn outcome(depths: [int]) -> int {
+  depths.map(sound)
+  4
+}

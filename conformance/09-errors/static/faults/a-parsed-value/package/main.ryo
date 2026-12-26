@@ -1,0 +1,8 @@
+type Label = str(1..9)
+
+fn labelled(name: str) -> str { "[{Label.parse(name)}]" }
+
+pub fn outcome(name: str) -> int {
+  labelled(name)
+  4
+}

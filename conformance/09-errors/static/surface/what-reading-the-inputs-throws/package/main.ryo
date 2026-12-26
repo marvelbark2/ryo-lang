@@ -1,0 +1,5 @@
+post "/berths" with { public: true } { "all" }
+
+post "/berths/{number}" (number: int) with { public: true } { "berth {number}" }
+
+post "/find" (number: int) with { public: true } { "berth {number}" }

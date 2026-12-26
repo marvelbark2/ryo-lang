@@ -1,0 +1,7 @@
+# The mistake is at 5:3: the require, whose condition is a local value.
+kind = "reject"
+title = "a value that was taken from a context before is no context"
+rules = ["R-9.5-3"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

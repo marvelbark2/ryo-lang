@@ -1,0 +1,10 @@
+fn checked(berth: int) -> int { berth + 1 }
+
+fn checked(berth: str) -> int { int.parse(berth) + 1 }
+
+fn doubled<T>(berth: T) -> int { checked(berth) * 2 }
+
+pub fn outcome() -> int {
+  doubled(4)
+  doubled("5")
+}

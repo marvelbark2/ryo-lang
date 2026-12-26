@@ -1,0 +1,13 @@
+context clerk: str { "Ada" }
+
+fn owned(owner: str) -> str {
+  require owner == clerk
+  owner
+}
+
+fn calm(owner: str) -> str { owned(owner) catch { Forbidden => "nobody" } }
+
+pub fn outcome() -> int {
+  calm("Ida")
+  4
+}

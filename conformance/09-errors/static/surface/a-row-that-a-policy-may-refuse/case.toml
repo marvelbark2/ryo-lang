@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a table that says only who may read can refuse a new row"
+rules = ["R-9.8-5", "R-21.1-T1-3", "R-21.1-T1-2"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

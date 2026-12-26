@@ -1,0 +1,7 @@
+# The mistake is at 11:3: the call of calm, which can throw nothing.
+kind = "reject"
+title = "a catch in a lambda takes the error before it leaves the lambda"
+rules = ["R-7.2-4", "R-9.8-3"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

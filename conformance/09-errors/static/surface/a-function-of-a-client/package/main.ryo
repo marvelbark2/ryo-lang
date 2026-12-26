@@ -1,0 +1,7 @@
+client depot with { base: "https://depot.example" } {
+  fn book(berth: int) -> int = post "/book/{berth}"
+}
+
+post "/book" with { public: true, transaction: false } { "number {depot.book(4)}" }
+
+post "/book/calm" with { public: true, transaction: false } { "number {depot.book(4) catch { Upstream => 0 }}" }

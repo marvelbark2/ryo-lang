@@ -1,0 +1,8 @@
+# The mistake is at 14:3: the call of run_all, which can throw nothing.
+# Section 10.3(4), read for errors as it is for effects.
+kind = "reject"
+title = "a call of a function out of a list does not throw what a function of another type throws"
+rules = ["R-7.2-4", "R-10.3-4", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

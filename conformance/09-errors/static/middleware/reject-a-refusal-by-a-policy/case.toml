@@ -1,0 +1,8 @@
+# The mistake is at 12:1: the route, whose middleware stores a row that a policy may refuse.
+kind = "reject"
+title = "a policy that keeps a row from being stored guards nothing"
+rules = ["R-12.10-1", "R-9.8-5", "R-12.6-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

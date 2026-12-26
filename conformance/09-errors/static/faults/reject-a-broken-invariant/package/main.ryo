@@ -1,0 +1,16 @@
+type Berth {
+  width: int
+  length: int
+
+  require width <= length else "wider than long"
+}
+
+fn area(width: int, length: int) -> int {
+  let berth = Berth(width: width, length: length)
+  berth.width * berth.length
+}
+
+pub fn outcome() -> int {
+  area(4, 9)
+  4
+}

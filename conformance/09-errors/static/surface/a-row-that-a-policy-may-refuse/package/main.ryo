@@ -1,0 +1,11 @@
+table Berth {
+  code: int key
+  place: int unique
+
+  policy read = it.place > 0
+}
+
+post "/berths" with { public: true } {
+  Berth.insert({ code: 4, place: 9 })
+  "stored"
+}

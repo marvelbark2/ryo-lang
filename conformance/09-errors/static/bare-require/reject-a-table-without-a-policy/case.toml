@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the require, whose table has no policy.
+kind = "reject"
+title = "a condition looks for a row that everybody may see"
+rules = ["R-9.5-3", "R-10.5-1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

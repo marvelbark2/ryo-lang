@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a group asks a context without naming an error"
+rules = ["R-9.5-4", "R-12.6-1", "R-9.5-3"]

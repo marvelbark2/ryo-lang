@@ -1,0 +1,112 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [
+    {
+      "verb": "post",
+      "path": "/count",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "Unavailable",
+          "status": 503
+        }
+      ],
+      "effects": [
+        "db.read"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [
+        "Berth"
+      ],
+      "writes": [],
+      "options": {
+        "public": "true"
+      }
+    },
+    {
+      "verb": "post",
+      "path": "/new",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "Forbidden",
+          "status": 403
+        },
+        {
+          "name": "Conflict",
+          "status": 409
+        },
+        {
+          "name": "Unavailable",
+          "status": 503
+        }
+      ],
+      "effects": [
+        "db.write"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [],
+      "writes": [
+        "Berth"
+      ],
+      "options": {
+        "public": "true"
+      }
+    }
+  ],
+  "jobs": [],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [
+    {
+      "name": "Berth",
+      "stored": "berth",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "name": "place",
+          "stored": "place",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "berth_pkey",
+        "berth_place_key"
+      ],
+      "policies": [
+        "read"
+      ]
+    }
+  ],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

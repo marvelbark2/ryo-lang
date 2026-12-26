@@ -1,0 +1,11 @@
+fn sound(depth: int) -> int {
+  require depth > 1 else "too shallow"
+  depth
+}
+
+fn calm(depth: int) -> int { sound(depth) catch { Invalid => 0 } }
+
+pub fn outcome(depth: int) -> int {
+  calm(depth)
+  4
+}

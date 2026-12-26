@@ -1,0 +1,6 @@
+pub error Taken(berth: int) -> 409
+
+pub fn moor(berth: int) -> int {
+  if berth == 4 { throw Taken(berth: berth) }
+  berth
+}

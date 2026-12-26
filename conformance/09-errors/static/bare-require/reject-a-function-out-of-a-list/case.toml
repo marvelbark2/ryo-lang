@@ -1,0 +1,7 @@
+# The mistake is at 10:3: the require, whose list holds a function that reads nothing.
+kind = "reject"
+title = "a condition calls a function out of a list, and only one of another type reads a context"
+rules = ["R-9.5-3", "R-10.3-4", "R-10.5-1"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

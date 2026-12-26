@@ -1,0 +1,7 @@
+# The mistake is at 4:3: the require, whose condition asks the clock.
+kind = "reject"
+title = "the clock is no context"
+rules = ["R-9.5-3", "R-10.5-1"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

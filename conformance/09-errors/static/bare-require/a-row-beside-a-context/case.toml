@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a condition compares a field of a row with a context"
+rules = ["R-10.5-1", "R-9.5-3"]
+needs = ["database"]

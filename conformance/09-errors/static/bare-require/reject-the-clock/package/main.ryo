@@ -1,0 +1,6 @@
+let closing = 2027-01-01
+
+pub fn outcome() -> int {
+  require now().civil().year < closing.year
+  4
+}

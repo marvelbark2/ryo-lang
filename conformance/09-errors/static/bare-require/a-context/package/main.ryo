@@ -1,0 +1,6 @@
+context open_today: bool { false }
+
+pub fn outcome() -> int {
+  require open_today
+  4
+}

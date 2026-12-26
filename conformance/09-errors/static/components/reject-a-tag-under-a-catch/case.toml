@@ -1,0 +1,7 @@
+# The mistake is at 9:3: the call of page, which can throw nothing.
+kind = "reject"
+title = "a catch around markup takes the error of a component in it"
+rules = ["R-7.2-4", "R-14.5-5", "R-9.8-3", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

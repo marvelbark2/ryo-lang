@@ -1,0 +1,25 @@
+error Aground(metres: int) -> 409
+
+error Adrift -> 409
+
+fn up(left: int) -> int {
+  if left > 90 { throw Adrift() }
+  if left == 0 { 0 } else { down(left - 1) }
+}
+
+fn down(left: int) -> int {
+  if left == 5 { throw Aground(metres: left) }
+  if left == 0 { 0 } else { up(left - 1) }
+}
+
+fn calm(left: int) -> int {
+  up(left) catch {
+    Aground(metres) => metres
+    Adrift => 0
+  }
+}
+
+pub fn outcome(left: int) -> int {
+  calm(left)
+  4
+}

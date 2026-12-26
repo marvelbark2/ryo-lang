@@ -1,0 +1,4 @@
+kind = "accept"
+title = "what the block of a fold over a list throws comes out of the call"
+rules = ["R-7.2-4", "R-9.8-2"]
+issues = ["SFI-72"]

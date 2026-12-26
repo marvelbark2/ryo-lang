@@ -1,0 +1,7 @@
+# The mistake is at 3:1: the route, whose context can throw NotFound only.
+kind = "reject"
+title = "a context that finds nothing is no guard"
+rules = ["R-12.10-1", "R-12.6-2"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

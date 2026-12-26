@@ -1,0 +1,17 @@
+error Aground(metres: int) -> 409
+
+fn tides() -> stream<int> {
+  stream(int) { out =>
+    for metres in 0..<9 {
+      if metres == 5 { throw Aground(metres: metres) }
+      out.send(metres)
+    }
+  }
+}
+
+fn all_tides() -> [int] { tides().collect() }
+
+pub fn outcome() -> int {
+  all_tides()
+  4
+}

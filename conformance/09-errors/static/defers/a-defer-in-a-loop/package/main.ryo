@@ -1,0 +1,24 @@
+error Adrift -> 409
+
+fn cast_off(boats: int) -> int {
+  if boats == 0 { throw Adrift() }
+  boats
+}
+
+fn counted(piers: [int]) -> int {
+  var sum = 0
+  for boats in piers {
+    sum += (if boats < 9 {
+      defer log.info("{cast_off(boats)} have left")
+      boats
+    } else {
+      9
+    }) catch _ => 0
+  }
+  sum
+}
+
+pub fn outcome(piers: [int]) -> int {
+  counted(piers)
+  4
+}

@@ -1,0 +1,9 @@
+fn berth_of(ship: str) -> int {
+  let berths = ["Ada": 4, "Ida": 5]
+  berths[ship] ?? throw NotFound("ship")
+}
+
+pub fn outcome(ship: str) -> int {
+  berth_of(ship)
+  4
+}

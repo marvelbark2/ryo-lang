@@ -1,0 +1,13 @@
+table Berth {
+  code: int key
+  place: int
+
+  policy read = it.place > 0
+}
+
+post "/first" with { public: true } {
+  let berth = Berth.where(b => b.place == 4).first()
+  "berth {berth?.code ?? 0}"
+}
+
+post "/one" with { public: true } { "berth {Berth.where(b => b.place == 4).one().code}" }

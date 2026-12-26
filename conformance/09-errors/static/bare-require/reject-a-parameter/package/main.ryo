@@ -1,0 +1,4 @@
+pub fn outcome(boats: int) -> int {
+  require boats > 0
+  boats + 4
+}

@@ -1,0 +1,13 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn patient(depth: int) -> int { retry(times: 2) { sound(depth) } }
+
+pub fn outcome(depth: int) -> int {
+  patient(depth)
+  4
+}

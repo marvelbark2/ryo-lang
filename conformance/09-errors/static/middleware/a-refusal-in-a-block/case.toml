@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a refusal in a block that runs at once guards"
+rules = ["R-12.10-1", "R-12.6-2"]
+issues = ["SFI-504", "SFI-72"]

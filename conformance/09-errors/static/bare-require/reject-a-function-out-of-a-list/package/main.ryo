@@ -1,0 +1,12 @@
+context clerk: str { "Ada" }
+
+fn short(owner: str) -> bool { owner.len() < 9 }
+
+fn by_clerk(owner: str, berth: int) -> bool { owner == clerk && berth > 0 }
+
+pub fn outcome() -> int {
+  let checks = [short]
+  let others = [by_clerk]
+  require checks[0]("Ida")
+  others.len()
+}

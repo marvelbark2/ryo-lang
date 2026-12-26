@@ -1,0 +1,7 @@
+# The mistake is at 6:3 of main.ryo: the call of calm, which can throw nothing.
+kind = "reject"
+title = "an arm names the error of another module and takes it"
+rules = ["R-7.2-4", "R-4.5-1", "R-9.8-3"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

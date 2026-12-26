@@ -1,0 +1,15 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+post "/sound" with { public: true } {
+  let depth = sound(3) catch e => {
+    log.warn("it was {e.name}")
+    throw e
+  }
+  require depth < 90 else NotFound("bottom")
+  "{depth} metres"
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "asking for a row by its key can throw, and asking whether it is there cannot"
+rules = ["R-17.5-T1-1", "R-17.5-T1-2", "R-9.8-5", "R-9.8-2"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

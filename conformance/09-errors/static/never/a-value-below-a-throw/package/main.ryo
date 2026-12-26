@@ -1,0 +1,7 @@
+error Adrift -> 409
+
+pub fn outcome(depth: int) -> int {
+  throw Adrift()
+  let more = depth + 1
+  more
+}

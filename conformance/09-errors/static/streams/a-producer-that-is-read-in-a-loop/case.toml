@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a loop over a stream throws the error of the producer"
+rules = ["R-16.1-2", "R-16.2-4", "R-7.2-4", "R-9.8-2"]
+issues = ["SFI-72", "SFI-503"]

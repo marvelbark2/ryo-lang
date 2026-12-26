@@ -1,0 +1,19 @@
+error Aground(metres: int) -> 409
+
+fn rough() -> stream<int> { stream(int) { out => throw Aground(metres: 1) } }
+
+fn sum_of_tides(from: int) -> int {
+  var tides = stream(int) { out => out.send(from) }
+  let first = (if from < 2 {
+    tides = rough()
+    0
+  } else {
+    from
+  }) catch _ => 0
+  tides.collect().sum() + first
+}
+
+pub fn outcome(from: int) -> int {
+  sum_of_tides(from)
+  4
+}

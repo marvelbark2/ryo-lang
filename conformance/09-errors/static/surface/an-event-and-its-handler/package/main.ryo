@@ -1,0 +1,8 @@
+type Docked { ship: str }
+
+on Docked (d) { if d.ship == "Eve" { throw Conflict(message: "not here") } }
+
+post "/dock" with { public: true } {
+  emit(Docked(ship: "Eve"))
+  "docked"
+}

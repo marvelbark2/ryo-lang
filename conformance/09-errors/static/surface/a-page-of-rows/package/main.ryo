@@ -1,0 +1,8 @@
+table Berth {
+  code: int key
+  place: int
+}
+
+post "/all" with { public: true } { "{Berth.order_by(b => b.code).all().len()} berths" }
+
+post "/page" with { public: true } { "{Berth.order_by(b => b.code).page(after: "x", size: 5).items.len()} berths" }

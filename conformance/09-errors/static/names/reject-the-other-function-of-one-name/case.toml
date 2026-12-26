@@ -1,0 +1,7 @@
+# The mistake is at 6:3: the call of checked for a number, which can throw nothing.
+kind = "reject"
+title = "two functions of one name have a set each"
+rules = ["R-7.2-4", "R-4.6-1", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

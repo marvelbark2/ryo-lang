@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a row that points at one which is not there is a wrong input"
+rules = ["R-17.6-2", "R-9.2-6", "R-9.8-2", "R-18.9-5"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

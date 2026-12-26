@@ -1,0 +1,15 @@
+type Bell { strokes: int }
+
+let bells = topic(Bell, key: str)
+
+fn first_bell(pier: str) -> int {
+  for bell in bells.subscribe(pier) { return bell.strokes }
+  0
+}
+
+fn calm(pier: str) -> int { first_bell(pier) catch { Timeout => 0 } }
+
+pub fn outcome() -> int {
+  calm("east")
+  4
+}

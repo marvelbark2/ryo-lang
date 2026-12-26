@@ -1,0 +1,5 @@
+post "/berths" with { public: true } {
+  after_commit { throw Conflict(message: "too late") }
+  after_response { throw NotFound("reader") }
+  "taken"
+}

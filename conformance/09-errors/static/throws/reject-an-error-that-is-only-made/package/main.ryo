@@ -1,0 +1,8 @@
+error Taken(berth: int) -> 409
+
+fn told(berth: int) -> str { Taken(berth: berth).message }
+
+pub fn outcome(berth: int) -> int {
+  told(berth)
+  4
+}

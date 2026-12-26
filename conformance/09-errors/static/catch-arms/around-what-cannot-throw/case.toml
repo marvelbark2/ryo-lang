@@ -1,0 +1,4 @@
+# No rule refuses it.
+kind = "accept"
+title = "a catch may stand around a call that throws nothing"
+rules = ["R-9.4-1"]

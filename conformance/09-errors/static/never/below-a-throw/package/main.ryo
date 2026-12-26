@@ -1,0 +1,15 @@
+error Aground(metres: int) -> 409
+
+error Adrift -> 409
+
+fn sound(depth: int) -> int {
+  throw Aground(metres: depth)
+  throw Adrift()
+}
+
+fn calm(depth: int) -> int { sound(depth) catch { Aground => 0 } }
+
+pub fn outcome(depth: int) -> int {
+  calm(depth)
+  4
+}

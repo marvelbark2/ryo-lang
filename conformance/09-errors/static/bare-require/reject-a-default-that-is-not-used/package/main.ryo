@@ -1,0 +1,8 @@
+context clerk: str { "Ada" }
+
+fn owned(owner: str, by: str = clerk) -> bool { owner == by }
+
+pub fn outcome() -> int {
+  require owned("Ida", "Ada")
+  4
+}

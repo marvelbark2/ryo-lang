@@ -1,0 +1,6 @@
+fn calm(text: str) -> int { int.parse(text) catch { BadRequest => 0 } }
+
+pub fn outcome(text: str) -> str {
+  calm(text)
+  text
+}

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "asking for the one row can throw and asking for the first cannot"
+rules = ["R-9.8-5", "R-9.8-2", "R-18.7-T1-2"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

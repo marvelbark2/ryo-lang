@@ -1,0 +1,11 @@
+fn count(conn: Socket<str, str>) -> int {
+  conn.fold(0) { sum, msg =>
+    if msg.is_empty() { throw BadRequest("nothing was said") }
+    sum + msg.len()
+  }
+}
+
+pub fn outcome(conn: Socket<str, str>) -> int {
+  count(conn)
+  4
+}

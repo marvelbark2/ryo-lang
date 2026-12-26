@@ -1,0 +1,10 @@
+table Berth {
+  code: int key
+  place: int
+}
+
+post "/berths/close" with { public: true } {
+  let berth = Berth.where(b => b.place == 4).one()
+  berth.delete()
+  "closed"
+}

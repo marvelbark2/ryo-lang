@@ -1,0 +1,10 @@
+context clerk: str { req.header("x-clerk") ?? throw Unauthorized() }
+
+context desk: int { ["Ada": 4, "Ida": 5][clerk] ?? throw NotFound("desk") }
+
+fn calm() -> int { desk catch { NotFound => 0 } }
+
+pub fn outcome() -> int {
+  calm()
+  4
+}

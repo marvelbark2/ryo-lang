@@ -1,0 +1,7 @@
+# The mistake is at 9:3: the call of calm, which can throw nothing.
+kind = "reject"
+title = "a name for a field that may be null takes the whole type"
+rules = ["R-7.2-4", "R-9.4-2", "R-9.8-3"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

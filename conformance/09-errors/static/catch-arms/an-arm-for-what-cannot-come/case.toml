@@ -1,0 +1,4 @@
+# No rule refuses the second arm.
+kind = "accept"
+title = "an arm for an error that the operand cannot throw is allowed"
+rules = ["R-9.4-2", "R-9.8-4"]

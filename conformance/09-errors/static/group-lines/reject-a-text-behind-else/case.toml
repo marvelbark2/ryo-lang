@@ -1,0 +1,7 @@
+# The mistake is at 6:3: the route, whose group can throw Invalid only.
+kind = "reject"
+title = "a line of a group that answers with a wrong input does not guard"
+rules = ["R-12.10-1", "R-9.5-2", "R-9.5-4"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

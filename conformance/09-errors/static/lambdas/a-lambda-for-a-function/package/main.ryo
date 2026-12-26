@@ -1,0 +1,8 @@
+error Aground(metres: int) -> 409
+
+fn twice(f: (int) -> int, n: int) -> int { f(f(n)) }
+
+pub fn outcome(depth: int) -> int {
+  twice(n => if n < 2 { throw Aground(metres: n) } else { n - 1 }, depth)
+  4
+}

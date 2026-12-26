@@ -1,0 +1,7 @@
+kind = "accept"
+title = "whoever touches a table can meet the error of the context that its policy asks"
+rules = ["R-10.5-1", "R-9.8-2", "R-9.8-4", "R-9.8-5"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

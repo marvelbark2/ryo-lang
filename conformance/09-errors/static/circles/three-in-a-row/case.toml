@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the first of three functions in a circle can throw what the last one throws"
+rules = ["R-7.2-4", "R-9.8-2"]

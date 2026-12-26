@@ -1,0 +1,8 @@
+# The mistake is at 15:3: the call of all_tides, which can throw nothing.
+kind = "reject"
+title = "a catch around the reading of a stream takes the error of the producer"
+rules = ["R-7.2-4", "R-16.2-4", "R-9.8-3", "R-9.8-2"]
+issues = ["SFI-72", "SFI-503"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

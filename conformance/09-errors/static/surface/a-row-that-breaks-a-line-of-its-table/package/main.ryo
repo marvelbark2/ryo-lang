@@ -1,0 +1,12 @@
+table Berth {
+  code: int key
+  depth: int
+  place: int unique
+
+  require depth > place else "too shallow"
+}
+
+post "/berths" with { public: true } {
+  Berth.insert({ code: 4, depth: 12, place: 9 })
+  "stored"
+}

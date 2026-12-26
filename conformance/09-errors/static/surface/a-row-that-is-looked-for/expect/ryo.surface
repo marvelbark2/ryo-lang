@@ -1,0 +1,98 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [
+    {
+      "verb": "post",
+      "path": "/first",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [],
+      "effects": [
+        "db.read"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [
+        "Berth"
+      ],
+      "writes": [],
+      "options": {
+        "public": "true"
+      }
+    },
+    {
+      "verb": "post",
+      "path": "/one",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "NotFound",
+          "status": 404
+        }
+      ],
+      "effects": [
+        "db.read"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [
+        "Berth"
+      ],
+      "writes": [],
+      "options": {
+        "public": "true"
+      }
+    }
+  ],
+  "jobs": [],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [
+    {
+      "name": "Berth",
+      "stored": "berth",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "name": "place",
+          "stored": "place",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "berth_pkey"
+      ],
+      "policies": [
+        "read"
+      ]
+    }
+  ],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

@@ -1,0 +1,11 @@
+fn raised(reason: Error, name: str) -> str {
+  if name.is_empty() { throw reason }
+  name
+}
+
+fn calm(name: str) -> str { raised(Conflict(), name) catch { Conflict => "nobody" } }
+
+pub fn outcome(name: str) -> int {
+  calm(name)
+  4
+}

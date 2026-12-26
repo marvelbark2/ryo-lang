@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a row that others need cannot be deleted, and that is an error of the deletion"
+rules = ["R-17.7-T1-3", "R-9.2-6", "R-9.8-2", "R-18.9-T1-3", "R-18.9-T1-4"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

@@ -1,0 +1,8 @@
+# The mistake is at 10:1: the route, whose context only names a function that throws.
+kind = "reject"
+title = "a context that keeps a refusing function and never calls it is no guard"
+rules = ["R-12.10-1", "R-12.6-2"]
+issues = ["SFI-504"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

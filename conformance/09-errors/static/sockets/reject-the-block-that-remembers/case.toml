@@ -1,0 +1,8 @@
+# The mistake is at 9:3: the call of count, which can throw nothing.
+kind = "reject"
+title = "a fold over messages hands on no error of its block"
+rules = ["R-7.2-4", "R-16.5-1", "R-9.8-2"]
+issues = ["SFI-72"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

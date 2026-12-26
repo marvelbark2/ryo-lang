@@ -1,0 +1,12 @@
+context clerk: str { "Ada" }
+
+table Berth {
+  number: int
+  owner: str
+}
+
+pub fn outcome(number: int) -> int {
+  let berth = Berth.where(b => b.number == number).one()
+  require berth.owner == clerk
+  berth.number
+}

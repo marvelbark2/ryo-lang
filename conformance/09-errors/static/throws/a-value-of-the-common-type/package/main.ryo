@@ -1,0 +1,14 @@
+error Taken(berth: int) -> 409
+
+fn moor(berth: int) -> int {
+  let refusal: Error = Taken(berth: berth)
+  if berth == 4 { throw refusal }
+  berth
+}
+
+fn calm(berth: int) -> int { moor(berth) catch { Taken => 0 } }
+
+pub fn outcome(berth: int) -> int {
+  calm(berth)
+  4
+}

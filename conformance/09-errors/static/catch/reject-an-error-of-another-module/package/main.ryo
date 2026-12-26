@@ -1,0 +1,8 @@
+use dock.{ Taken, moor }
+
+fn calm(berth: int) -> int { moor(berth) catch { Taken => 0 } }
+
+pub fn outcome(berth: int) -> int {
+  calm(berth)
+  4
+}

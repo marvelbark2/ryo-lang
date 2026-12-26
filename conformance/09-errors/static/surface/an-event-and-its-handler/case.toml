@@ -1,0 +1,7 @@
+kind = "accept"
+title = "whoever stores an event does not answer for its handler"
+rules = ["R-9.8-2", "R-22.4-1"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

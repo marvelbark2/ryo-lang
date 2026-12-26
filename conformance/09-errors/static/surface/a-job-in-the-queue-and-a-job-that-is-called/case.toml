@@ -1,0 +1,8 @@
+kind = "accept"
+title = "calling a job can fail with its error, putting it in the queue cannot"
+rules = ["R-22.1-2", "R-22.1-4", "R-9.8-2"]
+issues = ["SFI-82"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

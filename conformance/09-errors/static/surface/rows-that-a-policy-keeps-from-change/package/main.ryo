@@ -1,0 +1,29 @@
+table Berth {
+  code: int key
+  place: int
+
+  policy read = it.place > 0
+  policy write = it.place > 4
+}
+
+post "/close" with { public: true } {
+  let berth = Berth.where(b => b.code == 4).first()
+  if berth != null { berth.delete() }
+  "closed"
+}
+
+post "/close/many" with { public: true } {
+  Berth.where(b => b.code > 4).delete()
+  "{Berth.count()} left"
+}
+
+post "/move" with { public: true } {
+  let berth = Berth.where(b => b.code == 4).first()
+  if berth != null { berth.update({ place: 9 }) }
+  "moved"
+}
+
+post "/move/many" with { public: true } {
+  Berth.where(b => b.code > 4).update({ place: it.place - 1 })
+  "{Berth.count()} moved"
+}

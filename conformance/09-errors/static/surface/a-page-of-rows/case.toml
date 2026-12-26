@@ -1,0 +1,7 @@
+kind = "accept"
+title = "asking for a page can throw and asking for all rows cannot"
+rules = ["R-18.8-4", "R-9.8-2"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a condition about a parameter may answer that the caller is not allowed, if it says so"
+rules = ["R-9.5-2", "R-9.5-3"]

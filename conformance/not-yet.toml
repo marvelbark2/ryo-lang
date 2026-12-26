@@ -453,3 +453,56 @@
 "24-codecs/json/reject-nullable-answer" = "T-WB-03"
 "24-codecs/json/markup-in-a-record" = "T-WR-04"
 "24-codecs/json/deferred-markup-in-a-record" = "T-ST-04"
+
+# What is thrown and caught. Nothing can be said of these before bodies are
+# checked.
+"09-errors/static/bare-require" = "T-SE-04"
+"09-errors/static/catch-arms" = "T-SE-04"
+"09-errors/static/never" = "T-SE-04"
+
+# Contexts that a policy reads.
+"09-errors/static/bare-require/reject-a-policy-that-is-switched-off" = "T-DA-06"
+
+# Functions with a type parameter, looked at for each use.
+"09-errors/static/bare-require/a-generic-function" = "T-SE-05"
+"09-errors/static/bare-require/reject-a-generic-function" = "T-SE-05"
+
+# What can be thrown shows in the rule about calls that do nothing (§7.2).
+"09-errors/static/catch" = "T-SE-09"
+"09-errors/static/circles" = "T-SE-09"
+"09-errors/static/contexts" = "T-SE-09"
+"09-errors/static/defaults" = "T-SE-09"
+"09-errors/static/defers" = "T-SE-09"
+"09-errors/static/faults" = "T-SE-09"
+"09-errors/static/flow" = "T-SE-09"
+"09-errors/static/generic" = "T-SE-09"
+"09-errors/static/keys" = "T-SE-09"
+"09-errors/static/lambdas" = "T-SE-09"
+"09-errors/static/later" = "T-SE-09"
+"09-errors/static/names" = "T-SE-09"
+"09-errors/static/never/a-parameter-that-is-thrown" = "T-SE-09"
+"09-errors/static/never/below-a-throw" = "T-SE-09"
+"09-errors/static/requires" = "T-SE-09"
+"09-errors/static/sockets" = "T-SE-09"
+"09-errors/static/streams" = "T-SE-09"
+"09-errors/static/throws" = "T-SE-09"
+"09-errors/static/transactions" = "T-SE-09"
+"09-errors/static/values" = "T-SE-09"
+
+# What can be thrown shows in which routes are guarded.
+"09-errors/static/group-lines" = "T-WB-02"
+"09-errors/static/guards" = "T-WB-02"
+"09-errors/static/middleware" = "T-WB-02"
+
+# The errors of routes that use tables, jobs, handlers or clients of the program, in the surface file.
+"09-errors/static/surface" = "T-TL-10"
+
+# The errors of a route as the surface file tells them.
+"09-errors/static/surface/a-block-for-after-the-commit" = "T-TL-05"
+"09-errors/static/surface/any-error" = "T-TL-05"
+"09-errors/static/surface/errors-in-order" = "T-TL-05"
+"09-errors/static/surface/errors-of-the-library" = "T-TL-05"
+"09-errors/static/surface/what-reading-the-inputs-throws" = "T-TL-05"
+
+# Errors of components.
+"09-errors/static/components" = "T-WB-04"

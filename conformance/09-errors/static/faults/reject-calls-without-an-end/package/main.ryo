@@ -1,0 +1,6 @@
+fn steps(left: int) -> int { if left == 0 { 0 } else { 1 + steps(left - 1) } }
+
+pub fn outcome() -> int {
+  steps(9)
+  4
+}

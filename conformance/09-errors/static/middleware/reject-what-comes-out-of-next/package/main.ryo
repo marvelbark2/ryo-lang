@@ -1,0 +1,9 @@
+fn noted(r: Request, next: () -> Response) -> Response {
+  log.info("asked for {r.path}")
+  next()
+}
+
+get "/keys/{key}" (key: int) with { use: [noted] } {
+  require key < 9 else Forbidden("not that one")
+  "key {key}"
+}

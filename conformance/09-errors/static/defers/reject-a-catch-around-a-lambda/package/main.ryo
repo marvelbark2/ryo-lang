@@ -1,0 +1,15 @@
+error Adrift -> 409
+
+fn cast_off(boats: int) { if boats == 0 { throw Adrift() } }
+
+fn counted(piers: [int]) -> [int] {
+  piers.map(boats => {
+    defer cast_off(boats)
+    boats + 1
+  }) catch _ => []
+}
+
+pub fn outcome(piers: [int]) -> int {
+  counted(piers)
+  4
+}

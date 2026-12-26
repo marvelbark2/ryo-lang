@@ -1,0 +1,16 @@
+fn free_place() -> int { throw Unavailable() }
+
+table Berth {
+  code: int key
+  place: int = free_place() unique
+}
+
+post "/anywhere" with { public: true } {
+  Berth.insert({ code: 4 })
+  "stored"
+}
+
+post "/there" with { public: true } {
+  Berth.insert({ code: 4, place: 9 })
+  "stored"
+}

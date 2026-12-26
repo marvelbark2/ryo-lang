@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a lambda asks a context without naming an error"
+rules = ["R-10.5-1", "R-9.5-3"]

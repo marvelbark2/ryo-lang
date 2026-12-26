@@ -1,0 +1,8 @@
+# The mistake is at 8:3: the route, whose group throws whatever refusal gives.
+kind = "reject"
+title = "a line of a group that throws an error of an unknown type does not guard"
+rules = ["R-12.10-1", "R-12.6-2", "R-9.8-6", "R-9.5-4"]
+issues = ["SFI-504"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

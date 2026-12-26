@@ -1,0 +1,16 @@
+table Harbour { code: int key }
+
+table Berth {
+  code: int key
+  harbour: Harbour unique
+}
+
+post "/harbours/{harbour}/berths" (harbour: id<Harbour>) with { public: true } {
+  Berth.insert({ code: 4, harbour: harbour })
+  "stored"
+}
+
+post "/harbours/{harbour}/take" (harbour: id<Harbour>) with { public: true } {
+  Berth.where(b => b.code == 4).update({ harbour: harbour })
+  "{Berth.count()} berths"
+}

@@ -1,0 +1,17 @@
+table Harbour { code: int key }
+
+table Berth {
+  code: int key
+  harbour: Harbour unique
+}
+
+post "/harbours/close" with { public: true } {
+  let harbour = Harbour.where(h => h.code == 4).first()
+  if harbour != null { harbour.delete() }
+  "closed"
+}
+
+post "/harbours/close/many" with { public: true } {
+  Harbour.where(h => h.code > 4).delete()
+  "{Harbour.count()} left"
+}

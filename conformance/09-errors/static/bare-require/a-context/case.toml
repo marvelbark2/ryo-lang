@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a condition that is a context needs no error beside it"
+rules = ["R-10.5-1", "R-9.5-3"]

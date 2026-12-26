@@ -1,0 +1,7 @@
+# The mistake is at 13:3: the call of calm, which can throw nothing.
+kind = "reject"
+title = "a catch around a call takes what the function defers"
+rules = ["R-7.2-4", "R-9.6-5", "R-9.8-3", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

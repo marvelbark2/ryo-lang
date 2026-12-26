@@ -1,0 +1,8 @@
+let berths = int.parse("12")
+
+fn spare() -> int { berths - 4 }
+
+pub fn outcome() -> int {
+  spare()
+  4
+}

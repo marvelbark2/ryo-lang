@@ -1,0 +1,17 @@
+error Aground(metres: int) -> 409
+
+error Adrift -> 409
+
+fn cast_off(boats: int) { if boats == 0 { throw Adrift() } }
+
+fn stranded(boats: int) -> int {
+  defer cast_off(boats)
+  throw Aground(metres: 1)
+}
+
+fn calm(boats: int) -> int { stranded(boats) catch { Aground => 0 } }
+
+pub fn outcome(boats: int) -> int {
+  calm(boats)
+  4
+}

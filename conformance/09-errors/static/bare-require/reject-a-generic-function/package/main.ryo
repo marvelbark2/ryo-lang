@@ -1,0 +1,6 @@
+fn first_of<T>(things: [T]) -> T {
+  require !things.is_empty()
+  things[0]
+}
+
+pub fn outcome() -> int { first_of([4, 5]) + first_of(["a"]).len() }

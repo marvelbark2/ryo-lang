@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a line of a group guards by the error that it names"
+rules = ["R-12.10-1", "R-9.5-4"]

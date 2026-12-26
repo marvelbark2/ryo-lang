@@ -1,0 +1,151 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [
+    {
+      "verb": "post",
+      "path": "/harbours/{harbour}/berths",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [
+        {
+          "name": "harbour",
+          "source": "path",
+          "shape": "id<Harbour>"
+        }
+      ],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "NotFound",
+          "status": 404
+        },
+        {
+          "name": "Conflict",
+          "status": 409
+        },
+        {
+          "name": "Invalid",
+          "status": 422
+        }
+      ],
+      "effects": [
+        "db.write"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [],
+      "writes": [
+        "Berth"
+      ],
+      "options": {
+        "public": "true"
+      }
+    },
+    {
+      "verb": "post",
+      "path": "/harbours/{harbour}/take",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [
+        {
+          "name": "harbour",
+          "source": "path",
+          "shape": "id<Harbour>"
+        }
+      ],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "NotFound",
+          "status": 404
+        },
+        {
+          "name": "Conflict",
+          "status": 409
+        },
+        {
+          "name": "Invalid",
+          "status": 422
+        }
+      ],
+      "effects": [
+        "db.read",
+        "db.write"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [
+        "Berth"
+      ],
+      "writes": [
+        "Berth"
+      ],
+      "options": {
+        "public": "true"
+      }
+    }
+  ],
+  "jobs": [],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [
+    {
+      "name": "Berth",
+      "stored": "berth",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "name": "harbour",
+          "stored": "harbour_id",
+          "shape": "id<Harbour>",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "berth_harbour_id_fkey",
+        "berth_harbour_id_key",
+        "berth_pkey"
+      ],
+      "policies": []
+    },
+    {
+      "name": "Harbour",
+      "stored": "harbour",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "harbour_pkey"
+      ],
+      "policies": []
+    }
+  ],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

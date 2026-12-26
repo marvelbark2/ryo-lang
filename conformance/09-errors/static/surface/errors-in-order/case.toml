@@ -1,0 +1,6 @@
+kind = "accept"
+title = "errors with one status stand in the order of the alphabet, the others in that of their status"
+rules = ["R-29.3-2", "R-9.8-1"]
+
+[expect]
+surface = "expect/ryo.surface"

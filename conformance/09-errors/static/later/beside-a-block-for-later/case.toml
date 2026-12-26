@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a function throws what it throws beside its block for later"
+rules = ["R-19.6-1", "R-7.2-4", "R-9.8-2"]
+issues = ["SFI-72"]

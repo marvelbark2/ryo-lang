@@ -1,0 +1,13 @@
+context harbour: str { "east" }
+
+table Berth {
+  number: int
+  town: str
+
+  policy read = it.town == harbour
+}
+
+pub fn outcome(number: int) -> int {
+  require sudo { Berth.where(b => b.number == number).exists() }
+  number
+}

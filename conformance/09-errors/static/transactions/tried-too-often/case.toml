@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a transaction can give up, whatever its block throws"
+rules = ["R-19.3-5", "R-9.8-3", "R-7.2-4", "R-9.8-2"]
+needs = ["database"]

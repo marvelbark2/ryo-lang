@@ -1,0 +1,8 @@
+# The mistake is at 16:3: the call of calm, which can throw nothing.
+kind = "reject"
+title = "a transaction has the errors of its block and one of its own"
+rules = ["R-7.2-4", "R-19.3-5", "R-9.8-3", "R-9.8-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

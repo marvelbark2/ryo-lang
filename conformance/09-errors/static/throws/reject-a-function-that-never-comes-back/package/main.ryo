@@ -1,0 +1,10 @@
+fn missing(what: str) { throw NotFound(what) }
+
+fn berth_of(ship: str) -> int { ["Ada": 4, "Ida": 5][ship] ?? missing("ship") }
+
+fn calm(ship: str) -> int { berth_of(ship) catch { NotFound => 0 } }
+
+pub fn outcome(ship: str) -> int {
+  calm(ship)
+  4
+}

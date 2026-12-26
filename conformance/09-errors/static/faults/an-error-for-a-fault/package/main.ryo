@@ -1,0 +1,6 @@
+fn third(ships: [str]) -> str { ships[2] catch { Fault => throw NotFound("third ship") } }
+
+pub fn outcome(ships: [str]) -> int {
+  third(ships)
+  4
+}

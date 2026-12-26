@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a route that throws an error of an unknown type lists it by the common name"
+rules = ["R-29.3-7", "R-9.8-6", "R-9.8-3"]
+
+[expect]
+surface = "expect/ryo.surface"

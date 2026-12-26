@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the require in the group, whose condition is a value of the program.
+# The line can throw Forbidden, so the route is not refused as one without a guard.
+kind = "reject"
+title = "a line of a group that reads no context names its error"
+rules = ["R-9.5-3", "R-9.5-4", "R-12.6-1"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

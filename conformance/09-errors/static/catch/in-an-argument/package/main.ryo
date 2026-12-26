@@ -1,0 +1,18 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn moor(depth: int, ship: str) -> str {
+  if ship.is_empty() { throw NotFound("ship") }
+  "{ship} at {depth}"
+}
+
+fn calm(depth: int) -> str { moor(sound(depth) catch _ => 3, "Ida") }
+
+pub fn outcome(depth: int) -> int {
+  calm(depth)
+  4
+}

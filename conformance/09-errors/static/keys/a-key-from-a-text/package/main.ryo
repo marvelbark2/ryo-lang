@@ -1,0 +1,8 @@
+table Berth { place: int }
+
+fn known(text: str) -> id<Berth> { Berth.id(text) }
+
+pub fn outcome(text: str) -> int {
+  known(text)
+  4
+}

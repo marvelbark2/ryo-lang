@@ -1,0 +1,6 @@
+let open = atom(true)
+
+pub fn outcome() -> int {
+  require open.get()
+  4
+}

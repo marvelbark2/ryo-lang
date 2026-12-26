@@ -1,0 +1,15 @@
+context harbour: str { "east" }
+
+table Berth {
+  number: int
+  town: str
+  open: bool
+
+  policy read = it.town == harbour
+}
+
+pub fn outcome(number: int) -> int {
+  let berth = Berth.where(b => b.number == number).one()
+  require berth.open
+  berth.number
+}

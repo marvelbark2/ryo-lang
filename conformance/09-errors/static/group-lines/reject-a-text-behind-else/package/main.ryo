@@ -1,0 +1,7 @@
+context clerk: str { req.header("x-clerk") ?? "" }
+
+group "/office" {
+  require clerk != "" else "who are you?"
+
+  get "/keys" { "in the drawer" }
+}

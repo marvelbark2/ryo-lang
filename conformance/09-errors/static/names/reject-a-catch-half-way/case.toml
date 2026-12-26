@@ -1,0 +1,7 @@
+# The mistake is at 13:3: the call of total, below which an error is thrown and caught.
+kind = "reject"
+title = "an error that is taken half way does not come out above"
+rules = ["R-7.2-4", "R-9.8-3", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

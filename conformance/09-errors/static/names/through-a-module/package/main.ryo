@@ -1,0 +1,6 @@
+fn half(depth: int) -> int { dock.sound(depth) - 1 }
+
+pub fn outcome(depth: int) -> int {
+  half(depth)
+  4
+}

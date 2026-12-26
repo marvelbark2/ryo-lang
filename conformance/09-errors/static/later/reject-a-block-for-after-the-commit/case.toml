@@ -1,0 +1,8 @@
+# The mistake is at 9:3: the call of moored, which can throw nothing.
+kind = "reject"
+title = "what a block for after the commit throws is not thrown by the function that registers it"
+rules = ["R-7.2-4", "R-19.6-1", "R-9.8-2"]
+issues = ["SFI-72"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

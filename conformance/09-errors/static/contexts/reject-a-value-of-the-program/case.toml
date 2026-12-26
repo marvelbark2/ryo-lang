@@ -1,0 +1,8 @@
+# The mistake is at 6:3: the call of spare, which only reads a value.
+# Section 9.7 says where a failure in berths ends.
+kind = "reject"
+title = "a value of the program whose making could fail throws nothing where it is read"
+rules = ["R-7.2-4", "R-9.7-T1-7", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

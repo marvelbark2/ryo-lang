@@ -1,0 +1,12 @@
+error Aground(metres: int) -> 409
+
+error Adrift -> 409
+
+fn deeper(depth: int) -> int { depth + 1 }
+
+fn calm(depth: int) -> int { deeper(depth) catch { Adrift => throw Aground(metres: depth) } }
+
+pub fn outcome(depth: int) -> int {
+  calm(depth)
+  4
+}

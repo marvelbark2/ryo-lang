@@ -1,0 +1,6 @@
+error Aground(metres: int) -> 409
+
+pub fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}

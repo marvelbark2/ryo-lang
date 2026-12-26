@@ -1,0 +1,15 @@
+error Aground(metres: int) -> 409
+
+fn total(depths: [int]) -> int { half(depths[0]) + 1 }
+
+fn half(depth: int) -> int { sound(depth) - 1 }
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+pub fn outcome(depths: [int]) -> int {
+  total(depths)
+  4
+}

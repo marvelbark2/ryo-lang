@@ -1,0 +1,130 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [
+    {
+      "verb": "post",
+      "path": "/harbours/close",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "NotFound",
+          "status": 404
+        },
+        {
+          "name": "Conflict",
+          "status": 409
+        }
+      ],
+      "effects": [
+        "db.read",
+        "db.write"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [
+        "Harbour"
+      ],
+      "writes": [
+        "Harbour"
+      ],
+      "options": {
+        "public": "true"
+      }
+    },
+    {
+      "verb": "post",
+      "path": "/harbours/close/many",
+      "host": null,
+      "public": true,
+      "safe": false,
+      "transaction": true,
+      "params": [],
+      "results": [
+        "str"
+      ],
+      "errors": [
+        {
+          "name": "Conflict",
+          "status": 409
+        }
+      ],
+      "effects": [
+        "db.read",
+        "db.write"
+      ],
+      "guards": [],
+      "escapes": [],
+      "after": [],
+      "reads": [
+        "Harbour"
+      ],
+      "writes": [
+        "Harbour"
+      ],
+      "options": {
+        "public": "true"
+      }
+    }
+  ],
+  "jobs": [],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [
+    {
+      "name": "Berth",
+      "stored": "berth",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        },
+        {
+          "name": "harbour",
+          "stored": "harbour_id",
+          "shape": "id<Harbour>",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "berth_harbour_id_fkey",
+        "berth_harbour_id_key",
+        "berth_pkey"
+      ],
+      "policies": []
+    },
+    {
+      "name": "Harbour",
+      "stored": "harbour",
+      "columns": [
+        {
+          "name": "code",
+          "stored": "code",
+          "shape": "int",
+          "nullable": false,
+          "default": false
+        }
+      ],
+      "constraints": [
+        "harbour_pkey"
+      ],
+      "policies": []
+    }
+  ],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

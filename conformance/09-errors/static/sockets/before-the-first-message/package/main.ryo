@@ -1,0 +1,15 @@
+fn greeted(name: str) -> str {
+  if name.is_empty() { throw NotFound("name") }
+  "hello {name}"
+}
+
+fn talk(conn: Socket<str, str>, name: str) -> int {
+  let hello = greeted(name)
+  conn.each { msg => conn.send("{hello}: {msg}") }
+  3
+}
+
+pub fn outcome(conn: Socket<str, str>) -> int {
+  talk(conn, "Ida")
+  4
+}

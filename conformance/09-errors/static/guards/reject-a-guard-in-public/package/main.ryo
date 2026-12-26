@@ -1,0 +1,7 @@
+context clerk: str { req.header("x-clerk") ?? throw Unauthorized() }
+
+fn owner() -> str { clerk.upper() }
+
+fn label(key: int) -> str { "{key} {owner()}" }
+
+get "/keys" with { public: true } { label(4) }

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a public route reads a context that throws an error of an unknown type"
+rules = ["R-12.10-2", "R-12.6-2", "R-9.8-6"]

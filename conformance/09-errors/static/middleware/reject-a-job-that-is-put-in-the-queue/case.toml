@@ -1,0 +1,9 @@
+# The mistake is at 8:1: the route, whose middleware only stores a run of a job.
+kind = "reject"
+title = "a job that refuses guards nothing when it is put in the queue"
+rules = ["R-12.10-1", "R-22.1-2", "R-12.6-2"]
+issues = ["SFI-82"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "storing a row without a column can throw what the default of the column throws"
+rules = ["R-17.2-2", "R-9.8-2", "R-9.8-4"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

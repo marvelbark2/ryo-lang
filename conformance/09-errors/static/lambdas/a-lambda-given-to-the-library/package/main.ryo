@@ -1,0 +1,16 @@
+error Aground(metres: int) -> 409
+
+fn all_sound(depths: [int]) -> [int] {
+  depths.map(d => {
+    if d < 0 { throw NotFound("bottom") }
+    if d < 2 { throw Aground(metres: d) }
+    d
+  })
+}
+
+fn calm(depths: [int]) -> [int] { all_sound(depths) catch { NotFound => [] } }
+
+pub fn outcome(depths: [int]) -> int {
+  calm(depths)
+  4
+}

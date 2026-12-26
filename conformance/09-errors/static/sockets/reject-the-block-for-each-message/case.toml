@@ -1,0 +1,8 @@
+# The mistake is at 10:3: the call of talk, which can throw nothing.
+kind = "reject"
+title = "a message that cannot be handled leaves the body without an error"
+rules = ["R-7.2-4", "R-16.5-1", "R-9.8-2"]
+issues = ["SFI-72"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

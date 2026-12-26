@@ -1,0 +1,8 @@
+context clerk: str { "Ada" }
+
+fn opened(owner: str, allowed: (str) -> bool) -> int {
+  require allowed(owner)
+  4
+}
+
+pub fn outcome() -> int { opened("Ida", name => name == clerk) }

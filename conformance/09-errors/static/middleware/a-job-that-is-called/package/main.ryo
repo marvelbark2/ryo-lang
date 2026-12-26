@@ -1,0 +1,8 @@
+job audit(key: str) { require key == "east" else Forbidden() }
+
+fn checked(r: Request, next: () -> Response) -> Response {
+  audit(r.header("x-key") ?? "")
+  next()
+}
+
+post "/keys" with { use: [checked] } { "taken" }

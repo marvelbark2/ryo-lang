@@ -1,0 +1,16 @@
+fn berth_of(ship: str) -> int {
+  if ship.is_empty() { throw NotFound("ship") }
+  4
+}
+
+fn run_all(steps: [(int) -> int], depth: int) -> int {
+  var now_at = depth
+  for step in steps { now_at = step(now_at) }
+  now_at
+}
+
+pub fn outcome(ships: [str]) -> int {
+  let berths = ships.map(berth_of)
+  run_all([n => n + 1], 4)
+  berths.len()
+}

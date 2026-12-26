@@ -1,0 +1,8 @@
+pub context clerk: str { "Ada" }
+
+fn fits(owner: str, length: int) -> bool { length < 12 && dock.owned(owner) }
+
+pub fn outcome() -> int {
+  require fits("Ida", 9)
+  4
+}

@@ -1,0 +1,6 @@
+fn calm(ship: str) -> int { ["Ada": 4, "Ida": 5][ship] ?? throw NotFound("ship") catch { NotFound => 0 } }
+
+pub fn outcome(ship: str) -> int {
+  calm(ship)
+  4
+}

@@ -1,0 +1,6 @@
+context clerk: str {
+  require req.header("x-key") == "east"
+  "Ada"
+}
+
+get "/keys" { "the keys of {clerk}" }

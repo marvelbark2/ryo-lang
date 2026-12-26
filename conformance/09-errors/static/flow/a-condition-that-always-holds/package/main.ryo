@@ -1,0 +1,11 @@
+error Adrift -> 409
+
+fn sound(depth: int) -> int {
+  require true else Adrift()
+  depth + 1
+}
+
+pub fn outcome(depth: int) -> int {
+  sound(depth)
+  4
+}

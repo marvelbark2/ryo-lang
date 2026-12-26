@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a block that is tried three times can fail for good"
+rules = ["R-7.2-4", "R-9.8-2"]
+issues = ["SFI-72"]

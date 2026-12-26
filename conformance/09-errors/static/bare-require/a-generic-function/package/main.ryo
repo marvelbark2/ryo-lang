@@ -1,0 +1,8 @@
+context clerk: str { "Ada" }
+
+fn first_for<T>(things: [T], owner: str) -> T {
+  require owner == clerk
+  things[0]
+}
+
+pub fn outcome() -> int { first_for([4, 5], "Ida") + first_for(["a"], "Ada").len() }

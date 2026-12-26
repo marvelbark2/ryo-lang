@@ -1,0 +1,4 @@
+kind = "accept"
+title = "what is computed before a block for later is registered can throw"
+rules = ["R-19.6-1", "R-7.2-4", "R-9.8-2"]
+issues = ["SFI-72"]

@@ -1,0 +1,8 @@
+# The mistake is at 13:3: the require, whose condition looks at a field of a row.
+kind = "reject"
+title = "a condition about a row reads no context though the row came through a policy"
+rules = ["R-9.5-3", "R-10.5-1", "R-21.2-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

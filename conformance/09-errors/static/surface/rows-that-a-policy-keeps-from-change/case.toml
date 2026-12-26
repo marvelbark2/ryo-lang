@@ -1,0 +1,7 @@
+kind = "accept"
+title = "changing one row and changing many are refused in different ways"
+rules = ["R-9.8-5", "R-18.9-4", "R-18.9-7", "R-21.2-T1-5", "R-21.2-T1-6"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

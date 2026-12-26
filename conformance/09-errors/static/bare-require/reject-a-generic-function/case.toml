@@ -1,0 +1,8 @@
+# The mistake is at 2:3: the require in the function with a type parameter.
+# The function is used with two types; the mistake is one.
+kind = "reject"
+title = "a function with a type parameter that asks no context is refused once for two uses"
+rules = ["R-9.5-3", "R-5.9-4"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

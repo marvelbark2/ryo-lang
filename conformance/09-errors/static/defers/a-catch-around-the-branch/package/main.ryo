@@ -1,0 +1,17 @@
+error Adrift -> 409
+
+fn cast_off(boats: int) { if boats == 0 { throw Adrift() } }
+
+fn counted(boats: int) -> int {
+  (if boats < 9 {
+    defer cast_off(boats)
+    boats + 1
+  } else {
+    9
+  }) catch _ => 0
+}
+
+pub fn outcome(boats: int) -> int {
+  counted(boats)
+  4
+}

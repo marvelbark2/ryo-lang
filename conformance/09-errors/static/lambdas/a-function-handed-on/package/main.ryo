@@ -1,0 +1,17 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn twice(f: (int) -> int, n: int) -> int { f(f(n)) }
+
+fn fourfold(f: (int) -> int, n: int) -> int { twice(f, twice(f, n)) }
+
+fn measured(depth: int) -> int { fourfold(sound, depth) }
+
+pub fn outcome(depth: int) -> int {
+  measured(depth)
+  4
+}

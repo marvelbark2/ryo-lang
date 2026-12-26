@@ -1,0 +1,10 @@
+fn first_pier() -> int { ["east": 1]["west"] ?? throw NotFound("pier") }
+
+fn berth_at(place: int, pier: int = first_pier()) -> int { pier * 100 + place }
+
+fn nearest() -> int { berth_at(4) }
+
+pub fn outcome() -> int {
+  nearest()
+  4
+}

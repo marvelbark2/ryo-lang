@@ -1,0 +1,8 @@
+# The mistake is at 6:3: the require, whose call leaves nothing out.
+# The default counts where it is left out. The function that has it reads nothing itself.
+kind = "reject"
+title = "a condition that gives the argument does not read the context of the default"
+rules = ["R-9.5-3", "R-10.5-1"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

@@ -1,0 +1,8 @@
+context clerk: str { "Ada" }
+
+fn may_open(owner: str) -> bool { owner == "Ada" }
+
+pub fn outcome() -> str {
+  require may_open("Ida")
+  clerk
+}

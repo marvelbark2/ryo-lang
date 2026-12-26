@@ -1,0 +1,7 @@
+# The mistake is at 5:5: the require inside the lambda.
+kind = "reject"
+title = "a lambda in a function that reads a context needs one in its own condition"
+rules = ["R-9.5-3"]
+
+[expect]
+rejected_by = ["R-9.5-3"]

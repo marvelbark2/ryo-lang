@@ -1,0 +1,11 @@
+fn count(words: [str]) -> int {
+  words.fold(0) { sum, word =>
+    if word.is_empty() { throw BadRequest("nothing was said") }
+    sum + word.len()
+  }
+}
+
+pub fn outcome(words: [str]) -> int {
+  count(words)
+  4
+}

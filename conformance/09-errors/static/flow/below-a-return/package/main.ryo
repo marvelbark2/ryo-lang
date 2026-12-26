@@ -1,0 +1,11 @@
+error Adrift -> 409
+
+fn sound(depth: int) -> int {
+  return depth + 1
+  throw Adrift()
+}
+
+pub fn outcome(depth: int) -> int {
+  sound(depth)
+  4
+}

@@ -1,0 +1,7 @@
+# The mistake is at 10:1: the route, whose context throws an error of an unknown type.
+kind = "reject"
+title = "an error that is caught by a name and thrown again does not make a guard"
+rules = ["R-12.10-1", "R-12.6-2", "R-9.8-6", "R-9.8-3"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

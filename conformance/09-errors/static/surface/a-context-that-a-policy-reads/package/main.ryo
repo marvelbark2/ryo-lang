@@ -1,0 +1,15 @@
+context lowest: int { if req.header("x-pier") == null { throw Unavailable() } else { 3 } }
+
+table Berth {
+  code: int key
+  place: int unique
+
+  policy read = it.place > lowest
+}
+
+post "/count" with { public: true } { "{Berth.count()} berths" }
+
+post "/new" with { public: true } {
+  Berth.insert({ code: 4, place: 9 })
+  "stored"
+}

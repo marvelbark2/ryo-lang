@@ -1,0 +1,7 @@
+kind = "accept"
+title = "deleting a row can find it gone, and is refused only where a policy says who may write"
+rules = ["R-9.8-5", "R-18.9-7"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

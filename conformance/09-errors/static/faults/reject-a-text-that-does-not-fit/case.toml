@@ -1,0 +1,8 @@
+# The mistake is at 9:3: the call of labelled, which can throw nothing.
+kind = "reject"
+title = "a value that does not fit a refined type is a fault and no error"
+rules = ["R-7.2-4", "R-9.3-1", "R-9.3-T1-4", "R-9.8-2"]
+issues = ["SFI-65"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

@@ -1,0 +1,16 @@
+error Adrift -> 409
+
+fn side(berth: int) -> str { if berth < 5 { "east" } else { "west" } }
+
+fn pier_of(berth: int) -> int {
+  match side(berth) {
+    "east" => 1
+    "west" => 2
+    _ => throw Adrift()
+  }
+}
+
+pub fn outcome(berth: int) -> int {
+  pier_of(berth)
+  4
+}

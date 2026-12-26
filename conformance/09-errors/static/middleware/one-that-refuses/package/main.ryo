@@ -1,0 +1,6 @@
+fn checked(r: Request, next: () -> Response) -> Response {
+  if r.header("x-key") != "east" { throw Forbidden() }
+  next()
+}
+
+get "/keys" with { use: [checked] } { "in the drawer" }

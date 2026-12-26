@@ -1,0 +1,7 @@
+# The mistake is at 5:1: the route, whose context cannot refuse a caller.
+kind = "reject"
+title = "a context that catches the refusal turns nobody away"
+rules = ["R-12.10-1", "R-12.6-2", "R-9.8-3"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

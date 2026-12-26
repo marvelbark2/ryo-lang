@@ -1,0 +1,11 @@
+fn moor(berth: int) -> int {
+  if berth == 4 { throw Conflict(message: "berth 4 is taken") }
+  berth
+}
+
+fn calm(berth: int) -> str { "berth {moor(berth)}" catch { Conflict(field) => field ?? "no berth" } }
+
+pub fn outcome(berth: int) -> int {
+  calm(berth)
+  4
+}

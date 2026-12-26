@@ -1,0 +1,18 @@
+error Aground(metres: int) -> 409
+
+error Adrift -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn calm(depth: int) -> int {
+  if (sound(depth) catch _ => 0) > 90 { throw Adrift() }
+  depth
+}
+
+pub fn outcome(depth: int) -> int {
+  calm(depth)
+  4
+}

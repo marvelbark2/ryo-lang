@@ -1,0 +1,13 @@
+error Taken(berth: int, by: str) -> 409
+
+fn moor(berth: int) -> int {
+  if berth == 4 { throw Taken(berth: berth, by: "Ada") }
+  berth
+}
+
+fn calm(berth: int) -> int { moor(berth) catch { Taken(by: _, berth: old) => old + 1 } }
+
+pub fn outcome(berth: int) -> int {
+  calm(berth)
+  4
+}

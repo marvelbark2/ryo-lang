@@ -1,0 +1,7 @@
+# The mistake is at 1:26: the word never where a type is expected.
+kind = "reject"
+title = "the type of what never comes back has no name"
+rules = ["R-2.4-3", "R-5.1-P2", "R-8.1-3"]
+
+[expect]
+rejected_by = ["R-2.4-3"]

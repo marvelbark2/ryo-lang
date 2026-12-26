@@ -1,0 +1,7 @@
+# The mistake is at 9:3: the call of calm, which can throw nothing.
+kind = "reject"
+title = "an error that a library function makes from a text is one for a wrong input"
+rules = ["R-7.2-4", "R-9.2-5", "R-9.2-1", "R-9.8-3", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

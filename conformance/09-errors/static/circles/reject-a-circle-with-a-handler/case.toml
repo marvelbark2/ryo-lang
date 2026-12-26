@@ -1,0 +1,7 @@
+# The mistake is at 9:3: the call of up, which can throw nothing.
+kind = "reject"
+title = "the function of a circle that handles the error of the others does not throw it"
+rules = ["R-7.2-4", "R-9.8-3", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

@@ -1,0 +1,14 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn twice(f: (int) -> int, n: int) -> int { f(f(n)) }
+
+pub fn outcome(depth: int) -> int {
+  let deep = twice(sound, depth)
+  twice(n => n + 1, 4)
+  deep
+}

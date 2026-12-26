@@ -1,0 +1,7 @@
+# The mistake is at 6:3: the call of told, which only builds an error.
+kind = "reject"
+title = "an error that is built and not thrown is a value like others"
+rules = ["R-7.2-4", "R-9.8-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

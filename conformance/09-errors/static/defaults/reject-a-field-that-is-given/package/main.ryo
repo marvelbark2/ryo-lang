@@ -1,0 +1,13 @@
+fn first_pier() -> int { ["east": 1]["west"] ?? throw NotFound("pier") }
+
+type Berth {
+  place: int
+  pier: int = first_pier()
+}
+
+fn nearest() -> int { Berth(place: 4, pier: 2).pier }
+
+pub fn outcome() -> int {
+  nearest()
+  Berth(place: 5).pier
+}

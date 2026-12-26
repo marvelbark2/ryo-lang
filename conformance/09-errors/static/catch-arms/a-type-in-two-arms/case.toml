@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an error has an arm for one value of its field and one for the rest"
+rules = ["R-9.4-2"]

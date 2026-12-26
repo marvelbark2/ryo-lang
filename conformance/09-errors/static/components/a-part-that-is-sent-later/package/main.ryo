@@ -1,0 +1,8 @@
+fn Queue() -> html { throw Unavailable() }
+
+fn page() -> html { <p>Waiting: <Deferred of={Queue} /></p> }
+
+pub fn outcome() -> int {
+  page()
+  4
+}

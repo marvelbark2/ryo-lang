@@ -1,0 +1,3 @@
+fn missing(what: str) -> never { throw NotFound(what) }
+
+pub fn outcome(ship: str?) -> str { ship ?? missing("ship") }

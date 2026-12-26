@@ -1,0 +1,7 @@
+kind = "accept"
+title = "following a relation to a row that may not be read is refused"
+rules = ["R-18.6-7", "R-9.8-5", "R-21.2-T1-2"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

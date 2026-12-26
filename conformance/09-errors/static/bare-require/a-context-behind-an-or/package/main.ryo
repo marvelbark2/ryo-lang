@@ -1,0 +1,7 @@
+context clerk: str { "Ada" }
+
+pub fn outcome() -> int {
+  let boats = 3
+  require boats > 0 || clerk == "Ida"
+  boats
+}

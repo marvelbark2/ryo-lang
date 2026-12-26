@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a route has the errors that a library function throws, and an arm takes its own only"
+rules = ["R-9.8-2", "R-9.8-3"]
+
+[expect]
+surface = "expect/ryo.surface"

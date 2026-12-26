@@ -1,0 +1,12 @@
+table Visit {
+  path: str
+
+  policy create = it.path != "/closed"
+}
+
+fn counted(r: Request, next: () -> Response) -> Response {
+  Visit.insert({ path: r.path })
+  next()
+}
+
+post "/keys" with { use: [counted] } { "taken" }

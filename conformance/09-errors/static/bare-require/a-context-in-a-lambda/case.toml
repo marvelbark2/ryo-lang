@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a condition reads a context in the lambda that it gives to a function"
+rules = ["R-10.3-3", "R-10.5-1", "R-9.5-3"]

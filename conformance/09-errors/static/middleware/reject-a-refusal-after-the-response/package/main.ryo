@@ -1,0 +1,9 @@
+fn refused(key: str?) { if key != "east" { throw Forbidden() } }
+
+fn checked(r: Request, next: () -> Response) -> Response {
+  let key = r.header("x-key")
+  after_response { refused(key) }
+  next()
+}
+
+get "/keys" with { use: [checked] } { "in the drawer" }

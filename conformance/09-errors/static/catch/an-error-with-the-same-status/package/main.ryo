@@ -1,0 +1,13 @@
+error Unmoored(ship: str) -> 404
+
+fn berth_of(ship: str) -> int {
+  if ship.is_empty() { throw Unmoored(ship: ship) }
+  4
+}
+
+fn calm(ship: str) -> int { berth_of(ship) catch { NotFound => 0 } }
+
+pub fn outcome(ship: str) -> int {
+  calm(ship)
+  4
+}

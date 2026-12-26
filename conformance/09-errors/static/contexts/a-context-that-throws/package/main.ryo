@@ -1,0 +1,8 @@
+context clerk: str { req.header("x-clerk") ?? throw Unauthorized() }
+
+fn greeting() -> str { "good morning, {clerk}" }
+
+pub fn outcome() -> int {
+  greeting()
+  4
+}

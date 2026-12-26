@@ -1,0 +1,11 @@
+error Aground(metres: int) -> 409
+
+fn prepared(depth: int) -> int {
+  let sound = () => if depth < 2 { throw Aground(metres: depth) } else { depth }
+  depth
+}
+
+pub fn outcome(depth: int) -> int {
+  prepared(depth)
+  4
+}

@@ -1,0 +1,12 @@
+post "/tide" with { public: true, transaction: false } {
+  let answer = http.get("https://tides.example/today").status
+  "it was {answer}"
+}
+
+post "/tide/calm" with { public: true, transaction: false } {
+  let answer = http.get("https://tides.example/today").status catch {
+    Timeout => 0
+    Upstream => 1
+  }
+  "it was {answer}"
+}

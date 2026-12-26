@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route is guarded by the context that its context reads"
+rules = ["R-12.10-1", "R-12.6-2", "R-10.5-1"]

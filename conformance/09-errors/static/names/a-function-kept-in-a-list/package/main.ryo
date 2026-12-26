@@ -1,0 +1,16 @@
+error Aground(metres: int) -> 409
+
+fn sound(depth: int) -> int {
+  if depth < 2 { throw Aground(metres: depth) }
+  depth
+}
+
+fn steps() -> int {
+  let all = [sound]
+  all.len()
+}
+
+pub fn outcome() -> int {
+  steps()
+  4
+}

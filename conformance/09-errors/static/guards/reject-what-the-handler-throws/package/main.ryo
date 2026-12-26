@@ -1,0 +1,4 @@
+get "/keys/{key}" (key: int) {
+  require key < 9 else Forbidden("not that one")
+  "key {key}"
+}

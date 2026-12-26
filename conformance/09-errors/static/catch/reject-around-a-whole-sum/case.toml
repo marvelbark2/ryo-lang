@@ -1,0 +1,7 @@
+# The mistake is at 11:3: the call of calm, which can throw nothing.
+kind = "reject"
+title = "a catch without parentheses takes the errors of the whole sum"
+rules = ["R-7.2-4", "R-3.10-T1-2", "R-9.8-3"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

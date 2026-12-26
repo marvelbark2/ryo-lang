@@ -1,0 +1,8 @@
+context clerk: str { "Ada" }
+
+fn same(a: str, b: str) -> bool { a.trim() == b.trim() }
+
+pub fn outcome() -> int {
+  require same("Ida", clerk)
+  4
+}

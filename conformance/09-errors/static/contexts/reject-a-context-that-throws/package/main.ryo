@@ -1,0 +1,10 @@
+context clerk: str { req.header("x-clerk") ?? throw Unauthorized() }
+
+fn greeting() -> str { "good morning, {clerk}" }
+
+fn calm() -> str { greeting() catch { Unauthorized => "good morning" } }
+
+pub fn outcome() -> int {
+  calm()
+  4
+}

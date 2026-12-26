@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a route has the errors with which a call of a client can end"
+rules = ["R-23.3-T1-4", "R-23.3-T1-6", "R-9.8-2"]
+
+[expect]
+surface = "expect/ryo.surface"

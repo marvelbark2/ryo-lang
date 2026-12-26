@@ -1,0 +1,13 @@
+error Taken(berth: int) -> 409
+
+fn hold(berth: int) -> int {
+  if berth == 9 { throw Taken(berth: berth) }
+  berth
+}
+
+fn calm(berth: int) -> int { dock.moor(hold(berth)) catch { Taken => 0 } }
+
+pub fn outcome(berth: int) -> int {
+  calm(berth)
+  4
+}

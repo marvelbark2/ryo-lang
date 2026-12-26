@@ -1,0 +1,8 @@
+# The mistake is at 9:1: the route, whose middleware refuses when the answer is out.
+kind = "reject"
+title = "a refusal in a function that runs after the response guards nothing"
+rules = ["R-12.10-1", "R-19.6-2", "R-12.6-2"]
+issues = ["SFI-504", "SFI-72"]
+
+[expect]
+rejected_by = ["R-12.10-1"]
