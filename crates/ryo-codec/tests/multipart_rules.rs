@@ -213,7 +213,7 @@ fn a_boundary_can_be_of_any_kind() {
 
 // ── Heads, as far as the body shows them; the rest is beside their code ────
 
-/// There is no delimiter in a head.
+/// A delimiter does not end a head.
 #[test]
 fn a_head_ends_only_with_an_empty_line() {
     for body in [
@@ -227,6 +227,51 @@ fn a_head_ends_only_with_an_empty_line() {
     }
 }
 
+/// RFC 2046 §5.1.1: with a colon behind it a delimiter could be a header. A
+/// reader that looks for delimiters alone would see another form then.
+#[test]
+fn no_line_of_a_head_begins_as_a_delimiter() {
+    let bodies = |line: &str| {
+        let end = "\r\n\r\nb\r\n--X--";
+        [
+            format!("--X\r\n{line}\r\n{A}{end}"),
+            format!("--X\r\n{A}\r\n{line}{end}"),
+            format!("--X\r\n{A}\r\nY: z\r\n{line}\r\nY: z{end}"),
+        ]
+    };
+    for line in ["--X: a", "--X--: a", "--XY: a", "--X:", "--X-a: b"] {
+        for body in bodies(line) {
+            assert_eq!(read(&body), Err(BadRequest::Malformed), "{body}");
+            // It is wrong at the end of the boundary, whatever would follow.
+            let at = body.find(line).unwrap() + 2;
+            let bad = agrees("X", &body.as_bytes()[..=at], &[]).unwrap_err();
+            assert_eq!((bad.what, bad.at), (Wrong::Malformed, Some(at)));
+        }
+    }
+    for line in ["--Y: a", "-X: a", "X--X: a", "--x: a", "Y: --X", "--: X"] {
+        for body in bodies(line) {
+            assert_eq!(read(body), Ok(vec![text("a", "b")]));
+        }
+    }
+    // In a boundary there can be what no name has. The line goes on as a value
+    // then, in which a later error does not count.
+    for (boundary, line) in [
+        ("X:Y z", &b"--X:Y z\xff"[..]),
+        ("X: a", b"--X: a\0"),
+        (":", b"--: a"),
+        ("X:", b"--X:\r\n"),
+        ("a:'()+_,-./=? b", b"--a:'()+_,-./=? b"),
+    ] {
+        let body = [b"--", boundary.as_bytes(), b"\r\nY: z\r\n", line].concat();
+        let at = body.len() - line.len() + boundary.len() + 1;
+        let bad = agrees(boundary, &body, &[]).unwrap_err();
+        assert_eq!((bad.what, bad.at), (Wrong::Malformed, Some(at)));
+    }
+    let near = format!("--X:Y z\r\n{A}\r\n--X:Y: z\r\n--X:Z z\r\n\r\nb\r\n--X:Y z--");
+    let form = agrees("X:Y z", near.as_bytes(), &[]);
+    assert_eq!(form, Ok(vec![text("a", "b")]));
+}
+
 /// §15.5(3): what a client says is handed on, and nothing is guessed.
 #[test]
 fn a_media_type_is_as_the_client_wrote_it() {
@@ -238,6 +283,9 @@ fn a_media_type_is_as_the_client_wrote_it() {
         ),
         ("\r\nContent-Type:", ""),
         ("\r\nContent-Type: not a type", "not a type"),
+        // Only spaces and tabs are blanks. What Unicode has besides belongs to
+        // the value.
+        ("\r\nContent-Type: \u{a0}a/b\u{3000} ", "\u{a0}a/b\u{3000}"),
     ] {
         let body = format!("--X\r\n{A}; filename=\"b.html\"{line}\r\n\r\n<p>\r\n--X--");
         let at = body.find("<p>").unwrap();

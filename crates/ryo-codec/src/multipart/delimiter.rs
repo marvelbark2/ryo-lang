@@ -55,6 +55,11 @@ impl Delimiter {
         &self.bytes[..self.len]
     }
 
+    /// What a line begins with that is one: all of it but the line end.
+    pub(super) fn line(&self) -> &[u8] {
+        &self.bytes()[2..]
+    }
+
     /// How many of `bytes` go on with a delimiter that has begun with `matched`
     /// bytes.
     pub(super) fn goes_on(&self, matched: usize, bytes: &[u8]) -> usize {

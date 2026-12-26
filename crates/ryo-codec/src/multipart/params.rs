@@ -164,6 +164,8 @@ mod tests {
             "x; a =b",
             "x; a= b",
             "x; a=\tb",
+            "x; a= ; c=d",
+            "x; a=\t",
             "x; =b",
             "x; a(=b",
             "x; é=b",
@@ -176,6 +178,9 @@ mod tests {
             r#"x; a="b"c"#,
             r#"x; a="b""c""#,
             r#"x; a="b" "c""#,
+            // White space that is no blank.
+            "x;\u{a0}a=b",
+            "x; a=\"b\"\u{a0}; c=d",
         ] {
             assert_eq!(all(text), Err(NotWellFormed), "{text}");
         }

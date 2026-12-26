@@ -2,7 +2,7 @@
 
 use super::gathered::Gathered;
 use super::params::{BLANKS, in_token, parted};
-use super::{BadRequest, MAX_HEAD};
+use super::{BadRequest, Delimiter, MAX_HEAD};
 
 /// Where the next byte of a head stands.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -48,8 +48,13 @@ pub(super) struct Head {
 
 impl Head {
     /// Reads on, and gives how many of `bytes` belong to the head, with what
-    /// it says once it has ended.
-    pub(super) fn feed(&mut self, bytes: &[u8]) -> Result<(usize, Option<Said>), BadRequest> {
+    /// it says once it has ended. No line of it begins as `delimiter` does.
+    pub(super) fn feed(
+        &mut self,
+        bytes: &[u8],
+        delimiter: &Delimiter,
+    ) -> Result<(usize, Option<Said>), BadRequest> {
+        let delimiter = delimiter.line();
         let within = &bytes[..bytes.len().min(MAX_HEAD - self.len)];
         let mut taken = 0;
         while let Some(&b) = within.get(taken) {
@@ -59,7 +64,7 @@ impl Head {
                     self.in_name(b)?;
                     1
                 }
-                At::Value => self.in_value(rest)?,
+                At::Value => self.in_value(rest, delimiter.len())?,
                 At::Cr if b != b'\n' => return Err(BadRequest::Malformed),
                 At::Cr if self.line.text().is_empty() => {
                     let head = Head {
@@ -79,6 +84,11 @@ impl Head {
                     1
                 }
             };
+            // `--X--: a` would be a header like any other. Another reader of
+            // the body can see the end of the form in it, so here it is none.
+            if self.line.text().as_bytes() == delimiter {
+                return Err(BadRequest::Malformed);
+            }
         }
         if within.len() < bytes.len() {
             return Err(BadRequest::HeadTooLong);
@@ -109,10 +119,14 @@ impl Head {
     }
 
     /// Takes the bytes of a value that `rest` begins with, or the one that
-    /// ends it, and says how many.
-    fn in_value(&mut self, rest: &[u8]) -> Result<usize, BadRequest> {
+    /// ends it, and says how many. It stops where the line has `stop` bytes.
+    fn in_value(&mut self, rest: &[u8], stop: usize) -> Result<usize, BadRequest> {
         let control = |b: &u8| (*b < b' ' && *b != b'\t') || *b == 0x7f;
-        let end = rest.iter().position(control).unwrap_or(rest.len());
+        let most = match stop.saturating_sub(self.line.text().len()) {
+            0 => rest.len(),
+            more => more.min(rest.len()),
+        };
+        let end = rest[..most].iter().position(control).unwrap_or(most);
         self.line.push(&rest[..end])?;
         if end > 0 {
             return Ok(end);
@@ -167,7 +181,11 @@ fn disposition(value: &str) -> Option<(String, Option<String>)> {
         } else {
             continue;
         };
-        if given.replace(value.into_owned()).is_some() {
+        // One that was put together has room to grow, which would stay with
+        // the name of the part for as long as the form does.
+        let mut value = value.into_owned();
+        value.shrink_to_fit();
+        if given.replace(value).is_some() {
             return None;
         }
     }
@@ -179,6 +197,11 @@ mod tests {
     use super::*;
 
     const NAMED: &str = "Content-Disposition: form-data; name=a\r\n";
+
+    /// That of a body whose boundary is no line of these heads.
+    fn delimiter() -> Delimiter {
+        Delimiter::of("m/f; boundary=X-cut").unwrap()
+    }
 
     /// What a head says, which has to be the same however it is cut.
     #[track_caller]
@@ -200,7 +223,7 @@ mod tests {
     /// Feeds pieces of which the last one ends the head, if nothing is wrong.
     fn feed(head: &mut Head, pieces: &[&[u8]]) -> Result<Said, BadRequest> {
         for piece in pieces {
-            let (taken, said) = head.feed(piece)?;
+            let (taken, said) = head.feed(piece, &delimiter())?;
             assert_eq!(taken, piece.len());
             if let Some(said) = said {
                 return Ok(said);
@@ -269,6 +292,22 @@ mod tests {
             let head = format!("Content-Disposition: form-data; name=a; filename={sent}\r\n\r\n");
             let said = read(head.as_bytes()).unwrap();
             assert_eq!(said.filename.as_deref(), Some(expected));
+        }
+    }
+
+    /// `MAX_TEXT` counts the bytes of a name, so there has to be no room behind
+    /// them, also where escapes were taken out.
+    #[test]
+    fn a_name_takes_the_memory_that_it_needs() {
+        for len in [1, 20, 1_030, 4_100] {
+            let name = "\\\"".repeat(len);
+            let head = format!(
+                "Content-Disposition: form-data; name=\"{name}\"; filename=\"{}\"\r\n\r\n",
+                &name[..name.len().min(20)]
+            );
+            let said = feed(&mut Head::default(), &[head.as_bytes()]).unwrap();
+            assert_eq!(said.name, "\"".repeat(len));
+            assert_eq!(said.name.capacity(), len);
         }
     }
 

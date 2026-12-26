@@ -283,7 +283,7 @@ impl Parser {
 
     /// Reads the head of a part, and begins the part when it has ended.
     fn head(&mut self, bytes: &[u8]) -> Result<usize, BadRequest> {
-        let (taken, said) = self.head.feed(bytes)?;
+        let (taken, said) = self.head.feed(bytes, &self.delimiter)?;
         let Some(said) = said else {
             return Ok(taken);
         };
@@ -321,6 +321,7 @@ impl Parser {
             return Ok(());
         };
         let fits = &bytes[..bytes.len().min(room)];
+        text.reserve(fits.len(), room);
         text.push(fits)?;
         match bytes.get(room) {
             None => {
@@ -369,5 +370,32 @@ impl fmt::Debug for Parser {
             .field("parts", &self.parts)
             .field("held", &self.held)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a text has room for counts against the same limit as what it has.
+    #[test]
+    fn a_text_never_has_more_room_than_the_texts_may_take() {
+        const CHUNK: usize = 60_000;
+        let mut parser = Parser::new(&Delimiter::of("m/f; boundary=X").unwrap());
+        let head = "--X\r\nContent-Disposition: form-data; name=";
+        let first = format!("{head}a\r\n\r\n{}\r\n{head}bc\r\n\r\n", "x".repeat(1_000));
+        parser.feed(first.as_bytes()).unwrap();
+        let most = MAX_TEXT - 1_003;
+        let (chunk, mut has) = ([b'x'; CHUNK], 0);
+        while has < most {
+            let next = CHUNK.min(most - has);
+            parser.feed(&chunk[..next]).unwrap();
+            has += next;
+            let room = parser.text().unwrap().room();
+            assert!((has..=most).contains(&room), "{room} for {has}");
+        }
+        assert_eq!(parser.held, MAX_TEXT);
+        parser.feed(b"\r\n--X--").unwrap();
+        assert_eq!(parser.finish().unwrap().pairs.len(), 2);
     }
 }

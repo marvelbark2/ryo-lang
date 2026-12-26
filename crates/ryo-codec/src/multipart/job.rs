@@ -20,6 +20,10 @@ pub trait Blocking: Send + Sync {
     ///   Whoever waits for it is told, and a file that the job would have
     ///   closed is closed where the job is dropped.
     ///
+    /// The file of a body has a count of the pool that it was made with, and can
+    /// go in one of its jobs. So the last count of a pool can too: whatever lets
+    /// go of it there must not wait for the jobs to end.
+    ///
     /// Jobs may run in any order and at the same time. None waits for another.
     fn run(&self, job: Box<dyn FnOnce() + Send>);
 }

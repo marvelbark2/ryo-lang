@@ -43,8 +43,10 @@
 //!   limit of the source counts them.
 //! - A form can have no part at all. One whose last separator is missing was
 //!   cut off, and is malformed.
-//! - No separator is looked for in a head, which has no line that could begin
-//!   with one.
+//! - *Interim:* in a head no line begins with two hyphens and the boundary, not
+//!   even one that has a colon later on (RFC 2046 §5.1.1). `--cut--: a` would
+//!   pass for a header, but there are readers for which the form is over at this
+//!   place, so it is malformed.
 //!
 //! The boundary comes out of the `Content-Type`. *Interim:* without quotes it
 //! may have every character but a blank and a semicolon, since clients leave
@@ -63,10 +65,11 @@
 //!   at most. A `Content-Transfer-Encoding` may only say that nothing was
 //!   encoded. All else is skipped, and with it the parameter `filename*`.
 //! - Parameters are parted by semicolons; there may be too many of these, and
-//!   blanks beside them, but none beside the `=`. In quotes a backslash only
-//!   protects a quote. In any other place it is a backslash, because of clients
-//!   that send `C:\scans\1.png`. A `%22` stays as it is: one client writes it for
-//!   a quote, and in the name of another's file it is these three characters.
+//!   blanks beside them, but none beside the `=`. The name of a parameter is a
+//!   token, as that of a header is. In quotes a backslash only protects a quote.
+//!   In any other place it is a backslash, because of clients that send
+//!   `C:\scans\1.png`. A `%22` stays as it is: one client writes it for a quote,
+//!   and in the name of another's file it is these three characters.
 //! - A part is a file because it has a `filename`, and for no other reason. A
 //!   text is UTF-8, even if its head claims something else.
 //! - An empty `filename` over an empty content is what an input sends in which
@@ -106,7 +109,10 @@
 //! No file is too large, and there are never too many of them, as long as the
 //! body is allowed. What a request takes meanwhile is a buffer of
 //! [`Storage::in_memory`] bytes, a chunk, a head and the texts, whatever the
-//! size of its files.
+//! size of its files; and for each part, of which there are not many, the few
+//! words that say what it is. No text and no name keeps room that it does not
+//! use, so [`MAX_TEXT`] holds for the memory too. Only while a long text moves
+//! to a larger place is it there twice.
 //!
 //! # The file of a body
 //!

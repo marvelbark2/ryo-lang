@@ -208,3 +208,53 @@ impl<'s> Keeping<'s> {
         Ok(Content::whole(place, len))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::pin::pin;
+    use std::task::{Context, Waker};
+
+    use super::*;
+
+    /// None of these bodies needs a job.
+    struct NoJobs;
+
+    impl Blocking for NoJobs {
+        fn run(&self, _: Box<dyn FnOnce() + Send>) {
+            panic!("the body fits in memory");
+        }
+    }
+
+    fn at_once<F: Future>(future: F) -> F::Output {
+        match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(out) => out,
+            Poll::Pending => panic!("nothing is waited for"),
+        }
+    }
+
+    /// The buffer grows in steps, never beyond what the storage allows, and a
+    /// body that stays in it has the memory of its bytes alone.
+    #[test]
+    fn a_buffer_is_never_larger_than_allowed_and_no_longer_than_its_body() {
+        const MOST: usize = 1_000;
+        let storage = Storage {
+            in_memory: MOST,
+            ..Storage::new(std::path::PathBuf::new(), Arc::new(NoJobs))
+        };
+        for len in [0, 1, 700, MOST] {
+            let mut keeping = Keeping::new(&storage);
+            let mut rooms = std::collections::BTreeSet::new();
+            for n in 0..len {
+                at_once(keeping.add(&[n as u8])).unwrap();
+                rooms.insert(keeping.buffer.capacity());
+            }
+            assert!(rooms.len() <= 11 && rooms.iter().all(|room| *room <= MOST));
+            let content = at_once(keeping.finish()).unwrap();
+            assert_eq!(content.len(), len as u64);
+            let Place::Memory(bytes) = content.place() else {
+                panic!("{content:?}");
+            };
+            assert_eq!((bytes.len(), bytes.capacity()), (len, len));
+        }
+    }
+}

@@ -151,7 +151,7 @@ proptest! {
     #[test]
     fn a_damaged_form_is_read_as_the_model_reads_it(
         (boundary, parts, cuts) in form(),
-        damage in vec((any::<Index>(), 0..5_u8, any::<u8>()), 0..4),
+        damage in vec((any::<Index>(), 0..6_u8, any::<u8>()), 0..4),
     ) {
         let mut body = written(&boundary, &parts).unwrap_or_default();
         for (at, how, b) in damage {
@@ -162,6 +162,8 @@ proptest! {
                 2 => body.insert(at, b),
                 3 => body.insert(at, b"\r\n-;\"= :\\"[usize::from(b) % 9]),
                 4 if b < 64 => body.truncate(at),
+                // Also in a head, which no delimiter ends.
+                5 => { body.splice(at..at, format!("\r\n--{boundary}").into_bytes()); }
                 _ => {}
             }
         }

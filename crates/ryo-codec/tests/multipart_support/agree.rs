@@ -141,7 +141,7 @@ const BOUNDARIES: [&str; 8] = [
     "X",
     "-",
     "--",
-    "a b",
+    "a:b c",
     "----WebKitFormBoundary7MA4YWxkTrZu0gW",
     "=/:?,.()'+_",
     "XX--XX",

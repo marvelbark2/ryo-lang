@@ -98,7 +98,7 @@ pub fn read(boundary: &str, body: &[u8]) -> Result<Vec<(String, Value)>, Bad> {
         }
 
         // The head.
-        let head = match read_head(&text[at..]) {
+        let head = match read_head(&text[at..], &delimiter[2..]) {
             Ok(head) => head,
             Err(Some(e)) => return Err(bad(e.what, Some(at + e.shown))),
             Err(None) => return Err(bad(Wrong::Malformed, None)),
@@ -203,7 +203,8 @@ struct Head {
 }
 
 /// The head that `text` begins with. An error of `None` is that it has no end.
-fn read_head(text: &[u8]) -> Result<Head, Option<Found>> {
+/// None of its lines begins with `never`.
+fn read_head(text: &[u8], never: &[u8]) -> Result<Head, Option<Found>> {
     let len = match text.starts_with(b"\r\n") {
         true => Some(2),
         false => find(text, 0, b"\r\n\r\n").map(|at| at + 4),
@@ -232,6 +233,10 @@ fn read_head(text: &[u8]) -> Result<Head, Option<Found>> {
         let line_end = find(seen, begin, b"\r\n");
         let end = line_end.unwrap_or(seen.len());
         let line = &seen[begin..end];
+        if line.starts_with(never) {
+            let shown = begin + never.len() - 1;
+            errors.push(found(Wrong::Malformed, shown, begin));
+        }
         let line = match std::str::from_utf8(line) {
             Ok(line) => line,
             Err(e) => std::str::from_utf8(&line[..e.valid_up_to()]).unwrap(),

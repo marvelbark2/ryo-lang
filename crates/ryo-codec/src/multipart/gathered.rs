@@ -49,6 +49,18 @@ impl Gathered {
         Ok(())
     }
 
+    /// Makes room for `len` more bytes, of at most `most` that can still come.
+    /// What there is doubles, so that it is seldom copied, but never beyond
+    /// what the text can have in the end.
+    pub(super) fn reserve(&mut self, len: usize, most: usize) {
+        let has = self.text.len() + self.held;
+        let room = self.text.capacity();
+        if has + len > room {
+            let room = (2 * room).clamp(has + len, has + most);
+            self.text.reserve_exact(room - self.text.len());
+        }
+    }
+
     /// The byte that comes next is a character of its own, so the one before
     /// has to be whole.
     pub(super) fn whole(&self) -> Result<(), BadRequest> {
@@ -61,6 +73,12 @@ impl Gathered {
     /// The characters so far.
     pub(super) fn text(&self) -> &str {
         &self.text
+    }
+
+    /// How many bytes it has memory for.
+    #[cfg(test)]
+    pub(super) fn room(&self) -> usize {
+        self.text.capacity()
     }
 
     /// Begins again, in the same memory.
@@ -94,6 +112,41 @@ mod tests {
                 assert_eq!(gathered.into_text(), text, "cut at {i} and {j}");
             }
         }
+    }
+
+    /// Twice as much each time, and at the end only what can still come.
+    #[test]
+    fn the_room_for_a_text_grows_up_to_what_it_can_have() {
+        const MOST: usize = 100_000;
+        let mut gathered = Gathered::default();
+        let mut rooms = vec![0];
+        let mut has = 0;
+        for piece in "aé€".as_bytes().iter().cycle().take(MOST) {
+            gathered.reserve(1, MOST - has);
+            gathered.push(&[*piece]).unwrap();
+            has += 1;
+            let room = gathered.room();
+            assert!(
+                (has - gathered.held..=MOST).contains(&room),
+                "{room} for {has}"
+            );
+            if rooms.last() != Some(&room) {
+                rooms.push(room);
+            }
+        }
+        assert_eq!(rooms.last(), Some(&MOST));
+        assert!(rooms.len() < 25, "{rooms:?}");
+    }
+
+    #[test]
+    fn a_text_that_is_complete_has_no_room_to_grow() {
+        let mut gathered = Gathered::default();
+        for n in 0..1_000 {
+            gathered.reserve(1, 1_000_000 - n);
+            gathered.push(b"a").unwrap();
+        }
+        assert!(gathered.room() > 1_000);
+        assert_eq!(gathered.into_text().capacity(), 1_000);
     }
 
     #[test]

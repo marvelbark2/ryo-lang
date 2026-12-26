@@ -209,6 +209,81 @@ mod tests {
         }
     }
 
+    /// Runs each job where it is handed in.
+    #[cfg(unix)]
+    struct Here;
+
+    #[cfg(unix)]
+    impl Blocking for Here {
+        fn run(&self, job: Box<dyn FnOnce() + Send>) {
+            job();
+        }
+    }
+
+    /// A new directory of a test, which goes with all that is in it.
+    #[cfg(unix)]
+    struct Dir(std::path::PathBuf);
+
+    #[cfg(unix)]
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Neither a file that is there is opened nor one behind a link made.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_exists_is_never_opened() {
+        let dir = with_new_name(|name| {
+            let dir = std::env::temp_dir().join(name);
+            std::fs::create_dir(&dir).map(|()| Dir(dir))
+        });
+        let dir = dir.unwrap();
+        let [taken, link, target] = ["taken", "link", "target"].map(|name| dir.0.join(name));
+        std::fs::write(&taken, "mine").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        for path in [&taken, &link] {
+            let made = system::create(path).map_err(|e| e.kind());
+            assert_eq!(made.err(), Some(io::ErrorKind::AlreadyExists));
+        }
+        assert_eq!(std::fs::read(&taken).unwrap(), b"mine");
+        assert!(!target.exists());
+    }
+
+    /// The same on every Unix; `tests/multipart_read.rs` looks from outside,
+    /// which only Linux allows. The `umask` can take rights from the owner too.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_has_no_name_and_is_the_owners_alone() {
+        use std::os::unix::fs::MetadataExt;
+        let kept = Kept::new(&std::env::temp_dir(), Arc::new(Here)).unwrap();
+        let metadata = kept.file().metadata().unwrap();
+        assert_eq!((metadata.nlink(), metadata.mode() & 0o7177), (0, 0));
+    }
+
+    /// Someone else can cut the file, by its descriptor. A read that finds too
+    /// little has failed, and gives no bytes that nobody has sent.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_behind_the_end_of_the_file_fails() {
+        let kept = Arc::new(Kept::new(&std::env::temp_dir(), Arc::new(Here)).unwrap());
+        kept.write(&[7; 100], 0).unwrap();
+        kept.file().set_len(60).unwrap();
+        let read = |at, len| {
+            let mut read = std::pin::pin!(kept.clone().read(at, len));
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            match read.as_mut().poll(&mut cx) {
+                std::task::Poll::Ready(read) => read.map_err(|e| e.kind()),
+                std::task::Poll::Pending => panic!("its job has run"),
+            }
+        };
+        assert_eq!(read(10, 50), Ok(vec![7; 50]));
+        for (at, len) in [(10, 51), (59, 2), (60, 1), (90, 10)] {
+            assert_eq!(read(at, len), Err(io::ErrorKind::UnexpectedEof));
+        }
+    }
+
     #[test]
     fn a_fault_says_what_was_done_and_what_kind_of_error_came() {
         let e = io::Error::new(io::ErrorKind::StorageFull, "/secret/path");

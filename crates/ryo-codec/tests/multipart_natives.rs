@@ -184,6 +184,66 @@ fn a_file_is_read_in_blocks_while_the_task_waits() {
     }
 }
 
+/// The value has its whole length from the start: one that grew would be there
+/// twice each time that it moves.
+#[test]
+fn a_file_is_read_into_one_value() {
+    let dir = Dir::new("once");
+    let file = noise(700_000, 10);
+    let body = Form::new().file("a", "b", &file).end();
+    let storage = dir.storage(Arc::new(AtOnce::default()), 1 << 16);
+    let form = read_in(&body, 50_000, &storage).unwrap();
+    let (descs, id) = upload_table();
+    let region = Region::new();
+    let mut host = TestHost::over(&region, &descs);
+    let mut cx = NativeCx::new(&mut host);
+    let files = RegionHost::new(&region, &descs);
+    let upload = form.files(&files, &descs[id])(0).unwrap();
+    let before = region.stats().allocated;
+    let (v, waits) = bytes_of(call::<Bytes>(&mut cx, &[&upload], DescId::BYTES, || ()));
+    assert_eq!((v.val().bytes() == Some(&file[..]), waits), (true, 3));
+    assert_eq!(region.stats().allocated - before, 1);
+}
+
+/// Two calls for one upload, as two branches of a `parallel` make them: their
+/// blocks come in turns, and neither gets one of the other.
+#[test]
+fn two_calls_read_one_upload_at_the_same_time() {
+    let dir = Dir::new("together");
+    let file = noise(700_000, 9);
+    let body = Form::new().file("a", "b", &file).end();
+    let blocking = Arc::new(WhenTold::default());
+    let storage = dir.storage(blocking.clone(), 1 << 16);
+    let delimiter = delimiter();
+    let mut reading = Driven::new(read(Script::chunks(&body, 1 << 16), &delimiter, &storage));
+    let form = reading.end_with(|| blocking.all()).unwrap();
+    inside(&form, |cx, object| {
+        let upload = object(0);
+        let args = [CallArg::owned(&upload)];
+        let types = || CallTypes::NONE.with_result(DescId::BYTES);
+        let mut calls = [(); 2].map(|()| cx.call_native_with::<Bytes>(&args, types()).unwrap());
+        // Three blocks each. The second call is always the one that goes first.
+        for _ in 0..3 {
+            let waits = calls.map(|called| match called {
+                Called::Waiting(call) => Driven::new(call.wait()),
+                called => panic!("{called:?}"),
+            });
+            let [mut a, mut b] = waits;
+            assert!(b.go().is_pending() && a.go().is_pending());
+            assert_eq!(blocking.waiting(), 2);
+            blocking.all();
+            let b = cx.resume(b.end());
+            calls = [cx.resume(a.end()), b];
+        }
+        for called in calls {
+            let Called::Done(Value::Obj(v)) = called else {
+                panic!("{called:?}");
+            };
+            assert!(v.val().bytes() == Some(&file[..]));
+        }
+    });
+}
+
 /// What a native does for `req.body()`.
 struct Body;
 

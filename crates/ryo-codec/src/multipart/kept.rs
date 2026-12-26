@@ -78,6 +78,12 @@ impl Content {
         }
     }
 
+    /// Where the body is that it is a range of.
+    #[cfg(test)]
+    pub(super) fn place(&self) -> &Place {
+        &self.place
+    }
+
     /// All of it, if it is in memory.
     pub(super) fn in_memory(&self) -> Option<&[u8]> {
         match &self.place {
