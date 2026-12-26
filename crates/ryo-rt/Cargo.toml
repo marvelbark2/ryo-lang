@@ -85,3 +85,10 @@ harness = false
 [[bench]]
 name = "task"
 harness = false
+
+# T-RT-10: what an item of a stream costs from Rust to Rust (bound: 300 ns),
+# from a source, through a `map`, and as a program sends and reads it
+# (criterion).
+[[bench]]
+name = "stream"
+harness = false
