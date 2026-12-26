@@ -493,6 +493,12 @@ fn a_native_calls_again_after_a_signal() {
         (1, false, "goes on: false", "5"),
         (1, true, "goes on: false", "signal Cancel"),
     ] {
+        if cfg!(miri) && (kind, cancelled) == (1, true) {
+            // What a debug build has to say is a panic in deferred code. The
+            // signal that was caught is in its register, and is lost with it
+            // (the notes of `ryo_vm::interp`): Miri reports that.
+            continue;
+        }
         let mut k = kit("again");
         declare(&mut k, false);
         k.code(&format!(

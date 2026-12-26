@@ -26,6 +26,12 @@ use crate::native::Natives;
 /// every lifetime ([`Loaded::lend`]), and nothing here gives away a reference
 /// that outlives the borrow of `self`.
 ///
+/// The program has a place of its own as well, in a box. A reference that a
+/// function is given, also as a field of a value, has to be good until that
+/// function returns. If a `Loaded` had the references of its program among its
+/// own fields, a function that takes one and drops it, as `drop` does, would
+/// free what they refer to too early.
+///
 /// ```
 /// fn shared<T: Send + Sync>() {}
 /// shared::<ryo_vm::backend::Loaded>();
@@ -43,12 +49,14 @@ use crate::native::Natives;
 ///
 /// - **Each value with a count of the heap**: a value of a constant is one word
 ///   in a frame, and is read by most instructions that touch one.
+/// - **A `Loaded` that is made in an [`Arc`]**, so that nobody is ever given one
+///   by value: whoever loads sets the `let`s first, and may give up.
 /// - **An owner that reads the image and makes the values itself**: that is the
 ///   work of who loads, who also knows the opaque types, the settings and how to
 ///   report what is wrong.
 pub struct Loaded {
     // Dropped in the order in which they stand here.
-    program: Program<'static>,
+    program: Box<Program<'static>>,
     lets: Arc<Lets<'static>>,
     _constants: Arc<[Frozen<'static>]>,
     heap: Arc<FrozenHeap<'static>>,
@@ -141,7 +149,7 @@ impl Loaded {
             )
         };
         Ok(Loaded {
-            program,
+            program: Box::new(program),
             lets,
             _constants: values,
             heap,
