@@ -1,0 +1,3 @@
+let names = atom([" Ida", "Bo "])
+
+pub fn outcome() -> [str] { names.update(xs => xs.map(trim)) }

@@ -1,0 +1,7 @@
+# The mistake is at 5:21: the call of tides.report.
+kind = "reject"
+title = "a post that may be repeated is still not for a context"
+rules = ["R-12.7-2", "R-10.2-T1-6"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

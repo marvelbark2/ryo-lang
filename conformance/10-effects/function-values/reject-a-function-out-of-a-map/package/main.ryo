@@ -1,0 +1,12 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn priced(rules: map<str, (int) -> int>, size: str, n: int) -> int {
+  let found = rules[size]
+  if found == null { n } else { found(n) }
+}
+
+let start = priced(["small": n => n + 1], "small", 5)
+
+pub fn outcome() -> int { priced(["large": watched], "large", start) }

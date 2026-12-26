@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an entry is put into a list by a call that yields nothing"
+rules = ["R-7.2-4", "R-6.2-3"]
+issues = ["SFI-65"]

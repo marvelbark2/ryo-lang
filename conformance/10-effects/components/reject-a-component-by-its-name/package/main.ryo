@@ -1,0 +1,7 @@
+let shown = atom(0)
+
+fn Tag(word: str) -> html { <i>{word} {shown.update(n => n + 1)}</i> }
+
+context tags: html { <p>{["old", "new"].map(Tag)}</p> }
+
+pub fn outcome() -> html { tags }

@@ -1,0 +1,13 @@
+[package]
+name = "case"
+edition = "1"
+
+[app]
+origin = "http://case.test"
+secret = "conformance-suite-secret-0123456789abcdef"
+
+[database]
+url = "env:DATABASE_URL"
+
+[mail]
+url = "smtp://post.case.test"

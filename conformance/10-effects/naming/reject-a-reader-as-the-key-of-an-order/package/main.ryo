@@ -1,0 +1,7 @@
+let names = atom(["Ida", "Bo", "Eva"])
+
+let places = atom(["Ida": 3, "Bo": 1])
+
+fn rank(name: str) -> int { places.get()[name] ?? 9 }
+
+pub fn outcome() -> [str] { names.update(xs => xs.sorted_by(rank)) }

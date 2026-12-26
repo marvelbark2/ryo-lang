@@ -1,0 +1,3 @@
+let greet = (to: str) => mail.send(to: to, subject: "Good morning", body: "The desk opens.")
+
+pub fn begin() -> void { greet("crew@case.test") }

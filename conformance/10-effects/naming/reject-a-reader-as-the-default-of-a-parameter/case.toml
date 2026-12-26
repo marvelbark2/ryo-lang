@@ -1,0 +1,8 @@
+# The mistake is at 5:12: the call of berths, whose second argument is left out.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "the default of a parameter counts where the argument is left out"
+rules = ["R-10.4-T1-4", "R-10.3-1", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

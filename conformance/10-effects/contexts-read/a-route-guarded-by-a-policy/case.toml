@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a route is guarded by the context that the policy of its table reads"
+rules = ["R-10.5-1", "R-12.10-1", "R-21.2-2"]
+needs = ["database"]

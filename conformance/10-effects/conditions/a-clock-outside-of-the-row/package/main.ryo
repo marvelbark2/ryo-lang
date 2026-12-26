@@ -1,0 +1,3 @@
+table Berth { number: int, free_from: time }
+
+pub fn outcome() -> int { Berth.where(b => b.free_from < now()).count() }

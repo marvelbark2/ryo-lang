@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a context fetches from another service"
+rules = ["R-12.7-2", "R-10.2-T1-5"]

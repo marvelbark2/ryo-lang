@@ -1,0 +1,11 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn next(n: int) -> int { n + 1 }
+
+fn first_of<T>(x: T, steps: [(T) -> int]) -> int { steps[0](x) }
+
+let start = first_of(5, [next])
+
+pub fn outcome() -> int { first_of(start, [watched]) }

@@ -1,0 +1,4 @@
+test "a word is no number" {
+  expect_throws(Invalid) { int.parse("seven") }
+  expect_eq(int.parse("7"), 7)
+}

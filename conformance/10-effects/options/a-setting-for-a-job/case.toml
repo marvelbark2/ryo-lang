@@ -1,0 +1,5 @@
+kind = "accept"
+title = "an option of a job comes from the environment"
+rules = ["R-12.8-P1", "R-22.2-T1-3", "R-10.2-T1-14"]
+issues = ["SFI-505"]
+needs = ["database"]

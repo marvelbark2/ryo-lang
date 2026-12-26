@@ -1,0 +1,3 @@
+let harbour: str = env("HARBOUR_NAME", default: "Quayside")
+
+pub fn sign() -> str { "Welcome to {harbour}" }

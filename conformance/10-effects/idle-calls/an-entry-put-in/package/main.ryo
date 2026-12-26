@@ -1,0 +1,6 @@
+pub fn outcome() -> [int] {
+  var boats = [3, 5]
+  boats.push(1)
+  boats.sort()
+  boats
+}

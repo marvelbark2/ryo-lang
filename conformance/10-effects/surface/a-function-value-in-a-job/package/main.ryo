@@ -1,0 +1,15 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn timed(n: int) -> int { n + now().civil().hour }
+
+fn twice(f: (int) -> int, n: int) -> int { f(f(n)) }
+
+fn first_of(steps: [(int) -> int], n: int) -> int { steps[0](n) }
+
+job by_name() { log.info("{twice(watched, 5)} {twice(timed, 5)}") }
+
+job by_parameter() { log.info("{twice(n => n + 1, 5)}") }
+
+job by_value() { log.info("{first_of([n => n + 1], 5)}") }

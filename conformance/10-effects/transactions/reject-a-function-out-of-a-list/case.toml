@@ -1,0 +1,8 @@
+# The mistake is at 9:5: the call of an entry of the list.
+# R-19.4-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a function out of a list is not called in a transaction if one of its type calls out"
+rules = ["R-10.4-T1-2", "R-10.3-4", "R-19.4-1", "R-10.2-T1-7"]
+
+[expect]
+rejected_by = ["R-10.4-T1-2"]

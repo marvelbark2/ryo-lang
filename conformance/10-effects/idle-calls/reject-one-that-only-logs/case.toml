@@ -1,0 +1,7 @@
+# The mistake is at 7:3: the call of noted.
+kind = "reject"
+title = "a function that yields a number and only logs is not called for nothing"
+rules = ["R-7.2-4", "R-10.2-P2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

@@ -1,0 +1,7 @@
+# The mistake is at 2:20: the call of trim in the block.
+kind = "reject"
+title = "a block that is to yield nothing does not end in an idle call"
+rules = ["R-7.2-4", "R-7.2-2", "R-5.11-T1-10"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

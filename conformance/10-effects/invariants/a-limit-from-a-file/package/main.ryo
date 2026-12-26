@@ -1,0 +1,8 @@
+let most = int.parse(fs.read_text("limit.txt").trim())
+
+type Load {
+  kilos: int
+  require kilos <= most else "too heavy"
+}
+
+pub fn outcome() -> int { Load(kilos: 3).kilos }

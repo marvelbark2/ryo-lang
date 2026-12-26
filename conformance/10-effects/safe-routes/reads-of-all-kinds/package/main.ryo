@@ -1,0 +1,9 @@
+table Member { name: str(1..80) }
+
+let closed = atom(false)
+
+get "/desk" with { public: true } {
+  let tide = http.get("https://tides.example/today").status
+  let notice = fs.read_text("notice.txt")
+  "{closed.get()} {now().civil().hour} {tide} {notice} {Member.count()}"
+}

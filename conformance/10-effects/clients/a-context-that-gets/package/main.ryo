@@ -1,0 +1,7 @@
+client tides with { base: "https://tides.example" } {
+  fn level(pier: str) -> int = get "/levels/{pier}"
+}
+
+context tide: int { tides.level("east") }
+
+pub fn outcome() -> int { tide }

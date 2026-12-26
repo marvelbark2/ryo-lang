@@ -1,0 +1,6 @@
+job sweep(pier: int) { log.info("pier {pier} is swept") }
+
+get "/tides" with { public: true } {
+  sweep.enqueue(4)
+  "high"
+}

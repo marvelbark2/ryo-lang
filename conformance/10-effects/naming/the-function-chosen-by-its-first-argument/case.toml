@@ -1,0 +1,3 @@
+kind = "accept"
+title = "of two functions of one name the one that is called counts"
+rules = ["R-10.3-2", "R-4.6-3", "R-10.4-T1-4"]

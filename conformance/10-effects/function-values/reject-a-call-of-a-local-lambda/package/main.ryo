@@ -1,0 +1,12 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn first_level(n: int) -> int {
+  let raise = (m: int) => m + 1
+  raise(n)
+}
+
+let start = first_level(5)
+
+pub fn outcome() -> [int] { [start].map(watched) }

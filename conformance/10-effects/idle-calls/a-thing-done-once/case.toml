@@ -1,0 +1,5 @@
+kind = "accept"
+title = "whether a block ran need not be asked"
+rules = ["R-7.2-4", "R-19.8-P1", "R-10.2-T1-2"]
+issues = ["SFI-71"]
+needs = ["database"]

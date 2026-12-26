@@ -1,0 +1,9 @@
+context length: int { from_width() }
+
+context width: int { from_length() }
+
+fn from_width() -> int { width * 2 }
+
+fn from_length() -> int { length + 1 }
+
+pub fn outcome() -> int { length }

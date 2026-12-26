@@ -1,0 +1,8 @@
+# The mistake is at 10:1: the route, which reads no context.
+kind = "reject"
+title = "a route is not guarded by a policy that it switches off"
+rules = ["R-12.10-1", "R-10.5-1", "R-21.5-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.10-1"]

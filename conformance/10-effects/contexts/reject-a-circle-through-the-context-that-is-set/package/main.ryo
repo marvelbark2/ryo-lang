@@ -1,0 +1,5 @@
+context deck: int { with_context(berth: 2) { berth } }
+
+context berth: int { deck + 1 }
+
+pub fn outcome() -> int { deck }

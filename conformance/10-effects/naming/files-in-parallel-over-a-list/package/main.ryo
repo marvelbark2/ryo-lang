@@ -1,0 +1,3 @@
+let pages = ["a.txt", "b.txt"].parallel_map { fs.read_text(it) }
+
+pub fn outcome() -> [str] { pages }

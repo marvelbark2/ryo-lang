@@ -1,0 +1,10 @@
+type Bell { strokes: int }
+
+let bells = broadcast(Bell)
+
+let strokes = if true {
+  bells.publish(Bell(strokes: 8))
+  8
+} else { 0 }
+
+pub fn outcome() -> int { strokes }

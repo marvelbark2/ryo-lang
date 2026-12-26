@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a let of a module may hand an atom on without reading it"
+rules = ["R-10.2-T1-8", "R-10.4-T1-4"]

@@ -1,0 +1,3 @@
+let water = atom(3)
+
+pub fn level(boats: int) -> int { water.get() + boats }

@@ -1,0 +1,13 @@
+type Step { name: str, run: (int) -> int }
+
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn less(n: int) -> int { n - 1 }
+
+fn result(step: Step, n: int) -> int { step.run(n) }
+
+let start = result(Step(name: "double", run: n => n * 2), 5)
+
+pub fn outcome() -> int { result(Step(name: "less", run: less), start) + watched(1) }

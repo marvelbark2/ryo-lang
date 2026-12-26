@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn each(xs: [int], f: (int) -> int) -> [int] { xs.map(x => f(x) + 1) }
+
+let start = each([1, 2], n => n * 2)
+
+pub fn outcome() -> [int] { start + each([3], watched) }

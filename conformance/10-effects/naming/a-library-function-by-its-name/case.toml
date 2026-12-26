@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function of the library without effects may be given to map in an update"
+rules = ["R-10.3-2", "R-10.4-T1-5"]

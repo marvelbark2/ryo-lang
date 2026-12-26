@@ -1,0 +1,3 @@
+context tide: int { http.send("GET", "https://tides.example/today").status }
+
+pub fn outcome() -> int { tide }

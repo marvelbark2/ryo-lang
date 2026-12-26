@@ -1,0 +1,3 @@
+kind = "accept"
+title = "who calls a parameter of an open type is not charged for it"
+rules = ["R-10.3-P2", "R-10.4-T1-4"]

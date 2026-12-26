@@ -1,0 +1,8 @@
+# The mistake is at 3:45: the call of http.send.
+# R-11.7-2 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "the function of an update sends nothing to another service"
+rules = ["R-10.4-T1-5", "R-11.7-2", "R-10.2-T1-7"]
+
+[expect]
+rejected_by = ["R-10.4-T1-5"]

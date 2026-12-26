@@ -1,0 +1,6 @@
+fn noted(boats: int) { log.info("{boats} boats") }
+
+pub fn outcome() -> int {
+  noted(3)
+  4
+}

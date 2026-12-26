@@ -1,0 +1,6 @@
+type Docked { ship: str }
+
+on Docked (d) {
+  let hour = () => now().civil().hour
+  if d.ship == "Ada" { log.info(fs.read_text("ada.txt")) }
+}

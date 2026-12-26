@@ -1,0 +1,8 @@
+# The mistake is at 1:13: the call of http.send.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "the first value of a let is not the answer to something sent"
+rules = ["R-10.4-T1-4", "R-11.2-1", "R-10.2-T1-7"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

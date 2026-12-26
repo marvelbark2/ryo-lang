@@ -1,0 +1,5 @@
+pub fn down(n: int) -> int { if n <= 0 { 0 } else { stairs.up(n - 2) } }
+
+let last_step = down(9)
+
+pub fn outcome() -> int { last_step }

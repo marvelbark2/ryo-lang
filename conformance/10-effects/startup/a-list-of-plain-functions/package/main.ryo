@@ -1,0 +1,7 @@
+fn trimmed(name: str) -> str { name.trim() }
+
+fn shouted(name: str) -> str { name.upper() }
+
+let steps = [trimmed, shouted]
+
+pub fn outcome() -> int { steps.len() }

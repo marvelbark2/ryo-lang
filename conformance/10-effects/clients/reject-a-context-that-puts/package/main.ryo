@@ -1,0 +1,7 @@
+client tides with { base: "https://tides.example" } {
+  fn mark(pier: str) -> int = put "/marks/{pier}"
+}
+
+context tide: int { tides.mark("east") }
+
+pub fn outcome() -> int { tide }

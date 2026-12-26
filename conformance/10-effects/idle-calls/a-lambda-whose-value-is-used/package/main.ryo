@@ -1,0 +1,6 @@
+pub fn outcome(names: [str]) -> [str] {
+  names.map(name => {
+    log.info(name)
+    name.trim()
+  })
+}

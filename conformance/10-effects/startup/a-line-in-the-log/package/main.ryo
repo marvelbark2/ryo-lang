@@ -1,0 +1,9 @@
+fn first_ticket() -> int {
+  log.info("the desk opens")
+  metrics.count("openings")
+  100
+}
+
+let ticket = first_ticket()
+
+pub fn next_ticket() -> int { ticket + 1 }

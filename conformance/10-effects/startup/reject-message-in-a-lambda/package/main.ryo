@@ -1,0 +1,7 @@
+type Bell { strokes: int }
+
+let bells = broadcast(Bell)
+
+let ring = (strokes: int) => bells.publish(Bell(strokes: strokes))
+
+pub fn noon() -> void { ring(12) }

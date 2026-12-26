@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function that updates an atom may write what the update yields"
+rules = ["R-10.4-T1-5", "R-11.7-2"]

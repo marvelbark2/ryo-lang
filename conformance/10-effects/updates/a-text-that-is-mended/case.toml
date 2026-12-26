@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the function of an update may call any function that only computes"
+rules = ["R-10.4-T1-5", "R-11.7-2"]

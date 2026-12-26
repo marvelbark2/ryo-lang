@@ -1,0 +1,5 @@
+table Berth { number: int }
+
+context berths: int { sql"select number from berth".run() }
+
+pub fn outcome() -> int { berths }

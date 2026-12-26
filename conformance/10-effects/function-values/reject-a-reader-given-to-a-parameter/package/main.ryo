@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn twice(f: (int) -> int, n: int) -> int { f(f(n)) }
+
+let start = twice(watched, 5)
+
+pub fn outcome() -> int { start }

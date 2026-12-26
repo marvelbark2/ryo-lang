@@ -1,0 +1,7 @@
+# The mistake is at 4:18: the call of doubled in the branch.
+kind = "reject"
+title = "a branch whose value nobody uses does not hold an idle call"
+rules = ["R-7.2-4", "R-7.2-2", "R-7.2-3"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

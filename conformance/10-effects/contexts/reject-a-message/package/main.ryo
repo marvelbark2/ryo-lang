@@ -1,0 +1,12 @@
+type Bell { strokes: int }
+
+let bells = topic(Bell, key: str)
+
+fn heard(pier: str) -> str {
+  bells.publish(pier, Bell(strokes: 1))
+  pier
+}
+
+context quay: str { heard("east") }
+
+pub fn outcome() -> str { quay }

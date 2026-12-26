@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a component in markup reads an atom for the context that holds the markup"
+rules = ["R-14.5-5", "R-10.3-2", "R-12.7-2"]

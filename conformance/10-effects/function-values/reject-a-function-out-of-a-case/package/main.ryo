@@ -1,0 +1,16 @@
+enum Fee { flat(amount: int), counted(f: (int) -> int) }
+
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn due(fee: Fee, n: int) -> int {
+  match fee {
+    .flat(amount) => amount
+    .counted(f) => f(n)
+  }
+}
+
+let start = due(.counted(f: n => n + 1), 5)
+
+pub fn outcome() -> int { due(.counted(f: watched), start) }

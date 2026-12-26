@@ -1,0 +1,3 @@
+fn doubled(boats: int) -> int { boats * 2 }
+
+pub fn outcome(boats: int) -> void { doubled(boats) }

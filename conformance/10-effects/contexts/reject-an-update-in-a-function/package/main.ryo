@@ -1,0 +1,7 @@
+let numbers = atom(100)
+
+fn next_number() -> int { numbers.update(n => n + 1) }
+
+context ticket: int { next_number() }
+
+pub fn outcome() -> int { ticket }

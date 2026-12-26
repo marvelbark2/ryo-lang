@@ -1,0 +1,3 @@
+let lane = random.int(1, 8)
+
+pub fn draw() -> int { lane }

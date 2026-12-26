@@ -1,0 +1,10 @@
+fn ring(tower: int) -> int { http.send("POST", "https://bells.example/{tower}").status }
+
+fn next(tower: int) -> int { tower + 1 }
+
+pub fn bells() -> [int] { [1, 2].map(ring) }
+
+post "/bell" with { public: true } {
+  let steps = [next]
+  "{steps[0](1)}"
+}

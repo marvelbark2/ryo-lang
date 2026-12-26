@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a lambda that only computes may lie unused in a function"
+rules = ["R-10.3-3", "R-10.4-T1-4"]

@@ -1,0 +1,7 @@
+context visitor: str { req.header("x-visitor") ?? "nobody" }
+
+job greet(name: str) {
+  with_context(visitor: name) { log.info("good morning, {visitor}") }
+}
+
+job plan() { greet.enqueue("Ida") }

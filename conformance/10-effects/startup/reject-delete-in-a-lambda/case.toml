@@ -1,0 +1,9 @@
+# The mistake is at 3:23: the name Member inside the lambda.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a let of a module does not hold a lambda that deletes rows"
+rules = ["R-10.4-T1-4", "R-11.2-1", "R-10.2-T1-2", "R-10.3-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

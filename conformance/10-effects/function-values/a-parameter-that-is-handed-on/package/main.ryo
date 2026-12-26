@@ -1,0 +1,11 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn twice(f: (int) -> int, n: int) -> int { f(f(n)) }
+
+fn four_times(f: (int) -> int, n: int) -> int { twice(f, twice(f, n)) }
+
+let start = four_times(n => n + 1, 5)
+
+pub fn outcome() -> int { start + four_times(watched, 5) }

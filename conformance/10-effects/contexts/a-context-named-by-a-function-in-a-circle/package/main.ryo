@@ -1,0 +1,9 @@
+context lowest: int { 0 }
+
+fn down(n: int) -> int { if n <= lowest { n } else { up(n - 2) } }
+
+fn up(n: int) -> int { if n <= lowest { n } else { down(n + 1) } }
+
+context landing: int { down(5) }
+
+pub fn outcome() -> int { landing }

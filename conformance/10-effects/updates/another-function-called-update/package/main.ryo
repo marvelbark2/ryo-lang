@@ -1,0 +1,7 @@
+type Shelf { books: int }
+
+let spare = atom(2)
+
+fn update(shelf: Shelf, f: (int) -> int) -> int { f(shelf.books) }
+
+pub fn outcome() -> int { Shelf(books: 3).update(n => n + spare.get()) }

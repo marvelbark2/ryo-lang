@@ -1,0 +1,7 @@
+let gauge = atom(1)
+
+let opened = now()
+
+fn since(n: int) -> int { n + opened.civil().hour }
+
+pub fn outcome() -> int { gauge.update(since) }

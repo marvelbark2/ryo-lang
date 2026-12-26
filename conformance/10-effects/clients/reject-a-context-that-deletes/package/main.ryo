@@ -1,0 +1,12 @@
+client tides with { base: "https://tides.example" } {
+  fn clear(pier: str) = delete "/marks/{pier}"
+}
+
+fn cleared() -> str {
+  tides.clear("east")
+  "east"
+}
+
+context quay: str { cleared() }
+
+pub fn outcome() -> str { quay }

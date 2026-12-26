@@ -1,0 +1,6 @@
+let marker = if true {
+  fs.write("opened.txt", "yes".bytes())
+  "opened.txt"
+} else { "" }
+
+pub fn outcome() -> str { marker }

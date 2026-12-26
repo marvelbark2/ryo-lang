@@ -1,0 +1,7 @@
+# The mistake is at 1:23: the command that is run.
+kind = "reject"
+title = "the body of a context runs no program"
+rules = ["R-12.7-2", "R-10.2-T1-13"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

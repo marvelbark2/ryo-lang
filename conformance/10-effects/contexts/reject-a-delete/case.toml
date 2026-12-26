@@ -1,0 +1,8 @@
+# The mistake is at 3:24: the call of tidied, which deletes.
+kind = "reject"
+title = "the body of a context deletes no rows"
+rules = ["R-12.7-2", "R-10.2-T1-2", "R-10.3-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

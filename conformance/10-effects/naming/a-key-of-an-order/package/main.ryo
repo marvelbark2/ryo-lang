@@ -1,0 +1,7 @@
+let names = atom(["Ida", "Bo", "Eva"])
+
+fn length(name: str) -> int { name.len() }
+
+pub fn outcome() -> [str] {
+  names.update(xs => xs.sorted_by(length).filter(x => x.len() > 1))
+}

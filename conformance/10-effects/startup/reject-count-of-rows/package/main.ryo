@@ -1,0 +1,5 @@
+table Member { name: str(1..80) }
+
+let members = Member.count()
+
+pub fn outcome() -> int { members }

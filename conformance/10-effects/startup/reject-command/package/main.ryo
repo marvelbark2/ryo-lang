@@ -1,0 +1,3 @@
+let release = sh"uname -r".run().out.text()
+
+pub fn outcome() -> str { release }

@@ -1,0 +1,8 @@
+# The mistake is at 1:46: the name berth inside the block that sets it.
+kind = "reject"
+title = "a context that is set for a block still counts as read there"
+rules = ["R-12.7-2", "R-10.5-1", "R-12.7-5"]
+issues = ["SFI-262"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

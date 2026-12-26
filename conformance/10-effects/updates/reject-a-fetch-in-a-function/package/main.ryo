@@ -1,0 +1,5 @@
+let level = atom(0)
+
+fn tide() -> int { int.parse(http.get("https://tides.example/now").body.text()) }
+
+pub fn outcome() -> int { level.update(old => tide()) }

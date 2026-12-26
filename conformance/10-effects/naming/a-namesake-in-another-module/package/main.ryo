@@ -1,0 +1,5 @@
+fn level(boats: int) -> int { boats * 2 }
+
+let first_level = level(4)
+
+pub fn outcome() -> int { first_level + dock.level(1) }

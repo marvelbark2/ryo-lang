@@ -1,0 +1,8 @@
+# The mistake is at 9:45: the call of skip_one, in the same circle.
+# R-11.7-2 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a circle has one set of effects, wherever it is entered"
+rules = ["R-10.4-T1-5", "R-10.3-2", "R-10.2-T1-10"]
+
+[expect]
+rejected_by = ["R-10.4-T1-5"]

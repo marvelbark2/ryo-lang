@@ -1,0 +1,6 @@
+type Offer {
+  ends: time
+  require ends > now() else "over"
+}
+
+pub fn outcome() -> int { 1 }

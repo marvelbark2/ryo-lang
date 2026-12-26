@@ -1,0 +1,9 @@
+# The mistake is at 5:31: the call of tries, which runs a program.
+kind = "reject"
+title = "an option of an event handler does not come from another program"
+rules = ["R-12.8-P1", "R-10.2-T1-13", "R-10.3-2"]
+issues = ["SFI-505"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

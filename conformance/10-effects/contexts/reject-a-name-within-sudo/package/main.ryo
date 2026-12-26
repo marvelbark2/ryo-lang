@@ -1,0 +1,13 @@
+table Berth {
+  number: int
+  town: str
+}
+
+context harbour: str {
+  let berths = sudo { helped() }
+  if berths > 0 { "east" } else { "west" }
+}
+
+fn helped() -> int { Berth.where(b => b.town == harbour).count() }
+
+pub fn outcome() -> str { harbour }

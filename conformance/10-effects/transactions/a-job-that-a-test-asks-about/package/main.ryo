@@ -1,0 +1,3 @@
+job ring() with { transaction: false } { http.send("POST", "https://bells.example/ring") }
+
+test "nobody rings" { expect_eq(jobs.waiting(ring), 0) }

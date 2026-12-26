@@ -1,0 +1,13 @@
+table Berth {
+  number: int
+  town: str
+
+  policy read = it.town == harbour
+}
+
+context harbour: str {
+  let berths = sudo { Berth.count() }
+  if berths > 0 { "east" } else { "west" }
+}
+
+pub fn outcome() -> str { harbour }

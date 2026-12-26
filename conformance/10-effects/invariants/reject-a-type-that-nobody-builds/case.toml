@@ -1,0 +1,7 @@
+# The mistake is at 3:18: the call of now.
+kind = "reject"
+title = "a condition is looked at though no value of the type is ever built"
+rules = ["R-5.4-6", "R-10.2-T1-10"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

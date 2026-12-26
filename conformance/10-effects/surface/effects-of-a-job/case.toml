@@ -1,0 +1,7 @@
+kind = "accept"
+title = "the effects of a job are listed in order"
+rules = ["R-10.1-2", "R-29.3-2", "R-10.2-T1-7", "R-10.2-T1-10", "R-10.2-T1-11"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

@@ -1,0 +1,6 @@
+context visitor: str { req.header("x-visitor") ?? "nobody" }
+
+job greet() {
+  let name = () => visitor
+  log.info("good morning")
+}

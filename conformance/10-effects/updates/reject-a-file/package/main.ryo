@@ -1,0 +1,3 @@
+let sign = atom("")
+
+pub fn outcome() -> str { sign.update(old => fs.read_text("sign.txt")) }

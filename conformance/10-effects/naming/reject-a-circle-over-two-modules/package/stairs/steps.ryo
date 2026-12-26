@@ -1,0 +1,3 @@
+let top = atom(20)
+
+pub fn up(n: int) -> int { if n > top.get() { n } else { down(n + 1) } }

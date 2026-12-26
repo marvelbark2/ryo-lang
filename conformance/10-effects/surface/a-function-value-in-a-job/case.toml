@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a job has the effects of all functions that a call through a value can mean"
+rules = ["R-10.3-4", "R-10.3-P2"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

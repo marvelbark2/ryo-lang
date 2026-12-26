@@ -1,0 +1,7 @@
+fn raised(n: int) -> int { n + 1 }
+
+pub fn outcome() -> int {
+  let steps = [raised, (n: int) => n * 2]
+  for step in steps { step(3) }
+  4
+}

@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the call of emit.
+kind = "reject"
+title = "the body of a context sends no event"
+rules = ["R-12.7-2", "R-10.2-T1-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

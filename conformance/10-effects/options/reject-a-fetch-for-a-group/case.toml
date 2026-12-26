@@ -1,0 +1,7 @@
+# The mistake is at 1:49: the call of http.get.
+kind = "reject"
+title = "an option of a group is not fetched"
+rules = ["R-12.8-P1", "R-10.2-T1-5"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

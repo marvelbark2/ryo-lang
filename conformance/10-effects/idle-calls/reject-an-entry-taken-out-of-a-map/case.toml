@@ -1,0 +1,8 @@
+# The mistake is at 3:3: the call of remove.
+kind = "reject"
+title = "an entry is not taken out of a map without using it"
+rules = ["R-7.2-4", "R-6.2-3"]
+issues = ["SFI-65"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

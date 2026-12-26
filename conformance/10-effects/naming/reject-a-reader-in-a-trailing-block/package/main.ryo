@@ -1,0 +1,5 @@
+let loads = atom([1, 2])
+
+let factor = atom(3)
+
+pub fn outcome() -> [int] { loads.update(xs => xs.map { it * factor.get() }) }

@@ -1,0 +1,4 @@
+pub fn outcome(names: [str]) -> int {
+  names.map(name => name.trim())
+  names.len()
+}

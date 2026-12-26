@@ -1,0 +1,3 @@
+let pages = atom(["a.txt", "b.txt"])
+
+pub fn outcome() -> [str] { pages.update(xs => xs.map(fs.read_text)) }

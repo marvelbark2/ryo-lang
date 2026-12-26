@@ -1,0 +1,8 @@
+# The mistake is at 5:46: the call of largest, which counts rows.
+kind = "reject"
+title = "an option of a route does not come from a function that asks the database"
+rules = ["R-12.8-P1", "R-10.2-T1-1", "R-10.3-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

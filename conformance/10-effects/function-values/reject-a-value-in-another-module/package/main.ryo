@@ -1,0 +1,7 @@
+type Step { name: str, run: (int) -> int }
+
+fn result(step: Step, n: int) -> int { step.run(n) }
+
+let start = result(Step(name: "double", run: n => n * 2), 5)
+
+pub fn outcome() -> int { start }

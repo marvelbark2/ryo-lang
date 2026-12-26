@@ -1,0 +1,3 @@
+let opened = now()
+
+pub fn age() -> duration { now() - opened }

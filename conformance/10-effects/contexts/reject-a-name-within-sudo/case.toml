@@ -1,0 +1,8 @@
+# The mistake is at 7:23: the call of helped, which reads harbour by its name.
+kind = "reject"
+title = "a block that switches policies off does not hide a context that is named in it"
+rules = ["R-12.7-2", "R-10.5-2", "R-10.5-P1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

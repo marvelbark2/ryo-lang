@@ -1,0 +1,4 @@
+pub fn outcome(key: str) -> int {
+  once(key) { log.info("the first time") }
+  4
+}

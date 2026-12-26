@@ -1,0 +1,8 @@
+type Package {
+  name: str
+  size: int
+  require size > 0 else "nothing in it"
+  require sh"which {name}".run().status == 0 else "not installed"
+}
+
+pub fn outcome() -> str { Package(name: "git", size: 1).name }

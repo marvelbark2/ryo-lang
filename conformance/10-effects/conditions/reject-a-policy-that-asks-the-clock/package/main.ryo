@@ -1,0 +1,8 @@
+table Berth {
+  number: int
+  free_from: time
+
+  policy read = it.free_from < now()
+}
+
+pub fn outcome() -> int { 1 }

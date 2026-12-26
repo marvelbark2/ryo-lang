@@ -1,0 +1,5 @@
+kind = "accept"
+title = "a job puts another one in the queue and reads none of its contexts"
+rules = ["R-22.1-2", "R-10.5-1", "R-12.7-6"]
+issues = ["SFI-82"]
+needs = ["database"]

@@ -1,0 +1,8 @@
+context length: () -> int { () => width }
+
+context width: int {
+  let read = length
+  read() + 1
+}
+
+pub fn outcome() -> int { width }

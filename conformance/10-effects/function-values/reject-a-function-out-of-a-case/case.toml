@@ -1,0 +1,8 @@
+# The mistake is at 14:13: the call of due, whose pattern binds a function.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a pattern takes a function out of a case and calls it"
+rules = ["R-10.4-T1-4", "R-10.3-4", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

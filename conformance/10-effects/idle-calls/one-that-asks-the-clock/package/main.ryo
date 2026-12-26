@@ -1,0 +1,4 @@
+pub fn outcome() -> int {
+  now()
+  4
+}

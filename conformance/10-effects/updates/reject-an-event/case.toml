@@ -1,0 +1,9 @@
+# The mistake is at 7:5: the call of emit.
+# R-11.7-2 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "the function of an update sends no event"
+rules = ["R-10.4-T1-5", "R-11.7-2", "R-10.2-T1-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-10.4-T1-5"]

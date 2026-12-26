@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a job stores a row and gives the column whose default reads the request"
+rules = ["R-10.5-1", "R-12.7-6"]
+needs = ["database"]

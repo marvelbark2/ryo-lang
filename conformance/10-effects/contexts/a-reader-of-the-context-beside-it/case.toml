@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function that reads a context is no part of its body"
+rules = ["R-12.7-2", "R-10.5-1"]

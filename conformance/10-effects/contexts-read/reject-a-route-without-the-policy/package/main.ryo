@@ -1,0 +1,13 @@
+context visitor: str { req.header("x-visitor") ?? throw Unauthorized() }
+
+table Berth {
+  number: int
+  owner: str
+
+  policy read = it.owner == visitor
+}
+
+get "/berths" {
+  let sum = sudo { Berth.count() }
+  "{sum} berths"
+}

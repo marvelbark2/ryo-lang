@@ -1,0 +1,15 @@
+type Boat { metres: int }
+
+type Lorry { tonnes: int }
+
+let toll = atom(5)
+
+fn fee(b: Boat) -> int { b.metres * 2 }
+
+fn fee(l: Lorry) -> int { l.tonnes * toll.get() }
+
+fn dues<T>(things: [T]) -> int { things.sum_of(x => x.fee()) }
+
+let first_dues = dues([Boat(metres: 7)])
+
+pub fn outcome() -> int { first_dues + dues([Lorry(tonnes: 2)]) }

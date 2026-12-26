@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn results(steps: [(int) -> int], n: int) -> [int] { steps.map(step => step(n)) }
+
+let start = results([n => n + 1, n => n * 2], 5)
+
+pub fn outcome() -> [int] { start + results([watched], 5) }

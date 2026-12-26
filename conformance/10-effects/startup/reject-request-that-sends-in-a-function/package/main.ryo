@@ -1,0 +1,5 @@
+fn announced() -> int { http.send("GET", "https://bells.example/ring").status }
+
+let reply = announced()
+
+pub fn outcome() -> int { reply }

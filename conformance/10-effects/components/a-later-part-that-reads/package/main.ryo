@@ -1,0 +1,5 @@
+let visitors = atom(3)
+
+fn Counter() -> html { <b>{visitors.get()}</b> }
+
+post "/desk" with { public: true, transaction: false } { <p>Welcome <Deferred of={Counter} /></p> }

@@ -1,0 +1,8 @@
+# The mistake is at 5:45: the name Tag, given to map.
+kind = "reject"
+title = "a component that is given to map by its name counts"
+rules = ["R-12.7-2", "R-10.3-2", "R-10.2-T1-9"]
+issues = ["SFI-453"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

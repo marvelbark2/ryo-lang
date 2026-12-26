@@ -1,0 +1,9 @@
+# The mistake is at 11:13: the call of first_levels, which gives a variable to map.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a function in a variable counts by its type where it is given to map"
+rules = ["R-10.4-T1-4", "R-10.3-4", "R-10.2-T1-8"]
+issues = ["SFI-507"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

@@ -1,0 +1,5 @@
+table Member { name: str(1..80) }
+
+fn largest() -> int { Member.count() * 1000 }
+
+post "/tides" with { public: true, max_body: largest() } { "noted" }

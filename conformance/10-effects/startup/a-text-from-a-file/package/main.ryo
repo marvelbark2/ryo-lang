@@ -1,0 +1,3 @@
+let notice = fs.read_text("notice.txt")
+
+pub fn board() -> str { notice.trim() }

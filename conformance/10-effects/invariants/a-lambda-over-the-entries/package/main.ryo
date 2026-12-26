@@ -1,0 +1,6 @@
+type Train {
+  wagons: [int]
+  require wagons.every(tonnes => tonnes < 40) else "a wagon is too heavy"
+}
+
+pub fn outcome() -> int { Train(wagons: [12, 30]).wagons.len() }

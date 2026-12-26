@@ -1,0 +1,5 @@
+job sweep(pier: int) { log.info("pier {pier} is swept") }
+
+let sweep_soon = (pier: int) => sweep.enqueue_in(5m, pier)
+
+pub fn begin() -> void { sweep_soon(4) }

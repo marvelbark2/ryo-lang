@@ -1,0 +1,7 @@
+# The mistake is at 10:21: the call of cleared, which deletes at the other service.
+kind = "reject"
+title = "a context calls no function of a client that deletes"
+rules = ["R-12.7-2", "R-10.2-T1-6", "R-10.3-2"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

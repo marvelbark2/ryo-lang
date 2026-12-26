@@ -1,0 +1,7 @@
+let books_address: secret = env("BOOKS_ADDRESS")
+
+let books = db.open(url: books_address, engine: .postgres)
+
+context answer: int { sql"select 42::bigint".scalar(int, on: books) ?? 0 }
+
+pub fn outcome() -> int { answer }

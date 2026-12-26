@@ -1,0 +1,12 @@
+type Clock { read: () -> time }
+
+let gauge = atom(1)
+
+let wall = Clock(read: now)
+
+fn hour(clock: Clock) -> int { clock.read().civil().hour }
+
+pub fn outcome() -> int {
+  let noon = time.parse("2026-05-01T12:00:00Z")
+  gauge.update(n => n + hour(Clock(read: () => noon))) + hour(wall)
+}

@@ -1,0 +1,3 @@
+let answer = sql"select 42::bigint".scalar(int)
+
+pub fn outcome() -> int { answer ?? 0 }

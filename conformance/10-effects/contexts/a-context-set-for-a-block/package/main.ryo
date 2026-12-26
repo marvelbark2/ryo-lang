@@ -1,0 +1,5 @@
+context tide: int { 1 }
+
+context deck: int { with_context(tide: 3) { tide + 1 } }
+
+pub fn outcome() -> int { deck }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a context asks the database"
+rules = ["R-12.7-2", "R-10.2-T1-1"]
+needs = ["database"]

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a condition compares its rows with the clock"
+rules = ["R-10.4-T1-6", "R-18.3-3"]
+needs = ["database"]

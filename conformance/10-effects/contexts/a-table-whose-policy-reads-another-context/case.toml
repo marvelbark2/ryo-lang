@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a context counts the rows of a table whose policy reads another context"
+rules = ["R-12.7-2", "R-10.5-1"]
+needs = ["database"]

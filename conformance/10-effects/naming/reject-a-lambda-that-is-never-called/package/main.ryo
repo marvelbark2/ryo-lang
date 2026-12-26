@@ -1,0 +1,10 @@
+let spare_berths = atom(2)
+
+fn berths(boats: int) -> int {
+  let spare = () => spare_berths.get()
+  boats + 1
+}
+
+let pier = berths(3)
+
+pub fn outcome() -> int { pier }

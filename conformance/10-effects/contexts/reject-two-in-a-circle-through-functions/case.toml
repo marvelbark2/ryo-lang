@@ -1,0 +1,7 @@
+# The mistake is at 1:23: the call of from_width, one side of the circle.
+kind = "reject"
+title = "two contexts do not read each other through functions"
+rules = ["R-12.7-2", "R-10.5-1", "R-10.3-2"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

@@ -1,0 +1,5 @@
+table Member { name: str(1..80) }
+
+context crowd: int { Member.count() }
+
+pub fn outcome() -> bool { crowd > 20 }

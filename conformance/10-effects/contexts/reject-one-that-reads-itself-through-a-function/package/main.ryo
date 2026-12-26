@@ -1,0 +1,5 @@
+context depth: int { doubled() }
+
+fn doubled() -> int { depth * 2 }
+
+pub fn outcome() -> int { depth }

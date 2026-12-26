@@ -1,0 +1,5 @@
+kind = "accept"
+title = "a test asks how many runs of a job wait and has none of the effects of the job"
+rules = ["R-22.1-2", "R-10.3-2", "R-10.4-T1-2"]
+issues = ["SFI-82"]
+needs = ["database"]

@@ -1,0 +1,3 @@
+let tidy = (name: str) => storage.delete(name)
+
+pub fn finish() -> void { tidy("opened.txt") }

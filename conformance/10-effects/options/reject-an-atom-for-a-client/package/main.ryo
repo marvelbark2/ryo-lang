@@ -1,0 +1,5 @@
+let patience = atom(5s)
+
+client tides with { base: "https://tides.example", timeout: patience.get() } {
+  fn today() -> str = get "/today"
+}

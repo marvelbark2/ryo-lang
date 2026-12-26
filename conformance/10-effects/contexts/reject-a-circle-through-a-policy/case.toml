@@ -1,0 +1,8 @@
+# The mistake is at 8:27: the name Berth, a table whose policy reads harbour.
+kind = "reject"
+title = "a context does not count the rows of a table whose policy reads it"
+rules = ["R-12.7-2", "R-10.5-1", "R-21.2-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

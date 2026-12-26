@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn all_through(steps: [(int) -> int], ns: [int]) -> [int] { ns.map(steps[0]) }
+
+let start = all_through([n => n + 1], [5, 6])
+
+pub fn outcome() -> [int] { all_through([watched], start) }

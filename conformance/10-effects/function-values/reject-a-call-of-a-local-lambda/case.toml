@@ -1,0 +1,11 @@
+# The mistake is at 10:13: the call of first_level, which calls a lambda by a local name.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+# By the letter of the rule. Should a let of a known lambda come to stand for that lambda in a call too,
+# this case becomes one that is accepted.
+kind = "reject"
+title = "a lambda with a local name is called like any value of its type"
+rules = ["R-10.4-T1-4", "R-10.3-4", "R-10.2-T1-8"]
+issues = ["SFI-507"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

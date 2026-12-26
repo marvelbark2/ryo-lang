@@ -1,0 +1,9 @@
+# The mistake is at 3:23: the name numbers in the body of ticket.
+# The context badge names ticket and so has its effects as well; whether that is reported a second time
+# is left open, since the rule is the same.
+kind = "reject"
+title = "only the context that writes an atom is at fault"
+rules = ["R-12.7-2", "R-10.2-T1-9", "R-10.3-2"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

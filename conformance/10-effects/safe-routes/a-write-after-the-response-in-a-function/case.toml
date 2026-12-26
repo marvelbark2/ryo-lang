@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a safe route calls a function that changes an atom after the response"
+rules = ["R-10.4-T1-1", "R-12.9-3", "R-10.3-2"]
+issues = ["SFI-490"]

@@ -1,0 +1,38 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [],
+  "jobs": [
+    {
+      "name": "by_name",
+      "params": [],
+      "options": {},
+      "effects": [
+        "state.read",
+        "time"
+      ]
+    },
+    {
+      "name": "by_parameter",
+      "params": [],
+      "options": {},
+      "effects": []
+    },
+    {
+      "name": "by_value",
+      "params": [],
+      "options": {},
+      "effects": [
+        "state.read",
+        "time"
+      ]
+    }
+  ],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

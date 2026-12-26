@@ -1,0 +1,5 @@
+fn doubled(boats: int) -> int { boats * 2 }
+
+let berths = [3, 5].map(doubled)
+
+pub fn outcome() -> [int] { berths }

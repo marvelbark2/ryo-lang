@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a client takes its token from a file"
+rules = ["R-12.8-P1", "R-10.2-T1-11"]
+issues = ["SFI-505"]

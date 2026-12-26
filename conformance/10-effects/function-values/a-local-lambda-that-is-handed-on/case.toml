@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a lambda with a local name stands for itself where it is given to map"
+rules = ["R-10.3-3", "R-10.3-4", "R-10.4-T1-4"]
+issues = ["SFI-507"]

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the row that an insert yields need not be used"
+rules = ["R-7.2-4", "R-10.2-T1-2"]
+needs = ["database"]

@@ -1,0 +1,12 @@
+fn keep(text: str) -> str {
+  fs.write("report.txt", text.bytes())
+  text
+}
+
+fn page(boats: int) -> str { keep("{boats} boats") }
+
+fn report(boats: int) -> str { page(boats).upper() }
+
+let first_report = report(4)
+
+pub fn outcome() -> str { first_report }

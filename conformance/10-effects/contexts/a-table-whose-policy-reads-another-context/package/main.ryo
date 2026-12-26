@@ -1,0 +1,12 @@
+table Berth {
+  number: int
+  town: str
+
+  policy read = it.town == harbour
+}
+
+context harbour: str { "east" }
+
+context crowd: int { Berth.count() }
+
+pub fn outcome() -> int { crowd }

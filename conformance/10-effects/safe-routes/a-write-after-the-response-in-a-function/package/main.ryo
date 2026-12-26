@@ -1,0 +1,8 @@
+let visits = atom(0)
+
+fn counted() { after_response { visits.set(1) } }
+
+get "/tides" with { public: true } {
+  counted()
+  "high"
+}

@@ -1,0 +1,3 @@
+let minute = () => now().civil().minute
+
+pub fn late() -> int { 60 - minute() }

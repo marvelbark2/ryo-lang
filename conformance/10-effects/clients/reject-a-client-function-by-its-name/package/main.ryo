@@ -1,0 +1,7 @@
+client tides with { base: "https://tides.example" } {
+  fn level(pier: str) -> str = get "/levels/{pier}"
+}
+
+let piers = atom(["east", "west"])
+
+pub fn outcome() -> [str] { piers.update(xs => xs.map(tides.level)) }

@@ -1,0 +1,7 @@
+type Crate { kilos: int, inside: [Crate] }
+
+fn weight(crate: Crate) -> int { crate.kilos + crate.inside.map(weight).sum() }
+
+let load = weight(Crate(kilos: 3, inside: [Crate(kilos: 4, inside: [])]))
+
+pub fn outcome() -> int { load }

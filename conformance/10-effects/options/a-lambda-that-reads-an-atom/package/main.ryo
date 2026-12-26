@@ -1,0 +1,3 @@
+let season = atom("summer")
+
+get "/tides" with { public: true, rate_limit: rate(60, per: 1m, key: () => season.get()) } { "high" }

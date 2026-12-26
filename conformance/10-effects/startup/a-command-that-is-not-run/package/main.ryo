@@ -1,0 +1,5 @@
+fn listing(folder: str) -> Sh { sh"ls {folder}" }
+
+let commands = [listing]
+
+pub fn outcome() -> int { commands.len() }

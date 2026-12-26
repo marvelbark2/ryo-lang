@@ -1,0 +1,6 @@
+fn third(boats: [int]) -> int { boats[2] }
+
+pub fn outcome(boats: [int]) -> int {
+  third(boats)
+  boats.len()
+}

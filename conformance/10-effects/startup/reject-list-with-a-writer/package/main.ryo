@@ -1,0 +1,7 @@
+fn note(desk: int) -> int { desk }
+
+fn ring(desk: int) -> int { http.send("POST", "https://bells.example/ring/{desk}").status }
+
+let steps = [note, ring]
+
+pub fn outcome() -> int { steps.len() }

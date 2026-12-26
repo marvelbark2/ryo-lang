@@ -1,0 +1,6 @@
+type Picture {
+  name: str
+  require storage.exists(name) else "there is no such picture"
+}
+
+pub fn outcome() -> str { Picture(name: "pier.png").name }

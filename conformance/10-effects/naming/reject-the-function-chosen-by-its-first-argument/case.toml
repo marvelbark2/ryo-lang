@@ -1,0 +1,8 @@
+# The mistake is at 11:17: the initialiser, whose call chooses the function that reads.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "the function that the first argument chooses reads an atom"
+rules = ["R-10.4-T1-4", "R-10.3-2", "R-4.6-3", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

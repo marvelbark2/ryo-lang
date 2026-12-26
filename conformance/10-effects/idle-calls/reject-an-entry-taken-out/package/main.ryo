@@ -1,0 +1,5 @@
+pub fn outcome() -> [int] {
+  var boats = [3, 5, 8]
+  boats.remove_at(0)
+  boats
+}

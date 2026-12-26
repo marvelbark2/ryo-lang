@@ -1,0 +1,10 @@
+type Ship {
+  code: str
+  require known(code) else "no such ship"
+}
+
+fn known(code: str) -> bool { status_of(code) == 200 }
+
+fn status_of(code: str) -> int { http.get("https://ships.example/{code}").status catch _ => 0 }
+
+pub fn outcome() -> str { Ship(code: "ada").code }

@@ -1,0 +1,8 @@
+# The mistake is at 9:14: the call of both, of which one branch fetches.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a branch that runs beside another counts for the function around both"
+rules = ["R-10.4-T1-4", "R-10.3-1", "R-10.2-T1-5"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

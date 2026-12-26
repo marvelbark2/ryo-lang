@@ -374,6 +374,7 @@ pub(super) fn of_body<'p>(shared: &mut Shared<'p>, id: BodyId) -> Acts<'p> {
         places: FxHashMap::default(),
         given: FxHashSet::default(),
         known: FxHashMap::default(),
+        lost: FxHashSet::default(),
         rows: FxHashSet::default(),
         receivers: FxHashMap::default(),
         parts: FxHashMap::default(),
@@ -448,6 +449,9 @@ struct Nodes<'s, 'p> {
     /// The function that a name from an immutable `let` is another name for,
     /// where it is known which.
     known: FxHashMap<LocalId, Doer<'p>>,
+    /// The locals that stand for one function by a `let`, and for one of which
+    /// nothing is known, so that no function of the type is meant by them.
+    lost: FxHashSet<LocalId>,
     /// The locals that stand for a row of the statement around them. That of
     /// a policy and that of the changes of an `update` say so themselves.
     rows: FxHashSet<LocalId>,
@@ -581,10 +585,12 @@ impl<'p> Nodes<'_, 'p> {
                 }
             }
             StmtKind::Let { pat, value, .. } => {
-                if let PatKind::Bind(local) = self.body.pat(*pat).kind
-                    && let Some(doer) = self.stands_for(*value)
-                {
-                    self.known.insert(local, doer);
+                if let PatKind::Bind(local) = self.body.pat(*pat).kind {
+                    if let Some(doer) = self.stands_for(*value) {
+                        self.known.insert(local, doer);
+                    } else if self.is_lost(*value) {
+                        self.lost.insert(local);
+                    }
                 }
             }
             StmtKind::Assign { place, .. } => self.place(place),
@@ -612,6 +618,19 @@ impl<'p> Nodes<'_, 'p> {
             },
             _ => None,
         }
+    }
+
+    /// Whether a value that [stands for](Self::stands_for) no function would
+    /// have stood for one: it was refused, it names a function without a body,
+    /// or it is another such local.
+    fn is_lost(&self, value: ExprId) -> bool {
+        let value = self.behind(value);
+        let is_lost = match self.kind(value) {
+            ExprKind::Local(local) => self.lost.contains(local),
+            ExprKind::Name(name) => is_function_name(name),
+            _ => false,
+        };
+        is_lost || self.types().has_error(self.body.expr(value).ty)
     }
 
     /// The local, if it is a parameter that the body's own declaration has.
@@ -862,7 +881,8 @@ impl<'p> Nodes<'_, 'p> {
         let ArgValue::Expr(value) = arg.value else {
             return;
         };
-        let can_run = self.can_run(call, arg.param);
+        let expects = self.expects_function(call, arg.param);
+        let can_run = expects.unwrap_or(true);
         let place = match (known, &call.callee) {
             _ if !can_run => Place::Kept,
             (Some(Known::AfterCommit), _) => Place::AfterCommit,
@@ -883,7 +903,8 @@ impl<'p> Nodes<'_, 'p> {
             ExprKind::Lambda(lambda) => self.lambda(place, *lambda),
             ExprKind::Name(name) if is_function_name(name) => {
                 // One that is only kept counts by its own node.
-                if can_run && let Some(doer) = self.finder.named(name) {
+                if can_run {
+                    let doer = self.finder.named(name).unwrap_or(Doer::Value);
                     self.given.insert(inner);
                     self.finder.given(place, doer);
                 }
@@ -900,14 +921,17 @@ impl<'p> Nodes<'_, 'p> {
                     if is_function(types, own) {
                         self.finder.given(place, Doer::Value);
                     }
-                } else if is_function(types, types.without_null(own)) {
+                } else if is_function(types, types.without_null(own))
+                    || (expects == Some(true) && types.has_error(own))
+                {
                     self.function_value(place, inner, own);
                 }
             }
         }
     }
 
-    /// A function that comes from somewhere, given to a parameter.
+    /// A function that comes from somewhere, given to a parameter. One of which
+    /// nothing is known is not any of its type (D-209).
     fn function_value(&mut self, place: Place, value: ExprId, ty: Ty) {
         if let ExprKind::Local(local) = self.kind(value) {
             if let Some(param) = self.param(*local) {
@@ -921,6 +945,11 @@ impl<'p> Nodes<'_, 'p> {
                 return;
             }
         }
+        if self.is_lost(value) {
+            self.finder.gap();
+            self.finder.given(place, Doer::Value);
+            return;
+        }
         let doer = self.finder.shared.summary(ty).unwrap_or(Doer::Value);
         self.finder.given(place, doer);
     }
@@ -928,9 +957,9 @@ impl<'p> Nodes<'_, 'p> {
     /// Whether the callee may run what it is given for the parameter: whether
     /// the parameter has a function type once the type arguments stand in it.
     /// If it may be `null` as well, a function that the program declares still
-    /// runs what it gets, and one of the library keeps it (SFI-254). A field or a context
-    /// is no parameter, and counts in full.
-    fn can_run(&self, call: &Call, param: ArgParam) -> bool {
+    /// runs what it gets, and one of the library keeps it (SFI-254). `None` for a
+    /// field or a context, which is no parameter and counts in full.
+    fn expects_function(&self, call: &Call, param: ArgParam) -> Option<bool> {
         let program = self.finder.shared.program;
         let types = self.types();
         let is_library = matches!(call.callee, Callee::Library { .. });
@@ -965,19 +994,19 @@ impl<'p> Nodes<'_, 'p> {
                 let ty = types.without_null(self.body.expr(*callee).ty);
                 return match (types.kind(types.base(ty)), param) {
                     (TyKind::Function(params, _), ArgParam::Position(n)) => {
-                        can_run(params[n as usize], &[])
+                        Some(can_run(params[n as usize], &[]))
                     }
-                    _ => true,
+                    _ => None,
                 };
             }
-            _ => return true,
+            _ => return None,
         };
         match (signature, param) {
             (Some(signature), ArgParam::Param(n)) => {
                 let ty = signature.params[n as usize].ty();
-                ty.is_some_and(|ty| can_run(ty, type_args))
+                Some(ty.is_some_and(|ty| can_run(ty, type_args)))
             }
-            _ => true,
+            _ => None,
         }
     }
 

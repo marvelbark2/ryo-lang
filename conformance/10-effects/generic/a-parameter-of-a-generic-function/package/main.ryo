@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn applied<T, U>(x: T, f: (T) -> U) -> U { f(x) }
+
+let start = applied(5, n => n + 1)
+
+pub fn outcome() -> int { applied(start, watched) }

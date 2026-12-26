@@ -1,0 +1,9 @@
+# The mistake is at 7:13: the call of results, in which a lambda calls its parameter.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a lambda calls its own parameter, which comes out of a list"
+rules = ["R-10.4-T1-4", "R-10.3-4", "R-10.2-T1-8"]
+issues = ["SFI-508"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

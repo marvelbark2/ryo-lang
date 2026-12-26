@@ -1,0 +1,7 @@
+let gauge = atom(1)
+
+fn bump() -> int { gauge.update(n => n + 1) }
+
+let step = bump
+
+pub fn outcome() -> int { step() }

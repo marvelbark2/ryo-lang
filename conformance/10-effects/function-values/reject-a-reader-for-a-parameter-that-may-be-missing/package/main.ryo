@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn watched(n: int) -> int { n + gauge.get() }
+
+fn perhaps(f: ((int) -> int)?, n: int) -> int { if f == null { n } else { f(n) } }
+
+let start = perhaps(watched, 5)
+
+pub fn outcome() -> int { start }

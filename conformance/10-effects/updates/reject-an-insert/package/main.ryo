@@ -1,0 +1,5 @@
+table Reading { level: int }
+
+let gauge = atom(1)
+
+pub fn outcome() -> int { gauge.update(n => Reading.insert({ level: n }).level + 1) }

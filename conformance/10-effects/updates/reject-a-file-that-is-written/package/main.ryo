@@ -1,0 +1,8 @@
+let gauge = atom(1)
+
+pub fn outcome() -> int {
+  gauge.update(n => {
+    storage.save("level.txt", "{n}".bytes())
+    n + 1
+  })
+}

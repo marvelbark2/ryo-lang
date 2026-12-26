@@ -1,0 +1,15 @@
+context visitor: str { req.header("x-visitor") ?? "nobody" }
+
+table Berth {
+  number: int
+  owner: str
+
+  policy read = it.owner == visitor
+}
+
+fn own_berths() -> int { Berth.where(b => b.owner == visitor).count() }
+
+job tally() {
+  let sum = sudo { own_berths() }
+  log.info("{sum} berths")
+}

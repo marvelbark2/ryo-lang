@@ -56,8 +56,6 @@ title = "invalid UTF-8 in a source file"
 | `RTE` | `rte.toml` | Headers of routes and groups, with paths and options (§12.1 to §12.4, §12.8, §14.9, and the limit of §1.4 on the segments of a path), as checked by `ryo_sema::web::routes` (T-WB-01) |
 | `DEP` | `dep.toml` | The packages that a package depends on (§25.5, and what §4.3 and the limits of §1.4 say of them), as found, verified and loaded by `ryo_driver::deps` (T-TL-16) |
 
-The files of `ERR`, `EFF` and `RTE` come with the first code of their area.
-
 A task that adds `codes/<area>.toml` does not edit this README: it names the
 area's letters and file in its report, and the integrator adds the row to the
 table above.

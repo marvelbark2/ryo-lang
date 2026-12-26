@@ -1,0 +1,4 @@
+pub fn outcome(names: [str]) -> int {
+  for name in names { name.upper() }
+  names.len()
+}

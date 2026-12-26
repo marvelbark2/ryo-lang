@@ -1,0 +1,7 @@
+# The mistake is at 3:44: the name patience, where the read begins.
+kind = "reject"
+title = "an option of a route is not read from an atom"
+rules = ["R-12.8-P1", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

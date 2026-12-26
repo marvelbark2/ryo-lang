@@ -1,0 +1,7 @@
+let visitors = atom(3)
+
+fn Counter() -> html { <b>{visitors.get()}</b> }
+
+context banner: html { <p>Welcome <Counter /></p> }
+
+pub fn outcome() -> html { banner }

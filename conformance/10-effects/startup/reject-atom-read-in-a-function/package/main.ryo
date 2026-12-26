@@ -1,0 +1,7 @@
+let gauge = atom(1)
+
+fn doubled() -> int { gauge.get() * 2 }
+
+let start = doubled()
+
+pub fn outcome() -> int { start }

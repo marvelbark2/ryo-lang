@@ -1,0 +1,7 @@
+table Member { name: str(1..80) }
+
+context leavers: int { tidied() }
+
+fn tidied() -> int { Member.where(m => m.name == "gone").delete() }
+
+pub fn outcome() -> int { leavers }

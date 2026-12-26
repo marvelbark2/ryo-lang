@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the field of a record is filled with a parameter and nobody calls it"
+rules = ["R-10.3-P2", "R-10.3-4", "R-10.4-T1-4"]
+issues = ["SFI-507"]

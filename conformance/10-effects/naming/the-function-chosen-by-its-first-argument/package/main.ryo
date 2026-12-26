@@ -1,0 +1,13 @@
+type Boat { metres: int }
+
+type Lorry { tonnes: int }
+
+let toll = atom(5)
+
+fn fee(b: Boat) -> int { b.metres * 2 }
+
+fn fee(l: Lorry) -> int { l.tonnes * toll.get() }
+
+let first_fee = Boat(metres: 7).fee()
+
+pub fn outcome() -> int { first_fee + Lorry(tonnes: 2).fee() }

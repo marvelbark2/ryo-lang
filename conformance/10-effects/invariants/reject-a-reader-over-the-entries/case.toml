@@ -1,0 +1,7 @@
+# The mistake is at 5:43: the name most inside the lambda.
+kind = "reject"
+title = "a condition does not read an atom for each entry of a list"
+rules = ["R-5.4-6", "R-10.3-3", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

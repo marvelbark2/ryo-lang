@@ -1,0 +1,8 @@
+fn greeted() -> str {
+  mail.queue(to: "crew@case.test", subject: "Good morning", body: "The desk opens.")
+  "crew"
+}
+
+let audience = greeted()
+
+pub fn outcome() -> str { audience }

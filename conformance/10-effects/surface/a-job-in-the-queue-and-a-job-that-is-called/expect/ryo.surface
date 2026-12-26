@@ -1,0 +1,42 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [],
+  "jobs": [
+    {
+      "name": "at_once",
+      "params": [],
+      "options": {
+        "transaction": "false"
+      },
+      "effects": [
+        "net.write"
+      ]
+    },
+    {
+      "name": "later",
+      "params": [],
+      "options": {},
+      "effects": [
+        "emit"
+      ]
+    },
+    {
+      "name": "ring",
+      "params": [],
+      "options": {
+        "transaction": "false"
+      },
+      "effects": [
+        "net.write"
+      ]
+    }
+  ],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

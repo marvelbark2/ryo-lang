@@ -1,0 +1,10 @@
+let busy = atom(false)
+
+fn measured(boats: int) -> int {
+  defer busy.set(false)
+  boats * 2
+}
+
+let berths = measured(3)
+
+pub fn outcome() -> int { berths }

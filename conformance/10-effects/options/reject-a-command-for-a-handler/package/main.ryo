@@ -1,0 +1,5 @@
+type Docked { ship: str }
+
+fn tries() -> int { sh"nproc".run().status }
+
+on Docked (d) with { retries: tries() } { log.info("{d.ship} is in") }

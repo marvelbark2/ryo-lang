@@ -1,0 +1,7 @@
+# The mistake is at 3:45: the name berth inside the block of with_context.
+kind = "reject"
+title = "a context does not come back to itself inside a block that sets another one"
+rules = ["R-12.7-2", "R-10.5-1", "R-12.7-5"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

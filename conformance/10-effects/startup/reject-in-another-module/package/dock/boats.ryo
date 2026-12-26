@@ -1,0 +1,3 @@
+let boats = atom(3)
+
+pub fn waiting() -> int { boats.get() }

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the block that runs for all entries at once reads files"
+rules = ["R-10.3-3", "R-10.2-T1-11", "R-10.4-T1-4"]

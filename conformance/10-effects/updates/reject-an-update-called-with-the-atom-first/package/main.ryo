@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+let spare = atom(2)
+
+pub fn outcome() -> int { update(gauge, n => n + spare.get()) }

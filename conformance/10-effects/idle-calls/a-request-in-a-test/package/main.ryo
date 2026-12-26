@@ -1,0 +1,9 @@
+let visits = atom(0)
+
+get "/count" with { public: true, safe: false, transaction: false } { "{visits.update(n => n + 1)}" }
+
+test "each request counts" {
+  request.get("/count")
+  request.get("/count")
+  expect_eq(visits.get(), 2)
+}

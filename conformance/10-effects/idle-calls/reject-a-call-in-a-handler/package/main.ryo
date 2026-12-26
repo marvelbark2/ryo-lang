@@ -1,0 +1,6 @@
+fn doubled(boats: int) -> int { boats * 2 }
+
+pub fn outcome(text: str) -> str {
+  int.parse(text) catch _ => doubled(4)
+  text
+}

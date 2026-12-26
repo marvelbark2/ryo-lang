@@ -1,0 +1,7 @@
+# The mistake is at 5:11: the command in the second condition.
+kind = "reject"
+title = "each condition of a type is looked at"
+rules = ["R-5.4-6", "R-10.2-T1-13"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

@@ -1,0 +1,26 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [],
+  "jobs": [
+    {
+      "name": "report",
+      "params": [],
+      "options": {
+        "transaction": "false"
+      },
+      "effects": [
+        "fs.read",
+        "net.write",
+        "time"
+      ]
+    }
+  ],
+  "handlers": [],
+  "events": [],
+  "topics": [],
+  "tables": [],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

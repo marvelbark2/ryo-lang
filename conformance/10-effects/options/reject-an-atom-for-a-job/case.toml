@@ -1,0 +1,9 @@
+# The mistake is at 3:38: the name patience, where the read begins.
+kind = "reject"
+title = "an option of a job is not read from an atom"
+rules = ["R-12.8-P1", "R-22.2-T1-3", "R-10.2-T1-8"]
+issues = ["SFI-505"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.8-P1"]

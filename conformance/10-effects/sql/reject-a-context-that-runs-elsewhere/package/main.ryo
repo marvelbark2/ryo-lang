@@ -1,0 +1,7 @@
+let books_address: secret = env("BOOKS_ADDRESS")
+
+let books = db.open(url: books_address, engine: .postgres)
+
+context pages: int { sql"update page set seen = true".run(on: books) }
+
+pub fn outcome() -> int { pages }

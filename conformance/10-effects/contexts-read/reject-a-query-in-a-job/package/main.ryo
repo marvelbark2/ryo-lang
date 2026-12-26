@@ -1,0 +1,10 @@
+context visitor: str { req.header("x-visitor") ?? "nobody" }
+
+table Berth {
+  number: int
+  owner: str
+
+  policy read = it.owner == visitor
+}
+
+job tally() { log.info("{Berth.count()} berths") }

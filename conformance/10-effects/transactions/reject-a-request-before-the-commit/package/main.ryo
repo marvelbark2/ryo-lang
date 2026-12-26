@@ -1,0 +1,3 @@
+fn ring() -> int { http.send("POST", "https://bells.example/ring").status }
+
+post "/bell" with { public: true } { "{ring()}" }

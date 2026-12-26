@@ -1,0 +1,6 @@
+let gauge = atom(1)
+
+pub fn outcome() -> int {
+  gauge.get()
+  4
+}

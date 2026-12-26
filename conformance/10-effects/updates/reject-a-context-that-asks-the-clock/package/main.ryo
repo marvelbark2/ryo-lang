@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+context season: int { now().date().month }
+
+pub fn outcome() -> int { gauge.update(n => n + season) }

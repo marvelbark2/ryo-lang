@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a job that only logs and waits has no effects"
+rules = ["R-10.2-P1", "R-10.2-P2", "R-29.3-2"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

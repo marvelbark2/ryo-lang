@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a route without a transaction calls out beside a block that is one"
+rules = ["R-10.4-T1-2", "R-19.4-5"]
+needs = ["database"]

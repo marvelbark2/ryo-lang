@@ -1,0 +1,7 @@
+fn house_rules() -> str {
+  if storage.exists("rules.txt") { storage.read("rules.txt").text() } else { "none" }
+}
+
+let rules = house_rules()
+
+pub fn board() -> str { rules }

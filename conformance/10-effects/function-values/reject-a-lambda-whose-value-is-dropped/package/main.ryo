@@ -1,0 +1,12 @@
+type Note { write: (int) -> void }
+
+let gauge = atom(1)
+
+fn noted(note: Note, n: int) -> int {
+  note.write(n)
+  n
+}
+
+let start = noted(Note(write: n => log.info("{n} boats")), 5)
+
+pub fn outcome() -> int { noted(Note(write: n => gauge.update(m => m + n)), start) }

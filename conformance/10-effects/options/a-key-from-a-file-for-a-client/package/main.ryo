@@ -1,0 +1,3 @@
+client tides with { base: "https://tides.example", auth: bearer(secret(fs.read_text("token.txt").trim())) } {
+  fn today() -> str = get "/today"
+}

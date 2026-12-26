@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn base() -> int { 2 }
+
+pub fn reset() -> void { gauge.set(base()) }
+
+let start = base()
+
+pub fn outcome() -> int { start }

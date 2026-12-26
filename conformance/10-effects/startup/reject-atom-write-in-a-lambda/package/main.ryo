@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+let empty = () => gauge.set(0)
+
+pub fn begin() -> void { empty() }

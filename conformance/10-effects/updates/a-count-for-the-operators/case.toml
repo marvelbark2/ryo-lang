@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the function of an update may count what it does"
+rules = ["R-10.2-P2", "R-10.4-T1-5"]

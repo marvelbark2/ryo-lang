@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn hop(n: int) -> int { if n > now().civil().hour { n } else { skip_one(n + 1) } }
+
+fn skip_one(n: int) -> int { if n > 9 { n } else { jump(n + 1) } }
+
+fn jump(n: int) -> int { if n > 9 { n } else { hop(n + 1) } }
+
+pub fn outcome() -> int { gauge.update(n => skip_one(n)) }

@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a job has the effects of one it calls and not of one it puts in the queue"
+rules = ["R-22.1-2", "R-22.1-4", "R-10.3-2"]
+issues = ["SFI-82"]
+needs = ["database"]
+
+[expect]
+surface = "expect/ryo.surface"

@@ -1,0 +1,6 @@
+context pier: str {
+  fs.write("last.txt", "east".bytes())
+  "east"
+}
+
+pub fn outcome() -> str { pier }

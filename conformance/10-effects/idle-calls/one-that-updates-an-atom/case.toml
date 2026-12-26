@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the new value of an atom need not be used"
+rules = ["R-7.2-4", "R-10.2-T1-9"]

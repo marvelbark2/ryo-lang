@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a context reads from another database"
+rules = ["R-20.6-3", "R-10.2-T1-5", "R-12.7-2"]

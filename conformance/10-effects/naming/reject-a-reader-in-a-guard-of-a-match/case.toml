@@ -1,0 +1,8 @@
+# The mistake is at 8:14: the name limit in the guard.
+# R-11.7-2 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "the guard of an arm reads an atom"
+rules = ["R-10.4-T1-5", "R-10.3-1", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-10.4-T1-5"]

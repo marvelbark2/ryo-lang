@@ -1,0 +1,5 @@
+table Member { name: str(1..80) }
+
+let founder = Member.insert({ name: "Ada" }).id
+
+pub fn outcome() -> id<Member> { founder }

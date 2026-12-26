@@ -1,0 +1,7 @@
+client tides with { base: "https://tides.example" } {
+  fn report(pier: str) -> int = post "/levels/{pier}" with { idempotent: true }
+}
+
+context tide: int { tides.report("east") }
+
+pub fn outcome() -> int { tide }

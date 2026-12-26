@@ -1,0 +1,4 @@
+kind = "accept"
+title = "what makes the function for an update may read, the function may not"
+rules = ["R-10.4-T1-5", "R-10.3-4"]
+issues = ["SFI-507"]

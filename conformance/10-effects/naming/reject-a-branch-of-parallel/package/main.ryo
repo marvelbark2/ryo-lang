@@ -1,0 +1,11 @@
+fn both() -> int {
+  parallel {
+    let kept = storage.exists("tides.txt")
+    let status = http.get("https://tides.example/today").status
+  }
+  if kept { 0 } else { status }
+}
+
+let answer = both()
+
+pub fn outcome() -> int { answer }

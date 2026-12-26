@@ -1,0 +1,15 @@
+type Step { run: (int) -> int }
+
+type Note { write: (int) -> void }
+
+let gauge = atom(1)
+
+fn result(step: Step, n: int) -> int { step.run(n) }
+
+let start = result(Step(run: n => n * 2), 5)
+
+pub fn outcome() -> int {
+  let note = Note(write: n => gauge.set(n))
+  note.write(start)
+  start
+}

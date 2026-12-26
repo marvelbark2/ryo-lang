@@ -1,0 +1,7 @@
+# The mistake is at 5:27: the name season, a context that asks the clock.
+kind = "reject"
+title = "a condition reads no context that asks the clock"
+rules = ["R-5.4-6", "R-10.3-2", "R-10.2-T1-10"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

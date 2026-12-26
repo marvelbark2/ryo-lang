@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a condition may call a function that writes to the log"
+rules = ["R-5.4-6", "R-10.2-P2"]

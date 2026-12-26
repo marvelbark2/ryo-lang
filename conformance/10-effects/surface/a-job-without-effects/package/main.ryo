@@ -1,0 +1,5 @@
+job greet() {
+  log.info("good morning")
+  metrics.count("greetings")
+  sleep(1s)
+}

@@ -1,0 +1,9 @@
+let gauge = atom(1)
+
+fn add(n: int) -> int { gauge.update(m => m + n) }
+
+pub fn outcome() -> int {
+  let steps = [add, (n: int) => n * 2]
+  for step in steps { step(3) }
+  gauge.get()
+}

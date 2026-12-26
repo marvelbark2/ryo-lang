@@ -1,0 +1,10 @@
+let gauge = atom(1)
+
+fn emptied() -> int {
+  gauge.set(0)
+  0
+}
+
+let start = emptied()
+
+pub fn outcome() -> int { start }

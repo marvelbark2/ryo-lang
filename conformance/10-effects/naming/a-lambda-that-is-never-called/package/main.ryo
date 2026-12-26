@@ -1,0 +1,8 @@
+fn berths(boats: int) -> int {
+  let spare = () => boats * 2
+  boats + 1
+}
+
+let pier = berths(3)
+
+pub fn outcome() -> int { pier }

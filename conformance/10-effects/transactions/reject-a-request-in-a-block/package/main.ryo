@@ -1,0 +1,4 @@
+post "/bell" with { public: true, transaction: false } {
+  let status = transaction { http.send("POST", "https://bells.example/ring").status }
+  "{status}"
+}

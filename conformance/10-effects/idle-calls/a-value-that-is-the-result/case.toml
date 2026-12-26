@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the last call of a block whose value is used is no statement"
+rules = ["R-7.2-1", "R-7.2-4"]

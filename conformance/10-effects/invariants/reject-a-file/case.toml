@@ -1,0 +1,7 @@
+# The mistake is at 3:11: the call of storage.exists.
+kind = "reject"
+title = "a condition does not read a file"
+rules = ["R-5.4-6", "R-10.2-T1-11"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

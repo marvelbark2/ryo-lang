@@ -1,0 +1,6 @@
+fn later() {}
+
+pub fn outcome() -> int {
+  later()
+  4
+}

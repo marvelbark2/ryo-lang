@@ -1,0 +1,38 @@
+# Area EFF: effects, contexts that read each other, and calls that do nothing
+# (§5, §7, §10, §12), as checked by `ryo_sema::effects` (task T-SE-07).
+
+[[code]]
+id = "EFF0001"
+rule = "R-10.4-T1-4"
+severity = "error"
+title = "a top-level `let` with an effect that it cannot have at the start"
+
+[[code]]
+id = "EFF0002"
+rule = "R-12.8-P1"
+severity = "error"
+title = "an option whose value has an effect that it cannot have at the start"
+
+[[code]]
+id = "EFF0003"
+rule = "R-10.4-T1-5"
+severity = "error"
+title = "a function given to `update` of an `Atom` that has an effect"
+
+[[code]]
+id = "EFF0004"
+rule = "R-5.4-6"
+severity = "error"
+title = "an invariant that has an effect"
+
+[[code]]
+id = "EFF0005"
+rule = "R-12.7-2"
+severity = "error"
+title = "contexts that need each other, or one that needs itself"
+
+[[code]]
+id = "EFF0006"
+rule = "R-7.2-4"
+severity = "error"
+title = "a call that does nothing and whose value is not used"

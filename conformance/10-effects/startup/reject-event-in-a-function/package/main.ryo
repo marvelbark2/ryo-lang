@@ -1,0 +1,10 @@
+type Opened { desk: int }
+
+fn open_desk() -> int {
+  emit(Opened(desk: 1))
+  1
+}
+
+let desk = open_desk()
+
+pub fn outcome() -> int { desk }

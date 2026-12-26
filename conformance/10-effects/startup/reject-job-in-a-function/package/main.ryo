@@ -1,0 +1,10 @@
+job sweep(pier: int) { log.info("pier {pier} is swept") }
+
+fn planned() -> int {
+  sweep.enqueue(4)
+  4
+}
+
+let pier = planned()
+
+pub fn outcome() -> int { pier }

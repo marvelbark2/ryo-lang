@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a let of a module is drawn at random"
+rules = ["R-10.4-T1-4", "R-10.2-T1-10"]

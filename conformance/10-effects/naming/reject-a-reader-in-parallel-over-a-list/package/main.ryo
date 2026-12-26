@@ -1,0 +1,5 @@
+let piers = [1, 2, 3]
+
+let answers = piers.parallel_map { http.get("https://tides.example/{it}").status }
+
+pub fn outcome() -> [int] { answers }

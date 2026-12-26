@@ -1,0 +1,7 @@
+# The mistake is at 8:10: the call of doubled in the last arm.
+kind = "reject"
+title = "each arm of a match that is a statement is looked at"
+rules = ["R-7.2-4", "R-7.2-2", "R-7.2-5"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

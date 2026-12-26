@@ -1,0 +1,8 @@
+context visitor: str { req.header("x-visitor") ?? "nobody" }
+
+table Berth {
+  number: int
+  owner: str = visitor
+}
+
+job build() { Berth.insert({ number: 4, owner: "the harbour" }) }

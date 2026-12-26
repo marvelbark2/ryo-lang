@@ -1,0 +1,5 @@
+job report() with { transaction: false } {
+  let hour = now().civil().hour
+  let place = fs.read_text("place.txt")
+  http.send("POST", "https://bells.example/{place}/{hour}")
+}

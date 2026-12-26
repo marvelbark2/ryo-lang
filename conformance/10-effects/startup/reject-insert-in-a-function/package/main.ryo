@@ -1,0 +1,7 @@
+table Member { name: str(1..80) }
+
+fn seeded() -> int { Member.insert_many([{ name: "Ada" }, { name: "Grace" }]) }
+
+let founders = seeded()
+
+pub fn outcome() -> int { founders }

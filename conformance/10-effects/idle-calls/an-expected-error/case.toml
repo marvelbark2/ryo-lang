@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the error that a test expects need not be used"
+rules = ["R-7.2-4", "R-26.15-P1"]
+issues = ["SFI-65"]

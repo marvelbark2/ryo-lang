@@ -1,0 +1,7 @@
+# The mistake is at 7:3: the call of settled.
+kind = "reject"
+title = "a call that yields a value and only waits is idle"
+rules = ["R-7.2-4", "R-10.2-P1"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

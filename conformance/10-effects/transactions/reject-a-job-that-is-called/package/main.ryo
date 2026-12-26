@@ -1,0 +1,8 @@
+job ring(tower: int) with { transaction: false } {
+  http.send("POST", "https://bells.example/{tower}")
+}
+
+post "/bell" with { public: true } {
+  ring(3)
+  "rung"
+}

@@ -1,0 +1,6 @@
+table Member { name: str(1..80) }
+
+pub fn outcome(name: str) -> str {
+  Member.insert({ name: name })
+  name
+}

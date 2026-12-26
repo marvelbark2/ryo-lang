@@ -1,0 +1,9 @@
+fn settled(boats: int) -> int {
+  sleep(10ms)
+  boats
+}
+
+pub fn outcome() -> int {
+  settled(3)
+  4
+}

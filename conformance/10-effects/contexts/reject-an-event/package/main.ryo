@@ -1,0 +1,8 @@
+type Asked { desk: int }
+
+context desk: int {
+  emit(Asked(desk: 4))
+  4
+}
+
+pub fn outcome() -> int { desk }

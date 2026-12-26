@@ -1,0 +1,28 @@
+{
+  "edition": "1",
+  "package": "case",
+  "routes": [],
+  "jobs": [],
+  "handlers": [
+    {
+      "name": "Docked",
+      "event": "Docked",
+      "options": {},
+      "effects": [
+        "fs.read",
+        "time"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "Docked",
+      "shape": "{ ship: str }"
+    }
+  ],
+  "topics": [],
+  "tables": [],
+  "clients": [],
+  "exports": [],
+  "sudo": []
+}

@@ -1,0 +1,7 @@
+# The mistake is at 3:38: the call of doubled at the end of the body.
+kind = "reject"
+title = "the last call of a function that yields nothing is not idle either"
+rules = ["R-7.2-4", "R-7.2-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

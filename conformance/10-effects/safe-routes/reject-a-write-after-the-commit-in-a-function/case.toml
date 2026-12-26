@@ -1,0 +1,8 @@
+# The mistake is at 6:3: the call of counted, which registers the block.
+# R-12.9-2 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a safe route calls no function that changes an atom after the commit"
+rules = ["R-10.4-T1-1", "R-12.9-3", "R-10.3-2", "R-10.2-T1-9"]
+
+[expect]
+rejected_by = ["R-10.4-T1-1"]

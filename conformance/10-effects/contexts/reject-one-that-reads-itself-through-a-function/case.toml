@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the call of doubled, which reads depth.
+kind = "reject"
+title = "a context does not read itself through a function"
+rules = ["R-12.7-2", "R-10.5-1", "R-10.3-2"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

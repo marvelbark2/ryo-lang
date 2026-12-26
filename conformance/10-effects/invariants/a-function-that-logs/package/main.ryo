@@ -1,0 +1,11 @@
+fn fits(kilos: int) -> bool {
+  log.info("{kilos} kilos on the scale")
+  kilos <= 90
+}
+
+type Load {
+  kilos: int
+  require fits(kilos) else "too heavy"
+}
+
+pub fn outcome() -> int { Load(kilos: 3).kilos }

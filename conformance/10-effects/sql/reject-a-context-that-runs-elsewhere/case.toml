@@ -1,0 +1,7 @@
+# The mistake is at 5:22: the statement that is run elsewhere.
+kind = "reject"
+title = "a context changes nothing in another database"
+rules = ["R-12.7-2", "R-20.6-3", "R-10.2-T1-7"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

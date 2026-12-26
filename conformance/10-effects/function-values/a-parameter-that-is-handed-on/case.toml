@@ -1,0 +1,4 @@
+kind = "accept"
+title = "who hands a parameter on is not charged for it"
+rules = ["R-10.3-P2", "R-10.4-T1-4"]
+issues = ["SFI-507"]

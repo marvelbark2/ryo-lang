@@ -1,0 +1,7 @@
+# The mistake is at 2:23: the call of upper in the loop.
+kind = "reject"
+title = "the last call in the body of a loop is not idle"
+rules = ["R-7.2-4", "R-7.2-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

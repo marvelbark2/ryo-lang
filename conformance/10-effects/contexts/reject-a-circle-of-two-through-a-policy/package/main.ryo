@@ -1,0 +1,14 @@
+table Berth {
+  number: int
+  town: str
+
+  policy read = it.town == harbour
+}
+
+context harbour: str { if crowded { "east" } else { "west" } }
+
+context crowded: bool { seen() > 9 }
+
+fn seen() -> int { Berth.count() }
+
+pub fn outcome() -> str { harbour }

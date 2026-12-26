@@ -1,0 +1,8 @@
+# The mistake is at 3:55: the name fs.read_text, which map is given.
+# R-11.7-2 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a function of the library that is given by its name counts"
+rules = ["R-10.4-T1-5", "R-10.3-2", "R-10.2-T1-11"]
+
+[expect]
+rejected_by = ["R-10.4-T1-5"]

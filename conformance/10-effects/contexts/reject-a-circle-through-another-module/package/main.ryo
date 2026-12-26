@@ -1,0 +1,3 @@
+pub context length: int { dock.width * 2 }
+
+pub fn outcome() -> int { length }

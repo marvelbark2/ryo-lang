@@ -1,0 +1,7 @@
+fn tidy_name(name: str) -> str { name.trim().lower() }
+
+context pier: str { tidy_name(" East ") }
+
+fn label() -> str { "{tidy_name("Pier")} {pier}" }
+
+pub fn outcome() -> str { label() }

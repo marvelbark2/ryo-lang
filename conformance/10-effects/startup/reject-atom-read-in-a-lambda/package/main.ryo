@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+let level = () => gauge.get()
+
+pub fn outcome() -> int { level() }

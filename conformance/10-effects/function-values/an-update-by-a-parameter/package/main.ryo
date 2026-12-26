@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+fn step(f: (int) -> int) -> int { gauge.update(f) }
+
+pub fn outcome() -> int { step(n => n + 1) + step(n => n * 2) }

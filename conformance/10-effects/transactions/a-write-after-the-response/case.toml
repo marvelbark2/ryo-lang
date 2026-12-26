@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a route with a transaction changes an atom after its response"
+rules = ["R-10.4-T1-2", "R-19.4-3"]
+issues = ["SFI-490"]

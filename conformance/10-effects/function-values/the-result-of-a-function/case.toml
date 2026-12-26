@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function that another one yields is called where none of its type reads"
+rules = ["R-10.3-4", "R-10.4-T1-4"]

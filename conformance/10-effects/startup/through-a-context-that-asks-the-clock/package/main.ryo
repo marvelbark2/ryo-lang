@@ -1,0 +1,5 @@
+context season: int { now().date().month }
+
+let first_season = season
+
+pub fn outcome() -> int { first_season }

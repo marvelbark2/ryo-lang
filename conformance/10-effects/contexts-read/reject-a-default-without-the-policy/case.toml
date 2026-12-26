@@ -1,0 +1,8 @@
+# The mistake is at 8:22: the insert that leaves the column owner out.
+kind = "reject"
+title = "a default that reads the request is read in a block that switches policies off"
+rules = ["R-12.7-6", "R-10.5-1", "R-21.5-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-6"]

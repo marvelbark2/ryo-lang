@@ -1,0 +1,8 @@
+fn settled() -> int {
+  sleep(10ms)
+  3
+}
+
+let level = settled()
+
+pub fn outcome() -> int { level }

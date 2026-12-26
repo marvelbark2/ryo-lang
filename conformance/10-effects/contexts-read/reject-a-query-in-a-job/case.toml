@@ -1,0 +1,8 @@
+# The mistake is at 10:26: the name Berth, a table whose policy reads visitor.
+kind = "reject"
+title = "a job does not count the rows of a table whose policy reads the request"
+rules = ["R-12.7-6", "R-10.5-1", "R-21.6-P1"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-6"]

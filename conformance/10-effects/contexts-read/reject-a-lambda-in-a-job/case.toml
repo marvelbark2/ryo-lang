@@ -1,0 +1,8 @@
+# The mistake is at 4:14: the lambda that reads visitor.
+kind = "reject"
+title = "a job does not read a context of the request in a lambda that it only makes"
+rules = ["R-12.7-6", "R-10.5-1", "R-10.3-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-6"]

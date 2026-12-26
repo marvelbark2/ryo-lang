@@ -1,0 +1,12 @@
+type Level { metres: int }
+
+let levels = broadcast(Level)
+
+let gauge = atom(1)
+
+pub fn outcome() -> int {
+  gauge.update(n => {
+    levels.publish(Level(metres: n))
+    n + 1
+  })
+}

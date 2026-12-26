@@ -1,0 +1,8 @@
+# The mistake is at 9:24: the name watched, given to four_times.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a reading function counts where it is named, however often it is handed on"
+rules = ["R-10.4-T1-4", "R-10.3-P2", "R-10.3-2", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

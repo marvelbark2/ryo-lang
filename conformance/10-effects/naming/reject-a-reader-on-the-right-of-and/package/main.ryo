@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+let open = atom(true)
+
+pub fn outcome() -> int { gauge.update(n => if n < 0 && open.get() { 0 } else { n + 1 }) }

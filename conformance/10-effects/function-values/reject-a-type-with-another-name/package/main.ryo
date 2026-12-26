@@ -1,0 +1,13 @@
+type Crate { kilos: int }
+
+type Step { name: str, run: ({ kilos: int }) -> int }
+
+let gauge = atom(1)
+
+fn weighed(c: Crate) -> int { c.kilos + gauge.get() }
+
+fn result(step: Step, kilos: int) -> int { step.run({ kilos: kilos }) }
+
+let start = result(Step(name: "plain", run: c => c.kilos), 5)
+
+pub fn outcome() -> [int] { [Crate(kilos: start)].map(weighed) }

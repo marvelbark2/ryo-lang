@@ -1,0 +1,4 @@
+pub fn outcome(text: str) -> str {
+  int.parse(text)
+  text
+}

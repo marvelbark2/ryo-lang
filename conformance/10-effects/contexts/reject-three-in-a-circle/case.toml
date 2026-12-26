@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the name noon, one side of the circle.
+kind = "reject"
+title = "three contexts do not form a circle"
+rules = ["R-12.7-2"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

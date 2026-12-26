@@ -1,0 +1,7 @@
+let gauge = atom(1)
+
+fn size_of(cell: Atom<int>, size: int) -> int { size }
+
+let size = size_of(gauge, 4)
+
+pub fn outcome() -> int { size }

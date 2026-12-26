@@ -1,0 +1,7 @@
+context dawn: int { noon + 1 }
+
+context noon: int { dusk + 1 }
+
+context dusk: int { dawn + 1 }
+
+pub fn outcome() -> int { 1 }

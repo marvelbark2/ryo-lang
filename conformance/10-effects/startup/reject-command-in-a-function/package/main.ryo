@@ -1,0 +1,5 @@
+fn kernel() -> int { sh"uname -r".run(timeout: 2s).status }
+
+let status = kernel()
+
+pub fn outcome() -> int { status }

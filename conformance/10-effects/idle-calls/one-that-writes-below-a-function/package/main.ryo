@@ -1,0 +1,10 @@
+let gauge = atom(1)
+
+fn raised() -> int { gauge.update(n => n + 1) }
+
+fn counted() -> int { raised() * 2 }
+
+pub fn outcome() -> int {
+  counted()
+  gauge.get()
+}

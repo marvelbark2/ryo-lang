@@ -1,0 +1,5 @@
+table Berth { number: int }
+
+let gauge = atom(1)
+
+pub fn outcome() -> int { Berth.where(b => b.number == gauge.update(n => n + 1)).count() }

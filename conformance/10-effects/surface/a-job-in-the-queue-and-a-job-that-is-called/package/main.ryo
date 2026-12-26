@@ -1,0 +1,5 @@
+job ring() with { transaction: false } { http.send("POST", "https://bells.example/ring") }
+
+job at_once() with { transaction: false } { ring() }
+
+job later() { ring.enqueue() }

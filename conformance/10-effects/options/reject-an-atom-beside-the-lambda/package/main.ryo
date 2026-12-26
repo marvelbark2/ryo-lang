@@ -1,0 +1,3 @@
+let most = atom(60)
+
+get "/tides" with { public: true, rate_limit: rate(most.get(), per: 1m, key: () => "all") } { "high" }

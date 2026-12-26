@@ -1,0 +1,7 @@
+# The mistake is at 10:21: the call of heard, which publishes.
+kind = "reject"
+title = "the body of a context publishes nothing"
+rules = ["R-12.7-2", "R-10.2-T1-4", "R-10.3-2"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

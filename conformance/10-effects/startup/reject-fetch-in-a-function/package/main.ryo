@@ -1,0 +1,5 @@
+fn tide() -> str { http.get("https://tides.example/today").body.text() }
+
+let first_tide = tide()
+
+pub fn outcome() -> str { first_tide }

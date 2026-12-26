@@ -1,0 +1,7 @@
+let gauge = atom(1)
+
+let present = ["a.txt", "b.txt"].fold(0, (sum, name) => {
+  if storage.exists(name) { sum + gauge.get() } else { sum }
+})
+
+pub fn outcome() -> int { present }

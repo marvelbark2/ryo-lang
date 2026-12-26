@@ -1,0 +1,13 @@
+let gauge = atom(1)
+
+let limit = atom(9)
+
+fn next(n: int) -> int {
+  gauge.update(m => match m {
+    0 => 1
+    k if k > limit.get() => 0
+    k => k + n
+  })
+}
+
+pub fn outcome() -> int { next(2) }

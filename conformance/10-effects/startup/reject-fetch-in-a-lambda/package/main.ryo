@@ -1,0 +1,3 @@
+let tide = () => http.get("https://tides.example/today").status
+
+pub fn outcome() -> int { tide() }

@@ -1,0 +1,8 @@
+# The mistake is at 3:17 of main.ryo: the call of down, which reads through the other module.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "an effect goes round a circle over two modules"
+rules = ["R-10.4-T1-4", "R-10.3-2", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

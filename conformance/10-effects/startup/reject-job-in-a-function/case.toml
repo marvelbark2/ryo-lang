@@ -1,0 +1,9 @@
+# The mistake is at 8:12: the call of planned, which queues a job.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a let does not get its first value from a function that puts a job in the queue"
+rules = ["R-10.4-T1-4", "R-11.2-1", "R-10.2-T1-3", "R-22.1-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

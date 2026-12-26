@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a context asks the clock, reads an atom and reads a file"
+rules = ["R-12.7-2", "R-10.2-T1-8", "R-10.2-T1-10", "R-10.2-T1-11"]

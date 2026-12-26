@@ -1,6 +1,21 @@
 //! What each effect means for a route and for a transaction, and what is
 //! written into a program.
 
+mod first;
+mod hostile;
+mod idle_calls;
+mod incomplete;
+mod lab;
+mod lost;
+mod model;
+mod random;
+mod rules;
+mod situations;
+mod tree;
+mod waits;
+
+use crate as sema;
+
 use super::{Inferred, can_wait, is_replayable, is_safe, unreplayable_effects, unsafe_effects};
 use crate::calls::Calls;
 use crate::calls::library::Library;

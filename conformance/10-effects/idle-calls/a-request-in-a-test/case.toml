@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the answer to a request in a test need not be used"
+rules = ["R-7.2-4", "R-29.6-5"]
+issues = ["SFI-65"]

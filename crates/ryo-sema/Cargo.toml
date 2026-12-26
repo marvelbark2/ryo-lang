@@ -41,3 +41,8 @@ harness = false
 [[bench]]
 name = "routes"
 harness = false
+
+# How long the effects of a large program take. It fails above its limit.
+[[bench]]
+name = "effects"
+harness = false

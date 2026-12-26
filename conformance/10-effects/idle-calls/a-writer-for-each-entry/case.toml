@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a list may be mapped for what the function does"
+rules = ["R-7.2-4", "R-10.3-2"]
+issues = ["SFI-65"]

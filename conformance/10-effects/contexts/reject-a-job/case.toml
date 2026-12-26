@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the name sweep, where the job is put in the queue.
+kind = "reject"
+title = "the body of a context puts no job in the queue"
+rules = ["R-12.7-2", "R-10.2-T1-3", "R-22.1-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

@@ -1,0 +1,7 @@
+let numbers = atom(100)
+
+context ticket: int { numbers.update(n => n + 1) }
+
+context badge: str { "no. {ticket}" }
+
+pub fn outcome() -> str { badge }

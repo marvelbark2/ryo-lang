@@ -1,0 +1,8 @@
+context season: int { now().date().month }
+
+type Ticket {
+  months: [int]
+  require months.contains(season) else "not in this season"
+}
+
+pub fn outcome() -> int { Ticket(months: [1, 2]).months.len() }

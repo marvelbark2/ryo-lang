@@ -1,0 +1,6 @@
+table Member { name: str(1..80) }
+
+post "/tides" with {
+  public: true
+  rate_limit: rate(60, per: 1m, key: () => "{Member.count()}")
+} { "noted" }

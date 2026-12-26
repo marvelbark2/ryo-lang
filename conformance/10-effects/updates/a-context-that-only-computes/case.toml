@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the function of an update may read a context that has no effect"
+rules = ["R-10.3-2", "R-10.4-T1-5"]

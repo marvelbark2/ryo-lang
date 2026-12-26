@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a context counts the rows of a table in a block that switches its policy off"
+rules = ["R-12.7-2", "R-10.5-1", "R-21.5-2"]
+needs = ["database"]

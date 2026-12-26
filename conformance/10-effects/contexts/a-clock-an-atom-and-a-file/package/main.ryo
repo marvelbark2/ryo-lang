@@ -1,0 +1,7 @@
+let closed = atom(false)
+
+context notice: str {
+  if closed.get() || now().civil().hour > 18 { "closed" } else { fs.read_text("notice.txt") }
+}
+
+pub fn outcome() -> str { notice }

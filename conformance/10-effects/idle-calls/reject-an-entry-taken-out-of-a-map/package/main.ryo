@@ -1,0 +1,5 @@
+pub fn outcome() -> int {
+  var berths = ["east": 3, "west": 5]
+  berths.remove("east")
+  berths.len()
+}

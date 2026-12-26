@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the key of a limit reads an atom at each request"
+rules = ["R-12.8-P1", "R-10.2-T1-8"]

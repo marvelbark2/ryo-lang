@@ -1,0 +1,3 @@
+let queue = dock.waiting()
+
+pub fn outcome() -> int { queue }

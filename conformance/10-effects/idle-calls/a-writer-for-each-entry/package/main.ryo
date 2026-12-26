@@ -1,0 +1,8 @@
+let gauge = atom(1)
+
+fn add(n: int) -> int { gauge.update(m => m + n) }
+
+pub fn outcome() -> int {
+  [1, 2].map(add)
+  gauge.get()
+}

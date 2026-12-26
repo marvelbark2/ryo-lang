@@ -1,0 +1,8 @@
+# The mistake is at 10:25: the call of seen, which counts rows whose policy reads harbour.
+kind = "reject"
+title = "two contexts are in a circle that goes through a policy"
+rules = ["R-12.7-2", "R-10.5-1", "R-21.2-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

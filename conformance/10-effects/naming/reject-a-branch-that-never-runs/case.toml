@@ -1,0 +1,8 @@
+# The mistake is at 3:24: the name gauge in the branch that is never taken.
+# R-11.2-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a branch that cannot be reached counts like any other"
+rules = ["R-10.4-T1-4", "R-10.3-P3", "R-10.2-T1-8"]
+
+[expect]
+rejected_by = ["R-10.4-T1-4"]

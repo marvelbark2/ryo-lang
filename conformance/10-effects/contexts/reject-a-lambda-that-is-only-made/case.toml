@@ -1,0 +1,7 @@
+# The mistake is at 3:34: the name numbers inside the lambda.
+kind = "reject"
+title = "a context holds no lambda that changes an atom"
+rules = ["R-12.7-2", "R-10.2-T1-9", "R-10.3-3"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

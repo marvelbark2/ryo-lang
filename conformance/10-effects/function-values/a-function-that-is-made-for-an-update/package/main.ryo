@@ -1,0 +1,7 @@
+let gauge = atom(1)
+
+let other = atom(5)
+
+fn raised(by: int) -> (int) -> int { n => n + by }
+
+pub fn outcome() -> int { gauge.update(raised(other.get())) }

@@ -1,0 +1,7 @@
+table Member { name: str(1..80) }
+
+fn busy() -> bool { Member.count() > 20 }
+
+let crowded = busy()
+
+pub fn outcome() -> bool { crowded }

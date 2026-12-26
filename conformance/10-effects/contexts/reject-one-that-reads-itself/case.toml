@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the name depth in its own body.
+kind = "reject"
+title = "a context does not read itself"
+rules = ["R-12.7-2"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

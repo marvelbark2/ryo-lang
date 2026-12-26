@@ -1,0 +1,10 @@
+[package]
+name = "case"
+edition = "1"
+
+[app]
+origin = "http://case.test"
+secret = "conformance-suite-secret-0123456789abcdef"
+
+[mail]
+url = "smtp://post.case.test"

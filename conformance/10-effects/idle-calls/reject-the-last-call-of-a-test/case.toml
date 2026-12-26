@@ -1,0 +1,7 @@
+# The mistake is at 3:24: the call of doubled at the end of the test.
+kind = "reject"
+title = "a test does not end in a call that does nothing"
+rules = ["R-7.2-4", "R-7.2-2"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

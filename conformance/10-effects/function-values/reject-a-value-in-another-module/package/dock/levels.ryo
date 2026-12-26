@@ -1,0 +1,5 @@
+let water = atom(3)
+
+fn above(boats: int) -> int { water.get() + boats }
+
+pub fn levels() -> [int] { [1, 2].map(above) }

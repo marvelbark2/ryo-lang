@@ -1,0 +1,7 @@
+# The mistake is at 1:27 of main.ryo: the name dock.width, one side of the circle.
+kind = "reject"
+title = "contexts of two modules do not read each other"
+rules = ["R-12.7-2", "R-10.5-1"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

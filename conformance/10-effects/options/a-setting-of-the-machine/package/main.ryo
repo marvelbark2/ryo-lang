@@ -1,0 +1,1 @@
+get "/tides" with { public: true, timeout: env("TIDES_TIMEOUT", default: 5s) } { "high" }

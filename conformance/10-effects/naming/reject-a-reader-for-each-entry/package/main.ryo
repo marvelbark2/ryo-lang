@@ -1,0 +1,7 @@
+let factor = atom(2)
+
+fn scaled(boats: int) -> int { boats * factor.get() }
+
+let berths = [3, 5].map(scaled)
+
+pub fn outcome() -> [int] { berths }

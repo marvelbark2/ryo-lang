@@ -1,0 +1,7 @@
+table Ring { status: int }
+
+post "/bell" with { public: true, transaction: false } {
+  let status = http.send("POST", "https://bells.example/ring").status
+  transaction { Ring.insert({ status: status }).id }
+  "rung"
+}

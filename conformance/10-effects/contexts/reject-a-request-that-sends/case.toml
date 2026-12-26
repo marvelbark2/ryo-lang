@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the call of http.send.
+kind = "reject"
+title = "the body of a context sends nothing to another service"
+rules = ["R-12.7-2", "R-10.2-T1-7"]
+
+[expect]
+rejected_by = ["R-12.7-2"]

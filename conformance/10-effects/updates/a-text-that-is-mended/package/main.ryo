@@ -1,0 +1,5 @@
+let sign = atom("pier  four")
+
+fn mended(text: str) -> str { text.replace("  ", " ").upper() }
+
+pub fn outcome() -> str { sign.update(text => mended(text).trim()) }

@@ -1,0 +1,7 @@
+# The mistake is at 4:3: the call of whole.
+kind = "reject"
+title = "a function that catches its own error cannot throw"
+rules = ["R-7.2-4"]
+
+[expect]
+rejected_by = ["R-7.2-4"]

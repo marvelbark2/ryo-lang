@@ -1,0 +1,11 @@
+let gauge = atom(1)
+
+fn doubled(boats: int) -> int { boats * 2 }
+
+pub fn outcome(boats: int) -> int {
+  match boats {
+    0 => gauge.set(0)
+    k => doubled(k)
+  }
+  boats
+}

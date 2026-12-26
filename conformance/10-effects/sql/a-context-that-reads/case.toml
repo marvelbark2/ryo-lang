@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a context reads a number by a statement in SQL"
+rules = ["R-20.2-2", "R-10.2-T1-1", "R-12.7-2"]
+needs = ["database"]

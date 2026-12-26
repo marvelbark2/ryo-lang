@@ -1,0 +1,6 @@
+fn ring() { after_commit { http.send("POST", "https://bells.example/ring") } }
+
+post "/bell" with { public: true } {
+  ring()
+  "rung"
+}

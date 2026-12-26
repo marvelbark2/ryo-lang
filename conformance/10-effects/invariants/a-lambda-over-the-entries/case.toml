@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a condition may look at each entry of a list"
+rules = ["R-5.4-6", "R-10.3-3"]

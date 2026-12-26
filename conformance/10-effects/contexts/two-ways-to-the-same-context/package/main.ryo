@@ -1,0 +1,9 @@
+context area: int { length * width }
+
+context length: int { unit * 3 }
+
+context width: int { unit * 2 }
+
+context unit: int { 5 }
+
+pub fn outcome() -> int { area }

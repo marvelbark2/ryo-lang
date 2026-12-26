@@ -1,0 +1,5 @@
+let gauge = atom(1)
+
+let level = int.parse("7") catch _ => gauge.get()
+
+pub fn outcome() -> int { level }

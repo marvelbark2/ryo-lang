@@ -1,0 +1,8 @@
+job sweep(pier: int) { log.info("pier {pier} is swept") }
+
+context berth: int {
+  sweep.enqueue_at(now() + 1h, 4)
+  4
+}
+
+pub fn outcome() -> int { berth }

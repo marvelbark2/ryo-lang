@@ -1,0 +1,8 @@
+fn marked() -> str {
+  storage.save("opened.txt", "yes".bytes())
+  "opened.txt"
+}
+
+let marker = marked()
+
+pub fn outcome() -> str { marker }

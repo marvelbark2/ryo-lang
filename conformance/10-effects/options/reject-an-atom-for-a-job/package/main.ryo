@@ -1,0 +1,3 @@
+let patience = atom(5m)
+
+job sweep(pier: int) with { timeout: patience.get() } { log.info("pier {pier} is swept") }

@@ -1,0 +1,8 @@
+# The mistake is at 13:20: the call of own_berths, which names visitor.
+kind = "reject"
+title = "a function that names a context reads it in a block that switches policies off too"
+rules = ["R-12.7-6", "R-10.5-2", "R-10.5-P2", "R-21.5-2"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-12.7-6"]

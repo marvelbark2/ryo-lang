@@ -1,0 +1,3 @@
+fn patience() -> duration { duration.parse(fs.read_text("timeout.txt").trim()) }
+
+get "/tides" with { public: true, timeout: patience() } { "high" }

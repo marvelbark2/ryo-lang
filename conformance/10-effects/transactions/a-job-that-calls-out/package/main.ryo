@@ -1,0 +1,12 @@
+table Ring { status: int }
+
+job ring(tower: int) with { transaction: false } {
+  sleep(1s)
+  let status = http.send("POST", "https://bells.example/{tower}").status
+  Ring.insert({ status: status })
+}
+
+post "/bell" with { public: true } {
+  ring.enqueue(3)
+  "soon"
+}

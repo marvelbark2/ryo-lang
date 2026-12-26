@@ -1,0 +1,6 @@
+fn doubled(boats: int) -> int { boats * 2 }
+
+pub fn outcome(boats: int) -> int {
+  if boats > 3 { doubled(boats) }
+  boats
+}

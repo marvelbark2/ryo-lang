@@ -1,0 +1,10 @@
+type Raised { level: int }
+
+let gauge = atom(1)
+
+pub fn outcome() -> int {
+  gauge.update(n => {
+    emit(Raised(level: n + 1))
+    n + 1
+  })
+}

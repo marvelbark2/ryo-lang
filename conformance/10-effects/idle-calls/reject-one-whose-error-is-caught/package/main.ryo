@@ -1,0 +1,6 @@
+fn whole(text: str) -> int { int.parse(text) catch _ => 0 }
+
+pub fn outcome(text: str) -> str {
+  whole(text)
+  text
+}

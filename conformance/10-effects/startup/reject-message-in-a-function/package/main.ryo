@@ -1,0 +1,12 @@
+type Bell { strokes: int }
+
+let bells = topic(Bell, key: str)
+
+fn rung() -> int {
+  bells.publish("east", Bell(strokes: 8))
+  8
+}
+
+let strokes = rung()
+
+pub fn outcome() -> int { strokes }

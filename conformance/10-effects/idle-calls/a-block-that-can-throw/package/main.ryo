@@ -1,0 +1,4 @@
+pub fn outcome(texts: [str]) -> int {
+  texts.map(text => int.parse(text))
+  texts.len()
+}
