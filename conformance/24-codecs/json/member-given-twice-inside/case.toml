@@ -1,0 +1,7 @@
+kind = "script"
+title = "a member given twice is found in records of records, lists and maps"
+rules = ["R-24.4-4", "R-24.6-1"]
+
+[[step]]
+request = { method = "POST", target = "/racks", body = { json = '{"lid":{"hue":"a","hue":"b"},"all":[{"hue":"c"},{"hue":"d","hue":"d"}],"by_name":{"x":{"hue":"e","hue":"f"}}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lid.hue","code":"type","message":"{{*}}"},{"field":"all.1.hue","code":"type","message":"{{*}}"},{"field":"by_name.x.hue","code":"type","message":"{{*}}"}]}' } }

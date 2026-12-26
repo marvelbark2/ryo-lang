@@ -1,0 +1,3 @@
+type Entry { name: str, pin?: secret }
+
+pub fn packed(entry: Entry) -> json { entry.to_json() }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "a stored run holds its arguments by the names and in the order of the parameters"
+rules = ["R-24.1-T1-7", "R-24.3-T1-9", "R-22.1-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/water" }
+expect = { status = 204 }
+
+[[step]]
+expect_jobs = [{ job = "water", args = '{"bed":{"rows":3,"plant":null},"litres":"2.0","days":["2026-05-01"]}' }]

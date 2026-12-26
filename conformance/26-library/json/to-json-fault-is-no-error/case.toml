@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a value without a json form is a defect that a handler for errors does not catch"
+rules = ["R-26.7-T1-2", "R-9.3-T1-6", "R-9.1-T1-2"]
+
+[vectors]
+subject = "careful"
+
+[[vector]]
+name = "written"
+input = { text = '12' }
+returns = { json = '"12"' }
+
+[[vector]]
+name = "an error"
+input = { text = 'x' }
+returns = { json = '"caught"' }
+
+[[vector]]
+name = "a fault"
+input = { text = '9007199254740992' }
+faults = "encoding"

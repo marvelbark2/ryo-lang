@@ -1,0 +1,5 @@
+fn counts() -> map<str, int> {
+  ["b": 1, "10": 2, "9": 3, "B": 4, "é": 5, "a": 6, "ab": 7, "": 8, "\u{1F600}": 9, "\u{FF61}": 10]
+}
+
+get "/counts" with { public: true } { counts() }

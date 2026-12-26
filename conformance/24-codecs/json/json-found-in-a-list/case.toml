@@ -1,0 +1,15 @@
+kind = "script"
+title = "a json value is found in a list by its content"
+rules = ["R-6.3-T1-14"]
+
+[[step]]
+request = { method = "POST", target = "/searches", body = { json = '{"all":["2",2.0,{"x":2}],"one":2}' } }
+expect = { status = 200, body = { json = '{"found":true,"at":1}' } }
+
+[[step]]
+request = { method = "POST", target = "/searches", body = { json = '{"all":["2",2.0,{"x":2}],"one":{"x":2e0}}' } }
+expect = { status = 200, body = { json = '{"found":true,"at":2}' } }
+
+[[step]]
+request = { method = "POST", target = "/searches", body = { json = '{"all":["2",2.0,{"x":2}],"one":3}' } }
+expect = { status = 200, body = { json = '{"found":false,"at":null}' } }

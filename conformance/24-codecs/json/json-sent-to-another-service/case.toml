@@ -1,0 +1,13 @@
+kind = "script"
+title = "a json value in the body of a call is sorted, and its numbers keep their text"
+rules = ["R-24.3-T1-12", "R-23.2-T1-2"]
+
+[[step]]
+stub = { method = "PUT", url = "https://depot.example/parcels", status = 204 }
+
+[[step]]
+request = { method = "POST", target = "/parcels", body = { json = '{"id":1,"extra":{"b":1.0,"a":1E2}}' } }
+expect = { status = 204 }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://depot.example/parcels", body = { json = '{"id":1,"extra":{"a":1E2,"b":1.0}}' } }]

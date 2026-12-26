@@ -1,0 +1,4 @@
+pub fn whole(text: str) -> str {
+  let n = parse_json(text).as_int()
+  if n == null { "nothing" } else { str(n) }
+}

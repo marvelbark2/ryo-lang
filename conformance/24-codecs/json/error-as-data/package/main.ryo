@@ -1,0 +1,5 @@
+error SoldOut(plant: str, left: int, again: date?) -> 409
+
+type Answer { failure: SoldOut, tries: int }
+
+get "/answer" with { public: true } { Answer(failure: SoldOut(plant: "dill", left: 2, again: null), tries: 1) }

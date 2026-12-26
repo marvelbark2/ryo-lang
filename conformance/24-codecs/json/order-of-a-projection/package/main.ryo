@@ -1,0 +1,6 @@
+type Kiln { name: str, cones: int, gas: bool }
+
+get "/kiln" with { public: true } {
+  let kiln = Kiln(name: "east", cones: 6, gas: true)
+  kiln.{ gas, name }
+}

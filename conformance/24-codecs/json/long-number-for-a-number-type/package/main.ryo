@@ -1,0 +1,3 @@
+type Three { whole: int, exact: decimal, binary: float }
+
+post "/threes" (input: Three) with { public: true } { input }

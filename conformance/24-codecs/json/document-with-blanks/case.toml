@@ -1,0 +1,7 @@
+kind = "script"
+title = "blanks, tabs and line ends may stand around every part of a document"
+rules = ["R-24.4-6", "R-24.4-T1-10"]
+
+[[step]]
+request = { method = "POST", target = "/jars", headers = [["content-type", "application/json"]], body = { text = " \t\r\n{ \"label\"\t:\r\n\"a\" ,\n\"sizes\" : [ 1 ,\t2 , 3 ] }\n\r\t " } }
+expect = { status = 200, body = { json = '{"label":"a","sizes":[1,2,3]}' } }

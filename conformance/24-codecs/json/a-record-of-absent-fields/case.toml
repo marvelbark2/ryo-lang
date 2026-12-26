@@ -1,0 +1,7 @@
+kind = "script"
+title = "a record in which nothing is present is an empty object"
+rules = ["R-24.3-T1-9"]
+
+[[step]]
+request = { target = "/remark" }
+expect = { status = 200, body = { json = '{"remark":{},"after":1}' } }

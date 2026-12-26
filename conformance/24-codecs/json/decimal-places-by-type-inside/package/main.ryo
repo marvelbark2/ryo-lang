@@ -1,0 +1,6 @@
+type Price = decimal(scale: 2)
+type Stall { all: [Price], by_name: map<str, Price>, lowest: Price?, plain: [decimal] }
+
+get "/stall" with { public: true } {
+  Stall(all: [1, 2.5], by_name: ["figs": 0.1], lowest: 0, plain: [1.0, 2.50])
+}

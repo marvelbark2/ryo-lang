@@ -1,0 +1,5 @@
+type Tick { n: int(..9), tag?: str }
+
+ws "/ticks" (conn: Socket<Tick, Tick>) with { public: true } {
+  conn.each { tick => conn.send(tick) }
+}

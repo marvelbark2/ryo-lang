@@ -1,0 +1,45 @@
+kind = "script"
+title = "an answer of another service with a wrong or missing member is a failure of that service"
+rules = ["R-24.1-T1-4", "R-23.3-T1-5", "R-24.4-1"]
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '{"value":"5"}' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream",{{*}}' } }
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '{}' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream",{{*}}' } }
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '{"value":null}' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream",{{*}}' } }
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '{"value":10}' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream",{{*}}' } }
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '5' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream",{{*}}' } }
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '[]' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream",{{*}}' } }

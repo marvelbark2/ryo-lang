@@ -1,0 +1,9 @@
+type Span {
+  first: int(0..)
+  last: int = 9
+  require first <= last else "first after last"
+}
+enum Rent { free, taken(days: Span) }
+type Plan { rents: map<str, Rent> }
+
+post "/plans" (input: Plan) with { public: true } { input }

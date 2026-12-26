@@ -1,0 +1,5 @@
+pub fn stable(text: str) -> bool {
+  let first = parse_json(text)
+  let second = parse_json(first.text())
+  first == second && first.text() == second.text()
+}

@@ -1,0 +1,6 @@
+enum Tide { low, high_water }
+
+pub fn all() -> json {
+  let at = time.parse("2026-05-01T06:00:00Z")
+  [at.to_json(), make_date(2026, 5, 1).to_json(), 90s.to_json(), from_hex("00ff").to_json(), Tide.high_water.to_json()].to_json()
+}

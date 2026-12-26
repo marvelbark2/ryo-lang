@@ -1,0 +1,3 @@
+let weights = topic(int, key: str)
+
+post "/weigh" (grams: int) with { public: true } { weights.publish("quay", grams) }

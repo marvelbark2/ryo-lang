@@ -1,0 +1,3 @@
+table Berth { mark: str }
+
+pub fn packed(berth: Berth) -> json { berth.to_json() }

@@ -1,0 +1,4 @@
+type Lid { hue: str }
+type Rack { lid: Lid, all: [Lid], by_name: map<str, Lid> }
+
+post "/racks" (input: Rack) with { public: true } { input }

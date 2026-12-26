@@ -1,0 +1,7 @@
+get "/weights" with { public: true } {
+  stream(int) { out =>
+    out.send(9007199254740991)
+    out.send(9007199254740992)
+    out.send(1)
+  }
+}

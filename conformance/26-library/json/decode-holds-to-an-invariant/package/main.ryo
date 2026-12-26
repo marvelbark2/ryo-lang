@@ -1,0 +1,7 @@
+type Span {
+  first: int
+  last: int
+  require first <= last else "first after last"
+}
+
+pub fn span(text: str) -> Span { parse_json(text).decode(Span) }

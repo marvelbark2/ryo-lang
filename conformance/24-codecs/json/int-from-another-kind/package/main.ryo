@@ -1,0 +1,3 @@
+type Load { crates: int }
+
+post "/loads" (input: Load) with { public: true } { input }

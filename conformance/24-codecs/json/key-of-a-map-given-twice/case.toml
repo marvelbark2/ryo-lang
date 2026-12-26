@@ -1,0 +1,7 @@
+kind = "script"
+title = "a key of a map that is given twice is a problem at that key"
+rules = ["R-24.4-4", "R-24.4-T1-11"]
+
+[[step]]
+request = { method = "POST", target = "/sheds", body = { json = '{"counts":{"figs":1,"pears":2,"figs":1},"slots":{"7":"a","7":"b"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"counts.figs","code":"type","message":"{{*}}"},{"field":"slots.7","code":"type","message":"{{*}}"}]}' } }

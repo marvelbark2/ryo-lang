@@ -1,0 +1,36 @@
+kind = "vectors"
+title = "a json value alone is held to the condition of a named type"
+rules = ["R-26.7-T1-3", "R-24.4-5", "R-24.6-T1-3", "R-24.6-T1-4", "R-24.6-T1-5"]
+
+[[vector]]
+name = "in range"
+call = "grade"
+input = { text = '5' }
+returns = { json = '5' }
+
+[[vector]]
+name = "out of range"
+call = "grade"
+input = { text = '6' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"range","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "a sound code"
+call = "code"
+input = { text = '"ab"' }
+returns = { json = '"ab"' }
+
+[[vector]]
+name = "too short"
+call = "code"
+input = { text = '"a"' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"length","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "too short and no letter"
+call = "code"
+input = { text = '"1"' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"length","message":"{{*}}"},{"field":"","code":"pattern","message":"{{*}}"}]}' }

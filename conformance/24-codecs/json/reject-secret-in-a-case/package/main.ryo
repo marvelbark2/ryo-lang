@@ -1,0 +1,3 @@
+enum Way { open, locked(pin: secret) }
+
+pub fn packed(way: Way) -> json { way.to_json() }

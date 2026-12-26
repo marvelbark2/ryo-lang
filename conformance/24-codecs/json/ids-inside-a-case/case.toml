@@ -1,0 +1,20 @@
+kind = "script"
+title = "an id in a field of a case is looked up too"
+rules = ["R-24.6-T1-7", "R-12.4-9", "R-24.4-T1-9"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/seed" }
+expect = { status = 200, body = { json = '["{{?seen}}","{{?hidden}}"]' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"goal":{"type":"sea"}}' } }
+expect = { status = 200, body = { json = 'false' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"goal":{"type":"quay","berth":"{{seen}}"}}' } }
+expect = { status = 200, body = { json = 'true' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"goal":{"type":"quay","berth":"{{hidden}}"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"goal.berth","code":"not_found","message":"{{*}}"}]}' } }

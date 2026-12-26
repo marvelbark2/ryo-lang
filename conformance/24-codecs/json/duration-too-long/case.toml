@@ -1,0 +1,12 @@
+kind = "script"
+title = "a length of time that no duration can hold is out of range"
+rules = ["R-24.4-T1-8", "R-24.6-T1-3"]
+issues = ["SFI-365", "SFI-398"]
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"PT99999999999999H"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"-P99999999999999D"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"range","message":"{{*}}"}]}' } }

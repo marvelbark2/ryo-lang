@@ -1,0 +1,5 @@
+table Berth { number: int key }
+
+type Trip { to: id<Berth> }
+
+post "/trips" (input: Trip) with { public: true } { input }

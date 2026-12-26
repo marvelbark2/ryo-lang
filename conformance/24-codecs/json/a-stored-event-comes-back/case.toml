@@ -1,0 +1,14 @@
+kind = "script"
+title = "the handler of an event gets the value that was emitted"
+rules = ["R-24.1-T1-7", "R-24.5-2", "R-22.4-3"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/pick" }
+expect = { status = 204 }
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_table = { table = "mark", rows = [{ label = "dill", same = "true" }] }

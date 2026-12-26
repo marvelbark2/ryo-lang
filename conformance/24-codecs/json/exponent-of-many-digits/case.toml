@@ -1,0 +1,12 @@
+kind = "script"
+title = "an exponent of many digits is read without counting up to it"
+rules = ["R-6.9-2", "R-24.3-T1-12", "R-24.4-T1-4"]
+issues = ["SFI-397"]
+
+[[step]]
+request = { method = "POST", target = "/twos", body = { json = '{"any":1e99999999999999999999,"level":1e-99999999999999999999}' } }
+expect = { status = 200, body = { json = '{"any":1e99999999999999999999,"level":0}' } }
+
+[[step]]
+request = { method = "POST", target = "/twos", body = { json = '{"any":0e99999999999999999999,"level":0e99999999999999999999}' } }
+expect = { status = 200, body = { json = '{"any":0e99999999999999999999,"level":0}' } }

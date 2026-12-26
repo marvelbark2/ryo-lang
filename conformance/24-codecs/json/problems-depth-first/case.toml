@@ -1,0 +1,7 @@
+kind = "script"
+title = "the problems inside a field stand before those of the next field"
+rules = ["R-24.6-4", "R-24.6-1", "R-24.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/racks", body = { json = '{"place":"x","by_day":{"2026-05-01":{"wide":1}},"jars":[{"grams":true,"lid":{"wide":"3","hue":4},"label":"a"},{"label":null,"lid":[],"grams":2}],"name":7}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"name","code":"type","message":"{{*}}"},{"field":"jars.0.lid.hue","code":"type","message":"{{*}}"},{"field":"jars.0.lid.wide","code":"type","message":"{{*}}"},{"field":"jars.0.grams","code":"type","message":"{{*}}"},{"field":"jars.1.label","code":"type","message":"{{*}}"},{"field":"jars.1.lid","code":"type","message":"{{*}}"},{"field":"by_day.2026-05-01.hue","code":"required","message":"{{*}}"},{"field":"place","code":"type","message":"{{*}}"}]}' } }

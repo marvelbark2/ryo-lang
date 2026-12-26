@@ -1,0 +1,4 @@
+type Lid { hue: str, tight: bool }
+type Jar { lid: Lid, grams: int }
+
+get "/jar" with { public: true } { Jar(grams: 40, lid: { tight: true, hue: "red" }) }

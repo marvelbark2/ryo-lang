@@ -1,0 +1,7 @@
+kind = "script"
+title = "a bool is written as a bare word"
+rules = ["R-24.3-T1-1"]
+
+[[step]]
+request = { target = "/lamps" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { json = '{"on":true,"off":false,"all":[true,false],"by_name":{"hall":false}}' } }

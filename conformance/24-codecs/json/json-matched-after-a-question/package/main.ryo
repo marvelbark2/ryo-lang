@@ -1,0 +1,11 @@
+fn told(value: json) -> str {
+  match value.as_int() {
+    null => "no int"
+    0 => "none"
+    1..9 => "a few"
+    -9..-1 => "less than none"
+    _ => "many"
+  }
+}
+
+post "/told" (value: json) with { public: true } { told(value) }

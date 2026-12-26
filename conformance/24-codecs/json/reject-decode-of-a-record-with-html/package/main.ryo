@@ -1,0 +1,3 @@
+type Card { title: str, body: html }
+
+pub fn read(value: json) -> str { value.decode(Card).title }

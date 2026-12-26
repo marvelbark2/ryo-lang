@@ -1,0 +1,1 @@
+pub fn title(value: json) -> json? { value.title }

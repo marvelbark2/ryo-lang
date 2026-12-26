@@ -1,0 +1,40 @@
+kind = "script"
+title = "what is almost a length of time is of the wrong type"
+rules = ["R-24.4-T1-8", "R-24.2-T1-9", "R-24.6-T1-2"]
+issues = ["SFI-94", "SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"P2DT1H"}' } }
+expect = { status = 200, body = { json = '{"lasts":"PT49H"}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"-PT0.5S"}' } }
+expect = { status = 200, body = { json = '{"lasts":"-PT0.5S"}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"90s"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"PT"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"P1M"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"1H"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"pt1h"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":"PT61S"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/rests", body = { json = '{"lasts":90}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lasts","code":"type","message":"{{*}}"}]}' } }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "one amount is padded under its own type and bare under a plain one"
+rules = ["R-24.3-T1-3", "R-24.3-P2", "R-5.11-T1-6"]
+
+[[step]]
+request = { target = "/amounts" }
+expect = { status = 200, body = { json = '{"price":"7.50","plain":"7.5"}' } }

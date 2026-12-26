@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "only the two words are a bool"
+rules = ["R-26.7-T1-6"]
+
+[vectors]
+subject = "truth"
+
+[[vector]]
+name = "true"
+input = { text = 'true' }
+returns = { json = 'true' }
+
+[[vector]]
+name = "false"
+input = { text = 'false' }
+returns = { json = 'false' }
+
+[[vector]]
+name = "a string"
+input = { text = '"true"' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "zero"
+input = { text = '0' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "null"
+input = { text = 'null' }
+returns = { json = 'null' }

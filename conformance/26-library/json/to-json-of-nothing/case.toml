@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a null becomes the null of JSON"
+rules = ["R-26.7-T1-2", "R-24.3-T1-13"]
+
+[vectors]
+subject = "packed"
+
+[[vector]]
+name = "a number"
+input = { text = '5' }
+returns = { json = '5' }
+
+[[vector]]
+name = "nothing"
+input = { text = '' }
+returns = { json = 'null' }

@@ -1,0 +1,6 @@
+type Short = str(..4)
+type Code = Short(re"[a-z]*")
+
+type Tag { code: Code }
+
+post "/tags" (input: Tag) with { public: true } { input }

@@ -1,0 +1,4 @@
+enum Tide { low, high_water }
+type Walk { tide: Tide }
+
+post "/walks" (input: Walk) with { public: true } { input }

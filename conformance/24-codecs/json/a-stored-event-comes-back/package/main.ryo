@@ -1,0 +1,9 @@
+type Picked { plant: str, grams: decimal(scale: 2), by?: str }
+
+table Mark { label: str, same: str }
+
+fn picked() -> Picked { Picked(plant: "dill", grams: 4.5) }
+
+on Picked (given) { Mark.insert({ label: given.plant, same: "{given == picked()}" }) }
+
+post "/pick" with { public: true } { emit(Picked(plant: "dill", grams: 4.5)) }

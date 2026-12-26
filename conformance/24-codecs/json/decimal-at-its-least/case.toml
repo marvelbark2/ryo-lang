@@ -1,0 +1,12 @@
+kind = "script"
+title = "the least decimal is one step further from zero than the greatest"
+rules = ["R-24.4-T1-3", "R-6.5-1", "R-24.6-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/doses", body = { json = '{"grams":["-170141183460469231731.687303715884105728",-170141183460469231731.687303715884105728]}' } }
+expect = { status = 200, body = { json = '{"grams":["-170141183460469231731.687303715884105728","-170141183460469231731.687303715884105728"]}' } }
+
+[[step]]
+request = { method = "POST", target = "/doses", body = { json = '{"grams":["-170141183460469231731.687303715884105729",-170141183460469231731.687303715884105729]}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams.0","code":"range","message":"{{*}}"},{"field":"grams.1","code":"range","message":"{{*}}"}]}' } }

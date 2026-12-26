@@ -1,0 +1,18 @@
+kind = "script"
+title = "a result that cannot be written leaves nothing of the request behind"
+rules = ["R-24.3-T1-2", "R-12.5-9", "R-12.5-11"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/readings?value=9007199254740992" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_table = { table = "reading", rows = [] }
+
+[[step]]
+request = { method = "POST", target = "/readings?value=9" }
+expect = { status = 200, body = { json = '{"value":9}' } }
+
+[[step]]
+expect_table = { table = "reading", rows = [{ value = "1" }] }

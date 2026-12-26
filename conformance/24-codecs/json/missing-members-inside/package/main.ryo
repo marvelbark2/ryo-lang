@@ -1,0 +1,4 @@
+type Jar { label: str, grams: int = 5, lid?: str }
+type Rack { jars: [Jar], spare: map<str, Jar> }
+
+post "/racks" (input: Rack) with { public: true } { input }

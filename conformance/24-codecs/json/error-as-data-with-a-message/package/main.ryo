@@ -1,0 +1,5 @@
+error Frozen(message: str, degrees: int) -> 409
+
+fn all() -> [Frozen] { [Frozen("the pond is ice", -4), Frozen("", 0)] }
+
+get "/frozen" with { public: true } { all() }

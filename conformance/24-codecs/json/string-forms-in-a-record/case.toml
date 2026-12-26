@@ -1,0 +1,7 @@
+kind = "script"
+title = "times, days, lengths of time, links and cases are strings"
+rules = ["R-24.3-T1-7"]
+
+[[step]]
+request = { target = "/sailing" }
+expect = { status = 200, body = { json = '{"at":"2026-05-01T06:00:00.250000Z","day":"2026-05-01","takes":"PT1H35M","page":"/sailings/7?deck=a%20b","site":"https://ferry.example/a?b=c","wind":"fresh_breeze"}' } }

@@ -1,0 +1,1 @@
+pub fn count(value: json) -> int { value }

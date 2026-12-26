@@ -1,0 +1,4 @@
+pub fn counted(value: json) -> int {
+  let counts = [value: 1]
+  counts.len()
+}

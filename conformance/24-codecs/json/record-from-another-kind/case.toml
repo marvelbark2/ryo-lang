@@ -1,0 +1,23 @@
+kind = "script"
+title = "a record inside another is read from an object and nothing else"
+rules = ["R-24.4-T1-10", "R-24.6-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"lid":{"hue":"red"},"grams":1}' } }
+expect = { status = 200, body = { json = '{"lid":{"hue":"red"},"grams":1}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"lid":"red","grams":"1"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lid","code":"type","message":"{{*}}"},{"field":"grams","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"lid":["red"],"grams":"1"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lid","code":"type","message":"{{*}}"},{"field":"grams","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"lid":null,"grams":"1"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lid","code":"type","message":"{{*}}"},{"field":"grams","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"lid":1,"grams":"1"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lid","code":"type","message":"{{*}}"},{"field":"grams","code":"type","message":"{{*}}"}]}' } }

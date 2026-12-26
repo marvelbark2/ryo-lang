@@ -1,0 +1,7 @@
+kind = "script"
+title = "a null element keeps its place and a null entry keeps its key"
+rules = ["R-24.3-T1-13", "R-24.3-T1-10", "R-24.3-T1-11"]
+
+[[step]]
+request = { target = "/week" }
+expect = { status = 200, body = { json = '{"rain":[3,null,0],"notes":{"fri":"dry","mon":null}}' } }

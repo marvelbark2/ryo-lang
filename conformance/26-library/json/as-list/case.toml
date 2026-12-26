@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "only an array is a list, and its elements stay json"
+rules = ["R-26.7-T1-6"]
+
+[vectors]
+subject = "elements"
+
+[[vector]]
+name = "mixed"
+input = { text = '[1.0, "a", null, {"b":1,"a":2}]' }
+returns = { json = '[1.0,"a",null,{"a":2,"b":1}]' }
+
+[[vector]]
+name = "empty"
+input = { text = '[]' }
+returns = { json = '[]' }
+
+[[vector]]
+name = "an object"
+input = { text = '{"0":1}' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "a string"
+input = { text = '"ab"' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "null"
+input = { text = 'null' }
+returns = { json = 'null' }

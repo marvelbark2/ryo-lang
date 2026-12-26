@@ -1,0 +1,7 @@
+kind = "script"
+title = "the message of an error that is sent as data is its detail"
+rules = ["R-24.3-T1-15", "R-13.6-T2-4", "R-5.7-2"]
+
+[[step]]
+request = { target = "/frozen" }
+expect = { status = 200, body = { json = '[{"type":"urn:ryo:error:frozen","title":"frozen","status":409,"detail":"the pond is ice","degrees":-4},{"type":"urn:ryo:error:frozen","title":"frozen","status":409,"degrees":0}]' } }

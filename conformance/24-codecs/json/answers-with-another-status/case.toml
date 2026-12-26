@@ -1,0 +1,11 @@
+kind = "script"
+title = "a value is encoded in the same way whatever the status it is sent with"
+rules = ["R-13.2-T1-1", "R-13.2-T1-2", "R-24.3-T1-9"]
+
+[[step]]
+request = { method = "POST", target = "/made" }
+expect = { status = 201, headers_include = [["content-type", "application/json"]], body = { json = '{"label":"figs","grams":null}' } }
+
+[[step]]
+request = { method = "POST", target = "/later" }
+expect = { status = 202, headers_include = [["content-type", "application/json"]], body = { json = '{"label":"figs","grams":4}' } }

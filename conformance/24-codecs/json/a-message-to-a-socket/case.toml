@@ -1,0 +1,10 @@
+kind = "script"
+title = "a message that a socket sends is written in the order of its declared type"
+rules = ["R-24.1-T1-3", "R-24.3-P2", "R-16.4-10"]
+
+[[step]]
+connect = { conn = "a", target = "/ticks" }
+expect = { status = 101 }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '{"n":1,"price":"2.0"}' }, { text = '{"n":2,"tag":"last","price":"0.5"}' }], closed = 1000 }

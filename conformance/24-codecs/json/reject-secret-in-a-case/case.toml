@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:3:35, `way`.
+# The value that is passed may well be the other case.
+kind = "reject"
+title = "an enum has no JSON form if one of its cases holds a secret"
+rules = ["R-6.1-3", "R-24.3-T1-8", "R-26.7-T1-2"]
+
+[expect]
+rejected_by = ["R-6.1-3"]

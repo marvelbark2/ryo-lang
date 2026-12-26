@@ -1,0 +1,3 @@
+type Shed { counts: map<str, int> }
+
+post "/sheds" (input: Shed) with { public: true } { input }

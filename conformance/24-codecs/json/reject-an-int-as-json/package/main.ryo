@@ -1,0 +1,1 @@
+pub fn boxed(n: int) -> json { n }

@@ -1,0 +1,8 @@
+kind = "script"
+title = "a scale of zero leaves out the point, and a scale of eighteen fills every place"
+rules = ["R-24.3-T1-3", "R-24.2-T1-3"]
+issues = ["SFI-153"]
+
+[[step]]
+request = { target = "/dose" }
+expect = { status = 200, body = { json = '{"drops":"12","grams":"-0.500000000000000000"}' } }

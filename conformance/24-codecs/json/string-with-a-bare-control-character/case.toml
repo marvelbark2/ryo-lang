@@ -1,0 +1,33 @@
+# In turn: line feed, tab, zero, U+001F, carriage return. The last two,
+# U+007F and U+0085, are above the range and may stand bare.
+kind = "script"
+title = "a control character stands in a string only as an escape"
+rules = ["R-24.4-6", "R-24.3-P1"]
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "22610a6222" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "2261096222" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "2261006222" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "22611f6222" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "22610d6222" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "22617f6222" } }
+expect = { status = 200, body = { json = "\"a\u007Fb\"" } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "2261c2856222" } }
+expect = { status = 200, body = { json = "\"a\u0085b\"" } }

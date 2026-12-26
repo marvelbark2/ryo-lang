@@ -1,0 +1,3 @@
+type Week { rain: [int?], notes: map<str, str?> }
+
+get "/week" with { public: true } { Week(rain: [3, null, 0], notes: ["mon": null, "fri": "dry"]) }

@@ -1,0 +1,3 @@
+job weigh(grams: int) { log.info("{grams}") }
+
+post "/weigh" (grams: int) with { public: true } { weigh.enqueue(grams) }

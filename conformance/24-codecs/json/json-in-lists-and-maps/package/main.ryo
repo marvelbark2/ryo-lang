@@ -1,0 +1,3 @@
+type Bag { all: [json], by_name: map<str, json> }
+
+post "/bags" (input: Bag) with { public: true } { input }

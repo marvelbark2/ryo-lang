@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a text that is no JSON is an error that a program can catch"
+rules = ["R-26.7-T1-1", "R-9.1-T1-1"]
+
+[vectors]
+subject = "size"
+
+[[vector]]
+name = "sound"
+input = { text = '[ 1 ]' }
+returns = { json = '3' }
+
+[[vector]]
+name = "broken"
+input = { text = '[ 1 ' }
+returns = { json = '-1' }

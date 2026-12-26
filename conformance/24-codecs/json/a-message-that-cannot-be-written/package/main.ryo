@@ -1,0 +1,3 @@
+ws "/doubles" (conn: Socket<int, int>) with { public: true } {
+  conn.each { n => conn.send(n * 2) }
+}

@@ -1,0 +1,7 @@
+type Bell { times: int(1..3) }
+
+client tower with { base: "https://tower.example" } {
+  fn ring(times: int) = put "/ring/{times}"
+}
+
+post "/bells" (input: Bell) with { public: true, transaction: false } { tower.ring(input.times) }

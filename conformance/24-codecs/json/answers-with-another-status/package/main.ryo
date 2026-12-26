@@ -1,0 +1,5 @@
+type Jar { label: str, grams: int? }
+
+post "/made" with { public: true } { created(Jar(grams: null, label: "figs")) }
+
+post "/later" with { public: true } { respond(Jar(grams: 4, label: "figs"), status: 202) }

@@ -1,0 +1,31 @@
+kind = "script"
+title = "a bool is one of two bare words, and nothing that could stand for one"
+rules = ["R-24.4-T1-1", "R-24.6-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":true}' } }
+expect = { status = 200, body = { json = '{"flown":true}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":false}' } }
+expect = { status = 200, body = { json = '{"flown":false}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":"true"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":0}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":""}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":[]}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites", body = { json = '{"flown":{}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"flown","code":"type","message":"{{*}}"}]}' } }

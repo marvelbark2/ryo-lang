@@ -1,0 +1,16 @@
+kind = "script"
+title = "a projected query is answered as a list of objects with the members it names"
+rules = ["R-13.1-T1-5", "R-24.3-P2", "R-24.3-T1-10"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/berths" }
+expect = { status = 200, body = { json = '"kept"' } }
+
+[[step]]
+request = { target = "/berths" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { json = '[{"metres":9,"mark":"A"},{"metres":7,"mark":"B"}]' } }
+
+[[step]]
+request = { target = "/none" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { json = '[]' } }

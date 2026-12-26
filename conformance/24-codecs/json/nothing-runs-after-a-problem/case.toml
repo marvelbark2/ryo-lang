@@ -1,0 +1,28 @@
+kind = "script"
+title = "a handler does not begin when its input has a problem"
+rules = ["R-12.5-7", "R-24.1-T1-2"]
+
+[[step]]
+stub = { method = "PUT", url = "https://tower.example/ring/{{*}}", status = 204 }
+
+[[step]]
+request = { method = "POST", target = "/bells", body = { json = '{"times":4}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"times","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/bells", body = { json = '{"times":2,"loud":true}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"loud","code":"unknown","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/bells", body = { json = '{"times":2' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_outbound = []
+
+[[step]]
+request = { method = "POST", target = "/bells", body = { json = '{"times":2}' } }
+expect = { status = 204 }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://tower.example/ring/2" }]

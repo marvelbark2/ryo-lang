@@ -1,0 +1,8 @@
+# Neither the decimal nor the key becomes a number in the document.
+kind = "script"
+title = "the bound of an int is one of JSON numbers and not of text"
+rules = ["R-24.3-T1-2", "R-24.3-T1-3", "R-24.3-T1-11"]
+
+[[step]]
+request = { target = "/ledger" }
+expect = { status = 200, body = { json = '{"total":"9007199254740993","by_number":{"9007199254740993":"a"}}' } }

@@ -1,0 +1,3 @@
+type Walk { steps: [int] }
+
+post "/walks" (input: Walk) with { public: true } { input }

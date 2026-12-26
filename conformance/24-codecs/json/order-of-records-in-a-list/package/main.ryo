@@ -1,0 +1,5 @@
+type Seed { plant: str, days: int }
+
+fn seeds() -> [Seed] { [{ days: 12, plant: "dill" }, { plant: "leek", days: 90 }] }
+
+get "/seeds" with { public: true } { seeds() }

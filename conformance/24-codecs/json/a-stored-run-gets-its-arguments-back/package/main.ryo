@@ -1,0 +1,13 @@
+enum Fare { walk, ferry(deck: int, cabin: str?) }
+
+type Trip { day: date, price: decimal(scale: 2), fares: [Fare], notes: map<int, str>, lid?: str, extra: json }
+
+table Mark { label: str, same: str }
+
+fn trip() -> Trip {
+  Trip(day: make_date(2026, 5, 1), price: 2.5, fares: [.walk, .ferry(deck: 2, cabin: null)], notes: [10: "a", 9: "b"], extra: parse_json("[1.0,null]"))
+}
+
+job travel(given: Trip, label: str) { Mark.insert({ label, same: "{given == trip()}" }) }
+
+post "/trips" with { public: true } { travel.enqueue(trip(), "né \"a\"") }

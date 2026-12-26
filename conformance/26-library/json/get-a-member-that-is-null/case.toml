@@ -1,0 +1,17 @@
+kind = "vectors"
+title = "a member that holds null is a value and not the lack of one"
+rules = ["R-26.7-T1-5", "R-6.9-2"]
+issues = ["SFI-124"]
+
+[vectors]
+subject = "label"
+
+[[vector]]
+name = "null"
+input = { text = '{"label":null}' }
+returns = { json = '"null"' }
+
+[[vector]]
+name = "no member"
+input = { text = '{}' }
+returns = { json = '"nothing"' }

@@ -1,0 +1,5 @@
+table Berth { number: int key }
+
+type Plan { nights: map<id<Berth>, int> }
+
+post "/plans" (input: Plan) with { public: true } { input }

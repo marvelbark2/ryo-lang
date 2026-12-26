@@ -1,0 +1,1 @@
+pub fn exact(text: str) -> decimal? { parse_json(text).as_decimal() }

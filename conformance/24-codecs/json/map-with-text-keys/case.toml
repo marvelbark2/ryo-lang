@@ -1,0 +1,8 @@
+# By UTF-16 units the last two would change places.
+kind = "script"
+title = "text keys stand in the order of their scalar values"
+rules = ["R-24.3-T1-11", "R-6.3-T1-4"]
+
+[[step]]
+request = { target = "/counts" }
+expect = { status = 200, body = { json = '{"":8,"10":2,"9":3,"B":4,"a":6,"ab":7,"b":1,"é":5,"｡":10,"😀":9}' } }

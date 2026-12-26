@@ -1,0 +1,16 @@
+kind = "script"
+title = "a number too small for a float is read as zero"
+rules = ["R-24.4-T1-4"]
+issues = ["SFI-397"]
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":5e-324}' } }
+expect = { status = 200, body = { json = '{"level":5e-324}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":1e-400}' } }
+expect = { status = 200, body = { json = '{"level":0}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":-1e-99999999999}' } }
+expect = { status = 200, body = { json = '{"level":0}' } }

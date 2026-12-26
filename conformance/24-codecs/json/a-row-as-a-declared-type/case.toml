@@ -1,0 +1,12 @@
+kind = "script"
+title = "a row that is returned as a declared type is sent with the members of that type alone"
+rules = ["R-17.6-3", "R-24.3-P2", "R-5.11-T1-8"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/berths" }
+expect = { status = 200, body = { json = '"kept"' } }
+
+[[step]]
+request = { target = "/signs" }
+expect = { status = 200, body = { json = '[{"metres":9,"mark":"A"},{"metres":7,"mark":"B"}]' } }

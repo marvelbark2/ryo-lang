@@ -1,0 +1,6 @@
+type Grade = int(1..5)
+type Code = str(re"[a-z]+")
+
+type Sheet { grades: [Grade], by_name: map<str, Grade>, code: Code? }
+
+post "/sheets" (input: Sheet) with { public: true } { input }

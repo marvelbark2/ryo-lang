@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "only an array has elements by place"
+rules = ["R-26.7-T1-5"]
+
+[vectors]
+subject = "first"
+
+[[vector]]
+name = "a list"
+input = { text = '[[]]' }
+returns = { json = '"[]"' }
+
+[[vector]]
+name = "an empty list"
+input = { text = '[]' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "an object"
+input = { text = '{"0":"a"}' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "a string"
+input = { text = '"abc"' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "a number"
+input = { text = '10' }
+returns = { json = '"nothing"' }

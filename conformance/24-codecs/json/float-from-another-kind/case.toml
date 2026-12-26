@@ -1,0 +1,23 @@
+kind = "script"
+title = "a float is not read from text, whatever the text says"
+rules = ["R-24.4-T1-4", "R-24.6-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":"1.5"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":"NaN"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":"Infinity"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":false}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":[1.5]}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"type","message":"{{*}}"}]}' } }

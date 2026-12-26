@@ -1,0 +1,1 @@
+get "/floats" with { public: true } { [2.0f, -40.0f, 0.0f, 1e20f, 4503599627370496.5f] }

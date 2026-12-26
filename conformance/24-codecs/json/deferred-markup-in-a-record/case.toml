@@ -1,0 +1,7 @@
+kind = "script"
+title = "a deferred part inside JSON is replaced by what its component yields"
+rules = ["R-24.3-T1-14", "R-14.7-2"]
+
+[[step]]
+request = { target = "/card" }
+expect = { status = 200, body = { json = '{"label":"x","body":"<p><em>tea</em></p>"}' } }

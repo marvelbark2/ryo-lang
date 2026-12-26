@@ -1,0 +1,7 @@
+kind = "script"
+title = "a projection that is returned as a named type follows that type"
+rules = ["R-24.3-P2", "R-5.11-T1-8"]
+
+[[step]]
+request = { target = "/tag" }
+expect = { status = 200, body = { json = '{"name":"east","gas":true}' } }

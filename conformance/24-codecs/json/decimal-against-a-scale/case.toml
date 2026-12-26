@@ -1,0 +1,27 @@
+kind = "script"
+title = "a scale is a bound for the places of text and of numbers"
+rules = ["R-24.4-T1-3", "R-24.6-T1-3", "R-5.5-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/bills", body = { json = '{"total":1.25}' } }
+expect = { status = 200, body = { json = '{"total":"1.25"}' } }
+
+[[step]]
+request = { method = "POST", target = "/bills", body = { json = '{"total":"1.2"}' } }
+expect = { status = 200, body = { json = '{"total":"1.20"}' } }
+
+[[step]]
+request = { method = "POST", target = "/bills", body = { json = '{"total":7}' } }
+expect = { status = 200, body = { json = '{"total":"7.00"}' } }
+
+[[step]]
+request = { method = "POST", target = "/bills", body = { json = '{"total":1.255}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"total","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/bills", body = { json = '{"total":"1.255"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"total","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/bills", body = { json = '{"total":0.001}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"total","code":"range","message":"{{*}}"}]}' } }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "a field left away has no member, and a field that is null has one"
+rules = ["R-24.3-T1-9", "R-24.3-T1-13"]
+
+[[step]]
+request = { target = "/jars/bare" }
+expect = { status = 200, body = { json = '{"label":"figs","grams":null}' } }
+
+[[step]]
+request = { target = "/jars/full" }
+expect = { status = 200, body = { json = '{"label":"figs","lid":"cork","grams":40}' } }

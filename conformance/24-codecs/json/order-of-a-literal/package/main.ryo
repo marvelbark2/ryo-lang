@@ -1,0 +1,4 @@
+get "/tide" with { public: true } {
+  let height = 3
+  { port: "Vigo", height, falling: true, at: 7 }
+}

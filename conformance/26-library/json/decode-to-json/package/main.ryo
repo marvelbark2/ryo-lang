@@ -1,0 +1,5 @@
+type Report { extra: json, more: json? }
+
+pub fn same(text: str) -> bool { parse_json(text).decode(json) == parse_json(text) }
+
+pub fn report(text: str) -> Report { parse_json(text).decode(Report) }

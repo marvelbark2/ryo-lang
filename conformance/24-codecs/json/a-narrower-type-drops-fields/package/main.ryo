@@ -1,0 +1,6 @@
+type Boat { mark: str, berth: int, owner: str }
+type Mooring { berth: int, mark: str }
+
+fn shown(boat: Boat) -> Mooring { boat }
+
+get "/mooring" with { public: true } { shown(Boat(mark: "K7", berth: 3, owner: "Ines")) }

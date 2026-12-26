@@ -1,0 +1,19 @@
+kind = "script"
+title = "an enum with fields is an object even for a case that has none"
+rules = ["R-24.4-T1-9", "R-24.6-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":"walk"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"fare","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":["walk"]}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"fare","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":0}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"fare","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":null}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"fare","code":"type","message":"{{*}}"}]}' } }

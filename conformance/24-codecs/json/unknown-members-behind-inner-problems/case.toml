@@ -1,0 +1,7 @@
+kind = "script"
+title = "an unknown member stands behind all of its own record and before the next field"
+rules = ["R-24.6-4", "R-24.6-T1-6", "R-24.4-3"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"b":1,"lid":{"z":0,"wide":"3","y":0},"a":2,"grams":"4"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"lid.hue","code":"required","message":"{{*}}"},{"field":"lid.wide","code":"type","message":"{{*}}"},{"field":"lid.z","code":"unknown","message":"{{*}}"},{"field":"lid.y","code":"unknown","message":"{{*}}"},{"field":"grams","code":"type","message":"{{*}}"},{"field":"b","code":"unknown","message":"{{*}}"},{"field":"a","code":"unknown","message":"{{*}}"}]}' } }

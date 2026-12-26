@@ -1,0 +1,5 @@
+table Berth { number: int key }
+
+fn lengths() -> map<id<Berth>, int> { [Berth.id(10): 12, Berth.id(9): 8, Berth.id(-1): 5] }
+
+get "/lengths" with { public: true } { lengths() }

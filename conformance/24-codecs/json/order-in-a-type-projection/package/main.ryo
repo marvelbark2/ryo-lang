@@ -1,0 +1,4 @@
+type Kiln { name: str, cones: int, gas: bool }
+type Label = Kiln.{ cones, name }
+
+get "/label" with { public: true } { Label(name: "east", cones: 6) }

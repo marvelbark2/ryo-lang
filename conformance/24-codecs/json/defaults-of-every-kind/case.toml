@@ -1,0 +1,12 @@
+kind = "script"
+title = "a default may be a list, a record, a case or the result of a call"
+rules = ["R-24.4-1", "R-5.4-4"]
+issues = ["SFI-373"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{}' } }
+expect = { status = 200, body = { json = '{"tags":["new"],"lid":{"hue":"red","tight":true},"tide":"high","grams":42}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"tags":[],"lid":{"tight":false},"grams":0}' } }
+expect = { status = 200, body = { json = '{"tags":[],"lid":{"hue":"red","tight":false},"tide":"high","grams":0}' } }

@@ -1,0 +1,1 @@
+pub fn packed(pins: map<str, secret>) -> json { pins.to_json() }

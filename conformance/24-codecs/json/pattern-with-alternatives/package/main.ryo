@@ -1,0 +1,3 @@
+type Boat { mark: str(re"K|XY") }
+
+post "/boats" (input: Boat) with { public: true } { input }

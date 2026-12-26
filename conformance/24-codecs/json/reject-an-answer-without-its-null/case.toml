@@ -1,0 +1,7 @@
+# Refused at package/main.ryo:1:36, `value`.
+kind = "reject"
+title = "what a json value is asked for may be null"
+rules = ["R-5.11-P1", "R-26.7-T1-6"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

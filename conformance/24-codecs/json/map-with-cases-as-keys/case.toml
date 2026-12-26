@@ -1,0 +1,7 @@
+kind = "script"
+title = "cases as keys stand in the order in which the enum declares them"
+rules = ["R-24.3-T1-11", "R-5.6-3"]
+
+[[step]]
+request = { target = "/hours" }
+expect = { status = 200, body = { json = '{"rising":4,"high":2,"falling":3,"low":1}' } }

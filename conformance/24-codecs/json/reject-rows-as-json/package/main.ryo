@@ -1,0 +1,6 @@
+table Berth { mark: str }
+
+pub fn packed() -> json {
+  let berths = Berth.all()
+  berths.to_json()
+}

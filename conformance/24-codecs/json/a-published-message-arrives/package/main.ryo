@@ -1,0 +1,8 @@
+type News { berth: int, mark: str?, price: decimal(scale: 1) }
+
+let news = topic(News, key: str)
+
+ws "/news" (conn: Socket<News, News>) with { public: true } {
+  conn.forward(news.subscribe("quay"))
+  conn.each { given => news.publish("quay", given) }
+}

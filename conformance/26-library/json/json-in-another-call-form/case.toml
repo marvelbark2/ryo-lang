@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "the functions over json values can be called with the value in front or inside"
+rules = ["R-26.7-T1-4", "R-26.7-T1-5", "R-4.6-1"]
+
+[vectors]
+subject = "same"
+
+[[vector]]
+name = "an object"
+input = { text = '{"a":1}' }
+returns = { json = 'true' }
+
+[[vector]]
+name = "a list"
+input = { text = '[1]' }
+returns = { json = 'true' }

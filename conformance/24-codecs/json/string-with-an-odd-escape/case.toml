@@ -1,0 +1,55 @@
+kind = "script"
+title = "there are eight short escapes, and an escape by number has four digits"
+rules = ["R-24.4-6"]
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\x41"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = "\"\\'\"" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\a"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\N"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\0"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\u12"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\u12G4"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\u{41}"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\U0041"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\u+041"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\u 041"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = '"\ n"' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { text = "\"\\\n\"" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

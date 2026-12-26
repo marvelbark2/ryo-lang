@@ -1,0 +1,36 @@
+kind = "script"
+title = "what is almost a time is of the wrong type"
+rules = ["R-24.4-T1-8", "R-24.2-T1-8", "R-24.6-T1-2"]
+issues = ["SFI-95", "SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/calls", body = { json = '{"at":"2026-05-01T00:30:00+01:00"}' } }
+expect = { status = 200, body = { json = '{"at":"2026-04-30T23:30:00.000000Z"}' } }
+
+[[step]]
+request = { method = "POST", target = "/calls", body = { json = '{"at":"2026-05-01"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"at","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/calls", body = { json = '{"at":"2026-05-01T06:00:00"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"at","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/calls", body = { json = '{"at":"2026-05-01T24:00:00Z"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"at","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/calls", body = { json = '{"at":"2026-02-30T06:00:00Z"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"at","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/calls", body = { json = '{"at":"2026-05-01t06:00:00z"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"at","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/calls", body = { json = '{"at":1777615200}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"at","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/calls", body = { json = '{"at":""}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"at","code":"type","message":"{{*}}"}]}' } }

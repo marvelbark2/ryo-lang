@@ -1,0 +1,20 @@
+kind = "script"
+title = "the search for the rows of ids waits until a body has no other problem"
+rules = ["R-24.6-T1-7", "R-12.5-7"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/seed" }
+expect = { status = 200, body = { json = '["{{?seen}}","{{?hidden}}"]' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"berth":"{{hidden}}","nights":"2"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"nights","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"berth":"{{hidden}}","nights":2,"x":1}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"x","code":"unknown","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"berth":"{{hidden}}","nights":2}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"berth","code":"not_found","message":"{{*}}"}]}' } }

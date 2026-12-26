@@ -1,0 +1,7 @@
+type Lid { hue: str, wide: int? }
+
+error Broken(price: decimal(scale: 2), lids: [Lid], day: date, by: str?) -> 409
+
+post "/break" with { public: true } {
+  throw Broken(day: make_date(2026, 5, 1), price: 3, by: null, lids: [{ wide: null, hue: "red" }])
+}

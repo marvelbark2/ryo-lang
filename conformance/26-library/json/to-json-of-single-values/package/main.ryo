@@ -1,0 +1,10 @@
+type Price = decimal(scale: 2)
+
+fn price() -> Price { 2.5 }
+
+pub fn whole() -> json { 12.to_json() }
+pub fn exact() -> json { to_json(2.50) }
+pub fn scaled() -> json { price().to_json() }
+pub fn binary() -> json { to_json(1e21f) }
+pub fn words() -> json { 'a"b'.to_json() }
+pub fn truth() -> json { to_json(true) }

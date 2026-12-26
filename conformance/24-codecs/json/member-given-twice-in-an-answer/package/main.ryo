@@ -1,0 +1,7 @@
+type Jar { label: str }
+
+client depot with { base: "https://depot.example" } {
+  fn latest() -> Jar = get "/latest"
+}
+
+get "/latest" with { public: true } { depot.latest() }

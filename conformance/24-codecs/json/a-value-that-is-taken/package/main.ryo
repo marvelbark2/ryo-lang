@@ -1,0 +1,5 @@
+table Berth { mark: str unique }
+
+type Entry { mark: str }
+
+post "/berths" (input: Entry) with { public: true } { Berth.insert(input).{ mark } }

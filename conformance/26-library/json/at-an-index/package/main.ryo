@@ -1,0 +1,7 @@
+fn shown(value: json?) -> str {
+  if value == null { "nothing" } else { value.text() }
+}
+
+fn value() -> json { parse_json('["a", 1.0, null]') }
+
+pub fn placed(text: str) -> str { shown(value().at(int.parse(text))) }

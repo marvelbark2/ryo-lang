@@ -1,0 +1,7 @@
+kind = "script"
+title = "a body is UTF-8, byte for byte"
+rules = ["R-24.3-P1", "R-13.1-3"]
+
+[[step]]
+request = { target = "/word" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { hex = "22 6e c3a9 20 f09f9880 22" } }

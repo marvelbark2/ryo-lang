@@ -1,0 +1,11 @@
+enum Ask { ping, add(a: int, b: int) }
+enum Say { pong, sum(of: [int], total: int) }
+
+ws "/sums" (conn: Socket<Ask, Say>) with { public: true } {
+  conn.each { ask =>
+    match ask {
+      .ping => conn.send(.pong)
+      .add(a, b) => conn.send(.sum(total: a + b, of: [a, b]))
+    }
+  }
+}

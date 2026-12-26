@@ -1,0 +1,7 @@
+fn shown(value: json?) -> str {
+  if value == null { "nothing" } else { value.text() }
+}
+
+fn value() -> json { parse_json('{"":1,"a.b":2,"a":{"b":3},"\"":4,"é":5}') }
+
+pub fn named(key: str) -> str { shown(value().get(key)) }

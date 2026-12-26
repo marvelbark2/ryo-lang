@@ -1,0 +1,3 @@
+pub fn same(text: str) -> bool { parse_json(text).to_json() == parse_json(text) }
+
+pub fn written(text: str) -> json { parse_json(text).to_json() }

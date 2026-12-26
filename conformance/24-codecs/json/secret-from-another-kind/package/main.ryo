@@ -1,0 +1,3 @@
+type Entry { pin: secret, spare: secret? }
+
+post "/entries" (input: Entry) with { public: true } { input.spare == null }

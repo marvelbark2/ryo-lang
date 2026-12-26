@@ -1,0 +1,17 @@
+kind = "script"
+title = "reading leniently does not forgive a member given twice"
+rules = ["R-24.4-4", "R-24.4-3", "R-23.3-T1-5"]
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '{"label":"a"}' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 200, body = { json = '{"label":"a"}' } }
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '{"label":"a","label":"a"}' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream",{{*}}' } }

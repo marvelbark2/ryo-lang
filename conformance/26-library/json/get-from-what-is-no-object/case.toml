@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "only an object has members"
+rules = ["R-26.7-T1-5"]
+
+[vectors]
+subject = "first"
+
+[[vector]]
+name = "an object"
+input = { text = '{"0":"a"}' }
+returns = { json = '"\"a\""' }
+
+[[vector]]
+name = "a list"
+input = { text = '["a"]' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "a string"
+input = { text = '"0"' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "a number"
+input = { text = '0' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "null"
+input = { text = 'null' }
+returns = { json = '"nothing"' }

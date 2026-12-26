@@ -1,0 +1,5 @@
+type Boat { mark: str(..3), owner: str, crew: int = 2 }
+
+post "/boats" (input: Boat.{ mark, crew }) with { public: true } { input }
+
+patch "/boats" (input: Boat.{ mark?, crew? }) with { public: true } { input }

@@ -1,0 +1,19 @@
+kind = "script"
+title = "a condition put on a refined type is checked beside the first one"
+rules = ["R-24.4-5", "R-5.5-T1-8"]
+
+[[step]]
+request = { method = "POST", target = "/tags", body = { json = '{"code":"abcd"}' } }
+expect = { status = 200, body = { json = '{"code":"abcd"}' } }
+
+[[step]]
+request = { method = "POST", target = "/tags", body = { json = '{"code":"abcde"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"code","code":"length","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/tags", body = { json = '{"code":"ABC"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"code","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/tags", body = { json = '{"code":"ABCDE"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"code","code":"length","message":"{{*}}"},{"field":"code","code":"pattern","message":"{{*}}"}]}' } }

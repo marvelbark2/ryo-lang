@@ -1,0 +1,7 @@
+type Kiln { name: str, cones: int, gas: bool }
+
+get "/kilns/named" with { public: true } { Kiln(gas: true, cones: 6, name: "east") }
+
+get "/kilns/checked" with { public: true } { made() }
+
+fn made() -> Kiln { { gas: false, name: "west", cones: 9 } }

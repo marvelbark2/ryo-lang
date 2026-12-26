@@ -1,0 +1,6 @@
+type Size { width: int, depth: int }
+
+get "/shelf" with { public: true } {
+  let size = Size(depth: 30, width: 90)
+  { ...size, boards: 4 }
+}

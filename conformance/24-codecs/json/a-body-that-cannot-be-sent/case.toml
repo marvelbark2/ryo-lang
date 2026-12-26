@@ -1,0 +1,20 @@
+kind = "script"
+title = "a body with an int too large is never sent to the other service"
+rules = ["R-23.2-T1-2", "R-24.3-T1-2", "R-9.3-T1-6"]
+
+[[step]]
+stub = { method = "PUT", url = "https://depot.example/reading", status = 204 }
+
+[[step]]
+request = { method = "POST", target = "/readings?value=9007199254740991" }
+expect = { status = 204 }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://depot.example/reading", body = { json = '{"value":9007199254740991}' } }]
+
+[[step]]
+request = { method = "POST", target = "/readings?value=9007199254740992" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_outbound = []

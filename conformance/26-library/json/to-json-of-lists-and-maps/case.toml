@@ -1,0 +1,15 @@
+# The members of an object are sorted as text, so 10 stands before 9 here; a
+# map that is written as a map has them in the order of its keys.
+kind = "vectors"
+title = "lists and maps become arrays and objects"
+rules = ["R-26.7-T1-2", "R-24.3-T1-10", "R-24.3-T1-11", "R-24.3-T1-13"]
+
+[[vector]]
+name = "a list with a null"
+call = "numbers"
+returns = { json = '[1,null,3]' }
+
+[[vector]]
+name = "a map with int keys"
+call = "counts"
+returns = { json = '{"10":"a","9":"b"}' }

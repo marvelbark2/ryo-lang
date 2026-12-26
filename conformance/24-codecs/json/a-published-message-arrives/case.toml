@@ -1,0 +1,14 @@
+kind = "script"
+title = "a message that is published reaches a socket in the form of its type"
+rules = ["R-24.1-T1-8", "R-24.1-T1-3", "R-16.4-7"]
+needs = ["database"]
+
+[[step]]
+connect = { conn = "a", target = "/news" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = '{"price":2,"berth":3}' }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '{"berth":3,"mark":null,"price":"2.0"}' }] }

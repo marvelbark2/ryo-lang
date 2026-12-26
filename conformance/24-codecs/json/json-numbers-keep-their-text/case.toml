@@ -1,0 +1,51 @@
+kind = "vectors"
+title = "a number of a json value is written back as it was written"
+rules = ["R-6.9-2", "R-24.3-T1-12", "R-26.7-T1-4"]
+
+[vectors]
+subject = "again"
+
+[[vector]]
+name = "a zero after the point"
+input = { text = '1.0' }
+returns = { json = '1.0' }
+
+[[vector]]
+name = "two zeros"
+input = { text = '1.50' }
+returns = { json = '1.50' }
+
+[[vector]]
+name = "an exponent"
+input = { text = '1e0' }
+returns = { json = '1e0' }
+
+[[vector]]
+name = "a capital and a sign"
+input = { text = '1E+05' }
+returns = { json = '1E+05' }
+
+[[vector]]
+name = "minus zero"
+input = { text = '-0' }
+returns = { json = '-0' }
+
+[[vector]]
+name = "a zero with an exponent"
+input = { text = '-0.0e-7' }
+returns = { json = '-0.0e-7' }
+
+[[vector]]
+name = "past every int"
+input = { text = '9223372036854775808' }
+returns = { json = '9223372036854775808' }
+
+[[vector]]
+name = "more than a float has"
+input = { text = '0.1234567890123456789012345678901234567890' }
+returns = { json = '0.1234567890123456789012345678901234567890' }
+
+[[vector]]
+name = "past every float"
+input = { text = '1e400' }
+returns = { json = '1e400' }

@@ -1,0 +1,4 @@
+error Frozen(degrees: int) -> 409
+type Cold { degrees: int }
+
+pub fn read(value: json) -> int { value.decode(Frozen).degrees }

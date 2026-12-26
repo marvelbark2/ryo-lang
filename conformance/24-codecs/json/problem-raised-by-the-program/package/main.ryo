@@ -1,0 +1,7 @@
+type Boat { mark: str, crew: int }
+
+post "/boats" (input: Boat) with { public: true } {
+  if input.mark == "K7" { throw invalid("K7 has sailed", "mark") }
+  if input.crew == 0 { throw invalid("nobody on board") }
+  input
+}

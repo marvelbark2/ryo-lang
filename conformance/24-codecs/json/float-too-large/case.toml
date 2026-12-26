@@ -1,0 +1,28 @@
+kind = "script"
+title = "a number that is past every float is out of range"
+rules = ["R-24.4-T1-4", "R-24.6-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":1.7976931348623157e308}' } }
+expect = { status = 200, body = { json = '{"level":1.7976931348623157e+308}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":1e309}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":-1e309}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":1.8e308}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":1e99999999999}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", body = { json = '{"level":8888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"level","code":"range","message":"{{*}}"}]}' } }

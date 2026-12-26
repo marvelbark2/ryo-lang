@@ -1,0 +1,23 @@
+kind = "script"
+title = "nineteen digits after the point are too many, even if the last is zero"
+rules = ["R-24.4-T1-3", "R-24.6-T1-3"]
+
+[[step]]
+request = { method = "POST", target = "/doses", body = { json = '{"grams":0.100000000000000000}' } }
+expect = { status = 200, body = { json = '{"grams":"0.1"}' } }
+
+[[step]]
+request = { method = "POST", target = "/doses", body = { json = '{"grams":0.1234567890123456789}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/doses", body = { json = '{"grams":"0.1234567890123456789"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/doses", body = { json = '{"grams":0.1000000000000000000}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/doses", body = { json = '{"grams":"1.0000000000000000000"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grams","code":"range","message":"{{*}}"}]}' } }

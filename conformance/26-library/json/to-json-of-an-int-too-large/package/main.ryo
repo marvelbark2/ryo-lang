@@ -1,0 +1,5 @@
+type Reading { value: int }
+
+pub fn alone(text: str) -> json { int.parse(text).to_json() }
+
+pub fn inside(text: str) -> json { [Reading(value: int.parse(text))].to_json() }

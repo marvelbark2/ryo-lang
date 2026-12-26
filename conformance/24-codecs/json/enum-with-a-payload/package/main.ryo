@@ -1,0 +1,5 @@
+enum Fare { walk, ferry(deck: int, cabin: str), bus(line: str) }
+
+get "/fares" with { public: true } { fares() }
+
+fn fares() -> [Fare] { [.ferry(cabin: "B", deck: 2), .bus(line: "12"), .walk] }

@@ -1,0 +1,10 @@
+kind = "script"
+title = "the answer of another service is read by the declared type and written by it"
+rules = ["R-24.1-T1-4", "R-23.3-T1-1", "R-24.4-1"]
+
+[[step]]
+stub = { method = "GET", url = "https://depot.example/latest", times = 1, status = 200, body = { json = '[ {"value": 1.5, "of": "EUR"}, {"of": "SEK", "value": "0.087", "day": "2026-05-01", "tags": []} ]' } }
+
+[[step]]
+request = { target = "/latest" }
+expect = { status = 200, body = { json = '[{"of":"EUR","value":"1.500","day":null,"tags":["none"]},{"of":"SEK","value":"0.087","day":"2026-05-01","tags":[]}]' } }

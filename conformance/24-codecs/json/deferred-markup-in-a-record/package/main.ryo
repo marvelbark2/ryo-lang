@@ -1,0 +1,7 @@
+fn Note(words: str) -> html { <em>{words}</em> }
+
+type Card { label: str, body: html }
+
+get "/card" with { public: true } {
+  Card(label: "x", body: <p><Deferred of={Note} words="tea" /></p>)
+}

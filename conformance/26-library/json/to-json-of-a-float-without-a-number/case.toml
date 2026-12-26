@@ -1,0 +1,26 @@
+kind = "vectors"
+title = "an infinite float has no json form, nor has NaN"
+rules = ["R-26.7-T1-2", "R-24.3-T1-4", "R-9.3-T1-6"]
+
+[vectors]
+subject = "boxed"
+
+[[vector]]
+name = "finite"
+input = { text = '2.50' }
+returns = { json = '[2.5]' }
+
+[[vector]]
+name = "infinite"
+input = { text = 'Infinity' }
+faults = "encoding"
+
+[[vector]]
+name = "infinite below zero"
+input = { text = '-Infinity' }
+faults = "encoding"
+
+[[vector]]
+name = "no number"
+input = { text = 'NaN' }
+faults = "encoding"

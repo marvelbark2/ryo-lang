@@ -1,0 +1,9 @@
+# The case without fields is an object as well, since other cases of its
+# enum have some.
+kind = "script"
+title = "a case with fields is an object that names the case first"
+rules = ["R-24.3-T1-8"]
+
+[[step]]
+request = { target = "/fares" }
+expect = { status = 200, body = { json = '[{"type":"ferry","deck":2,"cabin":"B"},{"type":"bus","line":"12"},{"type":"walk"}]' } }

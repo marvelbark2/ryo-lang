@@ -1,0 +1,7 @@
+kind = "script"
+title = "a declared scale holds for the elements of a list, a map and a nullable field"
+rules = ["R-24.3-T1-3", "R-24.2-T1-3"]
+
+[[step]]
+request = { target = "/stall" }
+expect = { status = 200, body = { json = '{"all":["1.00","2.50"],"by_name":{"figs":"0.10"},"lowest":"0.00","plain":["1","2.5"]}' } }

@@ -1,0 +1,4 @@
+pub fn kinds(text: str) -> [bool] {
+  let value = parse_json(text)
+  [value.as_str() == null, value.as_int() == null, value.as_decimal() == null, value.as_bool() == null, value.as_list() == null, value.as_map() == null]
+}

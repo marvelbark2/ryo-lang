@@ -1,0 +1,44 @@
+kind = "vectors"
+title = "a case with fields is read from an object that names it"
+rules = ["R-26.7-T1-3", "R-24.4-T1-9"]
+issues = ["SFI-365"]
+
+[vectors]
+subject = "fare"
+
+[[vector]]
+name = "with its field"
+input = { text = '{"deck":2,"type":"ferry"}' }
+returns = { json = '{"type":"ferry","deck":2}' }
+
+[[vector]]
+name = "without it"
+input = { text = '{"type":"ferry"}' }
+returns = { json = '{"type":"ferry","deck":1}' }
+
+[[vector]]
+name = "with one that it lacks"
+input = { text = '{"type":"walk","deck":2}' }
+returns = { json = '{"type":"walk"}' }
+
+[[vector]]
+name = "an unknown case"
+input = { text = '{"type":"plane"}' }
+throws = "Invalid"
+
+[[vector]]
+name = "no name"
+input = { text = '{"deck":2}' }
+throws = "Invalid"
+
+[[vector]]
+name = "only the name"
+input = { text = '"walk"' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"type","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "a field that does not fit"
+input = { text = '{"type":"ferry","deck":"2"}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"deck","code":"type","message":"{{*}}"}]}' }

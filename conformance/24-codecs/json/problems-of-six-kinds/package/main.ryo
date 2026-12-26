@@ -1,0 +1,3 @@
+type Boat { mark: str(re"[A-Z]+"), crew: int(1..9), harbour: str, owner: str(..3), day: date }
+
+post "/boats" (input: Boat) with { public: true } { input }

@@ -1,0 +1,36 @@
+kind = "vectors"
+title = "only a string has a text, without its quotes and escapes"
+rules = ["R-26.7-T1-6"]
+
+[vectors]
+subject = "words"
+
+[[vector]]
+name = "a string"
+input = { text = '"a\u0062\n"' }
+returns = { json = '"ab\n"' }
+
+[[vector]]
+name = "an empty string"
+input = { text = '""' }
+returns = { json = '""' }
+
+[[vector]]
+name = "a number"
+input = { text = '5' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "a bool"
+input = { text = 'true' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "null"
+input = { text = 'null' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "a list"
+input = { text = '["a"]' }
+returns = { json = 'null' }

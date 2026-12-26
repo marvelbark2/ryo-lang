@@ -1,0 +1,5 @@
+type Jar { label: str, grams: int?, lid?: str, at: int }
+
+pub fn declared() -> Jar { Jar(label: "figs", grams: null, at: 3) }
+
+pub fn sorted_members() -> json { declared().to_json() }

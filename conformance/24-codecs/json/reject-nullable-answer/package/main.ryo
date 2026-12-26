@@ -1,0 +1,1 @@
+get "/lowest" (n: [int]) with { public: true } { n.min() }

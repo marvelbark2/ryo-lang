@@ -1,0 +1,10 @@
+fn told(value: json) -> str {
+  match value.as_list() {
+    null => "no list"
+    [one] => "only {one.text()}"
+    [one, ...rest] => "{one.text()} and {rest.len()} more"
+    _ => "empty"
+  }
+}
+
+post "/told" (value: json) with { public: true } { told(value) }

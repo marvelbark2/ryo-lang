@@ -1,0 +1,6 @@
+type Kiln { name: str, cones: int, gas: bool }
+type Tag { name: str, gas: bool }
+
+fn tag(kiln: Kiln) -> Tag { kiln.{ gas, name } }
+
+get "/tag" with { public: true } { tag(Kiln(name: "east", cones: 6, gas: true)) }

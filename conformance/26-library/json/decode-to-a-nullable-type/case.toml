@@ -1,0 +1,22 @@
+kind = "vectors"
+title = "a named nullable type takes a json null"
+rules = ["R-26.7-T1-3", "R-24.4-T1-12"]
+
+[vectors]
+subject = "read"
+
+[[vector]]
+name = "null"
+input = { text = 'null' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "an int"
+input = { text = '5' }
+returns = { json = '"5"' }
+
+[[vector]]
+name = "a string"
+input = { text = '"null"' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"type","message":"{{*}}"}]}' }

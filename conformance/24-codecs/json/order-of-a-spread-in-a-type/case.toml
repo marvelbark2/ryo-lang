@@ -1,0 +1,7 @@
+kind = "script"
+title = "the fields a type takes from another stand where it takes them"
+rules = ["R-24.3-P2", "R-5.4-5"]
+
+[[step]]
+request = { target = "/shelf" }
+expect = { status = 200, body = { json = '{"wood":"ash","width":90,"depth":30,"boards":4}' } }

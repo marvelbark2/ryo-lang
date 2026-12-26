@@ -1,0 +1,56 @@
+kind = "vectors"
+title = "nothing above the control characters is escaped but the quotation mark and the backslash"
+rules = ["R-24.3-P1", "R-24.3-T1-5"]
+
+[vectors]
+subject = "same"
+
+[[vector]]
+name = "a solidus"
+input = { text = 'a/b' }
+returns = { json = '"a/b"' }
+
+[[vector]]
+name = "the signs of markup"
+input = { text = "<b>&'</b>" }
+returns = { json = "\"<b>&'</b>\"" }
+
+[[vector]]
+name = "U+007F"
+input = { text = "\u007F" }
+returns = { json = "\"\u007F\"" }
+
+[[vector]]
+name = "the line and paragraph separators"
+input = { text = "\u2028\u2029" }
+returns = { json = "\"\u2028\u2029\"" }
+
+[[vector]]
+name = "two bytes"
+input = { text = 'é' }
+returns = { json = '"é"' }
+
+[[vector]]
+name = "three bytes"
+input = { text = '€' }
+returns = { json = '"€"' }
+
+[[vector]]
+name = "four bytes"
+input = { text = '😀' }
+returns = { json = '"😀"' }
+
+[[vector]]
+name = "a mark of its own after a letter"
+input = { text = 'é' }
+returns = { json = '"é"' }
+
+[[vector]]
+name = "a byte order mark"
+input = { text = "\uFEFF" }
+returns = { json = "\"\uFEFF\"" }
+
+[[vector]]
+name = "the last scalar value"
+input = { text = '􏿿' }
+returns = { json = '"􏿿"' }

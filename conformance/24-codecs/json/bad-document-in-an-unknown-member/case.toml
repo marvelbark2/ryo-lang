@@ -1,0 +1,15 @@
+kind = "script"
+title = "what stands in an unknown member must be well formed too"
+rules = ["R-24.4-6", "R-24.4-3"]
+
+[[step]]
+request = { method = "POST", target = "/jars", headers = [["content-type", "application/json"]], body = { text = '{"label":"a","size":[1,]}' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", headers = [["content-type", "application/json"]], body = { text = '{"label":"a","size":tru}' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", headers = [["content-type", "application/json"]], body = { text = '{"label":"a","size":"\x"}' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

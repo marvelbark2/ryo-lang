@@ -1,0 +1,31 @@
+kind = "script"
+title = "a json parameter takes a body of any kind, but not one that is no JSON"
+rules = ["R-12.4-T1-7", "R-24.4-6", "R-24.4-T1-13"]
+
+[[step]]
+request = { method = "POST", target = "/kinds", body = { json = '{}' } }
+expect = { status = 200, body = { json = '"object"' } }
+
+[[step]]
+request = { method = "POST", target = "/kinds", body = { json = '[]' } }
+expect = { status = 200, body = { json = '"array"' } }
+
+[[step]]
+request = { method = "POST", target = "/kinds", body = { json = '""' } }
+expect = { status = 200, body = { json = '"string"' } }
+
+[[step]]
+request = { method = "POST", target = "/kinds", body = { json = 'false' } }
+expect = { status = 200, body = { json = '"bool"' } }
+
+[[step]]
+request = { method = "POST", target = "/kinds", body = { json = 'null' } }
+expect = { status = 200, body = { json = '"null"' } }
+
+[[step]]
+request = { method = "POST", target = "/kinds", body = { json = '0' } }
+expect = { status = 200, body = { json = '"number"' } }
+
+[[step]]
+request = { method = "POST", target = "/kinds", body = { json = 'nil' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

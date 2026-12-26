@@ -1,0 +1,5 @@
+type Scan { name: str, data: bytes, thumb: bytes?, parts: [bytes] }
+
+get "/scan" with { public: true } {
+  Scan(name: "a", data: from_hex("fffe"), thumb: null, parts: [from_hex(""), from_hex("41")])
+}

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a condition on the key changes nothing in how a map is written"
+rules = ["R-24.3-T1-11", "R-5.5-3"]
+
+[[step]]
+request = { target = "/rack" }
+expect = { status = 200, body = { json = '{"slots":{"2":"b","11":"a"},"codes":{"ab":2,"zx":1}}' } }

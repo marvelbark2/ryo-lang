@@ -1,0 +1,3 @@
+type Jar { label: str, grams: int = 250, note: str?, lid?: str }
+
+pub fn jar(text: str) -> Jar { parse_json(text).decode(Jar) }

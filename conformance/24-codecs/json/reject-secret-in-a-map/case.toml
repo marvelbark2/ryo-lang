@@ -1,0 +1,7 @@
+# Refused at package/main.ryo:1:49, `pins`.
+kind = "reject"
+title = "a map with a secret in each entry has no JSON form"
+rules = ["R-6.1-3", "R-24.3-T1-11", "R-26.7-T1-2"]
+
+[expect]
+rejected_by = ["R-6.1-3"]

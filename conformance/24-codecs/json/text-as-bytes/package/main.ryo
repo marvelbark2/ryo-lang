@@ -1,0 +1,1 @@
+get "/word" with { public: true } { "né 😀" }

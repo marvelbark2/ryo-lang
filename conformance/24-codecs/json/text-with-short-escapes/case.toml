@@ -1,0 +1,51 @@
+kind = "vectors"
+title = "seven characters have an escape of two characters"
+rules = ["R-24.3-P1", "R-24.3-T1-5"]
+
+[vectors]
+subject = "same"
+
+[[vector]]
+name = "a quotation mark"
+input = { text = 'a"b' }
+returns = { json = '"a\"b"' }
+
+[[vector]]
+name = "a backslash"
+input = { text = 'a\b' }
+returns = { json = '"a\\b"' }
+
+[[vector]]
+name = "a backspace"
+input = { text = "\u0008" }
+returns = { json = '"\b"' }
+
+[[vector]]
+name = "a form feed"
+input = { text = "\u000C" }
+returns = { json = '"\f"' }
+
+[[vector]]
+name = "a line feed"
+input = { text = "\n" }
+returns = { json = '"\n"' }
+
+[[vector]]
+name = "a carriage return"
+input = { text = "\r" }
+returns = { json = '"\r"' }
+
+[[vector]]
+name = "a tab"
+input = { text = "\t" }
+returns = { json = '"\t"' }
+
+[[vector]]
+name = "a backslash before a letter"
+input = { text = '\n' }
+returns = { json = '"\\n"' }
+
+[[vector]]
+name = "all in a row"
+input = { text = "\"\\\u0008\u000C\n\r\t" }
+returns = { json = '"\"\\\b\f\n\r\t"' }

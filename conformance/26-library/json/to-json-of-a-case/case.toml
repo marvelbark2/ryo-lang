@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a case with fields becomes an object in which its name has no special place"
+rules = ["R-26.7-T1-2", "R-24.3-T1-8", "R-24.3-T1-12"]
+
+[[vector]]
+name = "the case"
+call = "written"
+returns = { json = '{"type":"ferry","deck":2,"zone":"B"}' }
+
+[[vector]]
+name = "its json"
+call = "as_json"
+returns = { json = '{"deck":2,"type":"ferry","zone":"B"}' }

@@ -1,0 +1,3 @@
+type Rest { lasts: duration }
+
+post "/rests" (input: Rest) with { public: true } { input }

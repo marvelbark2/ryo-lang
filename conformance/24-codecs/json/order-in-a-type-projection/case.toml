@@ -1,0 +1,7 @@
+kind = "script"
+title = "a type made by naming fields of another has them in the order named"
+rules = ["R-24.3-P2", "R-5.8-T1-1"]
+
+[[step]]
+request = { target = "/label" }
+expect = { status = 200, body = { json = '{"cones":6,"name":"east"}' } }

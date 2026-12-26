@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:1:50, `n`.
+# Inside a record the null has a place.
+kind = "reject"
+title = "a route cannot answer with a value that may be null"
+rules = ["R-13.1-1", "R-24.3-T1-13"]
+
+[expect]
+rejected_by = ["R-13.1-1"]

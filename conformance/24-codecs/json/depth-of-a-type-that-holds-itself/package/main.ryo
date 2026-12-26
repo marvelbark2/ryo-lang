@@ -1,0 +1,8 @@
+type Branch { inner: Branch? }
+
+fn length(branch: Branch) -> int {
+  let inner = branch.inner
+  if inner == null { 1 } else { 1 + length(inner) }
+}
+
+post "/branches" (input: Branch) with { public: true } { length(input) }

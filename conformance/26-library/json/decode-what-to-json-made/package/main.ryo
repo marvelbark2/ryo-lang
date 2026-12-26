@@ -1,0 +1,21 @@
+enum Fare { walk, ferry(deck: int, cabin: str?) }
+
+type Trip {
+  price: decimal(scale: 2)
+  far: float
+  day: date
+  at: time
+  lasts: duration
+  data: bytes
+  fares: [Fare]
+  notes: map<int, str?>
+  lid?: str
+  extra: json
+}
+
+test "there and back" {
+  let trip = Trip(price: 2.5, far: 0.1f, day: make_date(2026, 5, 1), at: time.parse("2026-05-01T06:00:00.5Z"), lasts: -90s,
+    data: from_hex("00ff"), fares: [.walk, .ferry(deck: 2, cabin: null)], notes: [10: null, 9: "a"], extra: parse_json("[1.0,null]"))
+  expect_eq(trip.to_json().decode(Trip), trip)
+  expect_eq(parse_json(trip.to_json().text()).decode(Trip), trip)
+}

@@ -1,0 +1,19 @@
+kind = "script"
+title = "an int is a number of digits with or without a minus sign"
+rules = ["R-24.4-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":0}' } }
+expect = { status = 200, body = { json = '{"crates":0}' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":7}' } }
+expect = { status = 200, body = { json = '{"crates":7}' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":-120}' } }
+expect = { status = 200, body = { json = '{"crates":-120}' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":9007199254740991}' } }
+expect = { status = 200, body = { json = '{"crates":9007199254740991}' } }

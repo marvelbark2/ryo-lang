@@ -1,0 +1,7 @@
+type Lid { hue: str, wide: int, old: bool }
+type Jar { label: str, lids: [Lid] }
+
+get "/jar" with { public: true } {
+  let jar = Jar(label: "figs", lids: [{ hue: "red", wide: 3, old: true }, { hue: "tan", wide: 4, old: false }])
+  jar.{ lids.{ wide, hue }, name: it.label }
+}

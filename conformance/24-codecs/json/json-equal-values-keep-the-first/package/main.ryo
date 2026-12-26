@@ -1,0 +1,4 @@
+post "/sets" (value: json) with { public: true } {
+  let elements = value.as_list() ?? []
+  elements.unique()
+}

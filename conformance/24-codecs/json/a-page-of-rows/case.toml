@@ -1,0 +1,16 @@
+kind = "script"
+title = "a page is an object with its items and the place where the next one begins"
+rules = ["R-13.1-T1-6", "R-18.8-1", "R-18.8-2", "R-24.3-T1-13"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/berths" }
+expect = { status = 200, body = { json = '"kept"' } }
+
+[[step]]
+request = { target = "/pages?size=2" }
+expect = { status = 200, body = { json = '{"items":[{"mark":"A"},{"mark":"B"}],"next":null}' } }
+
+[[step]]
+request = { target = "/pages?size=1" }
+expect = { status = 200, body = { json = '{"items":[{"mark":"A"}],"next":"{{*}}"}' } }

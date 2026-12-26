@@ -1,0 +1,25 @@
+# The answer is text, since a number past 2^53 could not be sent back.
+kind = "script"
+title = "an int is read exactly up to both ends of its range"
+rules = ["R-24.4-T1-2", "R-24.6-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":9223372036854775807}' } }
+expect = { status = 200, body = { json = '"9223372036854775807"' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":-9223372036854775808}' } }
+expect = { status = 200, body = { json = '"-9223372036854775808"' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":9007199254740993}' } }
+expect = { status = 200, body = { json = '"9007199254740993"' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":9223372036854775808}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":-9223372036854775809}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates","code":"range","message":"{{*}}"}]}' } }

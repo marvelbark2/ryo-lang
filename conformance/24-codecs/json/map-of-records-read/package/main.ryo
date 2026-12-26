@@ -1,0 +1,4 @@
+type Bed { rows: int, plant: str }
+type Garden { beds: map<str, Bed> }
+
+post "/gardens" (input: Garden) with { public: true } { input }

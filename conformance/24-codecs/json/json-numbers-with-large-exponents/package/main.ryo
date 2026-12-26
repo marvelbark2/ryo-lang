@@ -1,0 +1,15 @@
+fn same(a: str, b: str) -> bool { parse_json(a) == parse_json(b) }
+
+test "equal" {
+  expect(same("1e400", "10e399"))
+  expect(same("1e-400", "0.1e-399"))
+  expect(same("1e999999999999", "1000e999999999996"))
+  expect(same("0e999999999999", "0"))
+}
+
+test "different" {
+  expect(!same("1e400", "1e401"))
+  expect(!same("1e-400", "0"))
+  expect(!same("1e999999999999", "1e999999999998"))
+  expect(!same("1e999999999999", "-1e999999999999"))
+}

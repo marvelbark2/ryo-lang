@@ -1,0 +1,3 @@
+type Rack { slots: map<int, str> }
+
+post "/racks" (input: Rack) with { public: true } { input }

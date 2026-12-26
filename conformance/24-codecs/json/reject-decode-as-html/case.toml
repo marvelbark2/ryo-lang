@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:1:49, `html`.
+kind = "reject"
+title = "nothing in a json value is read as markup"
+rules = ["R-5.13-5", "R-24.4-T1-13", "R-26.7-T1-3"]
+issues = ["SFI-167", "SFI-450"]
+
+[expect]
+rejected_by = ["R-5.13-5"]

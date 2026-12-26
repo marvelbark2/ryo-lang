@@ -1,0 +1,7 @@
+# Refused at package/main.ryo:3:39, `berth`.
+kind = "reject"
+title = "a row has no JSON form, though a projection of it has one"
+rules = ["R-6.1-3", "R-26.7-T1-2"]
+
+[expect]
+rejected_by = ["R-6.1-3"]

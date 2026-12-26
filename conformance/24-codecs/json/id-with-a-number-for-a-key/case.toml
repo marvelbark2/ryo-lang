@@ -1,0 +1,21 @@
+kind = "script"
+title = "an id is a string in JSON even where its key is an int"
+rules = ["R-24.4-T1-8", "R-17.4-3", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"to":"12"}' } }
+expect = { status = 200, body = { json = '{"to":"12"}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"to":12}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"to","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"to":"012"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"to","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"to":"berth_12"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"to","code":"type","message":"{{*}}"}]}' } }

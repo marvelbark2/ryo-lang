@@ -1,0 +1,26 @@
+kind = "vectors"
+title = "the text of a json value has no blanks and its members in order"
+rules = ["R-26.7-T1-4", "R-24.3-T1-12", "R-24.3-P1"]
+
+[vectors]
+subject = "again"
+
+[[vector]]
+name = "members"
+input = { text = '{ "b" : 1, "a" : 2 }' }
+returns = { json = '"{\"a\":2,\"b\":1}"' }
+
+[[vector]]
+name = "at every depth"
+input = { text = '[ {"z": {"y": 1, "x": 2}, "a": [ ] } ]' }
+returns = { json = '"[{\"a\":[],\"z\":{\"x\":2,\"y\":1}}]"' }
+
+[[vector]]
+name = "a list keeps its order"
+input = { text = '[3, 1, 2]' }
+returns = { json = '"[3,1,2]"' }
+
+[[vector]]
+name = "a longer name after a shorter one"
+input = { text = '{"ab":1,"a":2,"B":3,"":4}' }
+returns = { json = '"{\"\":4,\"B\":3,\"a\":2,\"ab\":1}"' }

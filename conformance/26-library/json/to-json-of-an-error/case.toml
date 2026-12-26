@@ -1,0 +1,17 @@
+# As json its members are sorted.
+kind = "vectors"
+title = "an error becomes its problem document without the number of a request"
+rules = ["R-26.7-T1-2", "R-24.3-T1-15", "R-13.6-T2-4"]
+
+[vectors]
+subject = "told"
+
+[[vector]]
+name = "with a message"
+input = { text = 'none today' }
+returns = { json = '{"detail":"none today","plant":"dill","status":409,"title":"sold out","type":"urn:ryo:error:sold_out"}' }
+
+[[vector]]
+name = "without one"
+input = { text = '' }
+returns = { json = '{"plant":"dill","status":409,"title":"sold out","type":"urn:ryo:error:sold_out"}' }

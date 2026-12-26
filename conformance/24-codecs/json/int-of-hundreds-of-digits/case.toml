@@ -1,0 +1,13 @@
+# The reader goes on after it.
+kind = "script"
+title = "an int of three hundred digits is out of range and nothing worse"
+rules = ["R-24.4-T1-2", "R-24.6-T1-3"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777777,"label":4}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates","code":"range","message":"{{*}}"},{"field":"label","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/loads", body = { json = '{"crates":-1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000,"label":"a"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"crates","code":"range","message":"{{*}}"}]}' } }

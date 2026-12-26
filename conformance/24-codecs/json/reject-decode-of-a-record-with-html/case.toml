@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:3:48, `Card`.
+kind = "reject"
+title = "a record is not read from JSON if a field of it is markup"
+rules = ["R-5.13-5", "R-26.7-T1-3"]
+issues = ["SFI-167", "SFI-450"]
+
+[expect]
+rejected_by = ["R-5.13-5"]

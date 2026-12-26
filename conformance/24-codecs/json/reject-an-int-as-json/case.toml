@@ -1,0 +1,7 @@
+# Refused at package/main.ryo:1:32, `n`.
+kind = "reject"
+title = "an int is not a json value before it has been made one"
+rules = ["R-5.11-P1", "R-26.7-T1-2"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

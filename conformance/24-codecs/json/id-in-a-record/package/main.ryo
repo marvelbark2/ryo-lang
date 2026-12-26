@@ -1,0 +1,7 @@
+table Quay { label: str }
+
+type Trip { from: id<Quay>, to: id<Quay>?, by_way_of: [id<Quay>] }
+
+post "/quays" (label: str) with { public: true } { Quay.insert({ label }).id }
+
+get "/trip" (quay: id<Quay>) with { public: true } { Trip(from: quay, to: null, by_way_of: [quay, quay]) }

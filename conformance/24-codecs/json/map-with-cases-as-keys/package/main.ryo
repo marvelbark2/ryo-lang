@@ -1,0 +1,5 @@
+enum Tide { rising, high, falling, low }
+
+fn hours() -> map<Tide, int> { [Tide.low: 1, Tide.high: 2, Tide.falling: 3, Tide.rising: 4] }
+
+get "/hours" with { public: true } { hours() }

@@ -1,0 +1,3 @@
+error SoldOut(message: str, plant: str, left: int?) -> 409
+
+pub fn told(text: str) -> json { SoldOut(message: text, plant: "dill", left: null).to_json() }

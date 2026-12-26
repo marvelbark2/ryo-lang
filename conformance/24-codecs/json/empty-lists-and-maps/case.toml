@@ -1,0 +1,7 @@
+kind = "script"
+title = "a list and a map without elements are written with their brackets"
+rules = ["R-24.3-T1-10", "R-24.3-T1-11"]
+
+[[step]]
+request = { target = "/shed" }
+expect = { status = 200, body = { json = '{"tools":[],"counts":{},"rows":[[],[1],[]]}' } }

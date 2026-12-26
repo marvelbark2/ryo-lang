@@ -1,0 +1,7 @@
+kind = "script"
+title = "the negative zero is written as zero"
+rules = ["R-24.3-T1-4", "R-24.2-T1-4"]
+
+[[step]]
+request = { target = "/zero" }
+expect = { status = 200, body = { json = '[0,0,0]' } }

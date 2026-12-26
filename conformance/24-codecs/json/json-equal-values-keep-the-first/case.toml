@@ -1,0 +1,7 @@
+kind = "script"
+title = "of equal json values in a list the first one stays, with its own text"
+rules = ["R-6.3-T1-14", "R-24.3-T1-12"]
+
+[[step]]
+request = { method = "POST", target = "/sets", body = { json = '[1.0,1,"1",1e0,{"b":1,"a":2},{"a":2.0,"b":1},null,null,[1],[1.0]]' } }
+expect = { status = 200, body = { json = '[1.0,"1",{"a":2,"b":1},null,[1]]' } }

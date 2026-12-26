@@ -1,0 +1,16 @@
+# An escape in a name is only another way to write it.
+kind = "script"
+title = "a member is matched by the characters of its name, in the same case"
+rules = ["R-24.4-1", "R-24.4-3"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"l\u0061bel":"figs"}' } }
+expect = { status = 200, body = { json = '{"label":"figs"}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"Label":"figs"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"label","code":"required","message":"{{*}}"},{"field":"Label","code":"unknown","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"label ":"figs"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"label","code":"required","message":"{{*}}"},{"field":"label ","code":"unknown","message":"{{*}}"}]}' } }

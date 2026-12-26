@@ -1,0 +1,7 @@
+kind = "script"
+title = "a json null and a null field are both written as null"
+rules = ["R-24.3-T1-12", "R-24.3-T1-13"]
+
+[[step]]
+request = { target = "/report" }
+expect = { status = 200, body = { json = '{"extra":null,"other":null}' } }

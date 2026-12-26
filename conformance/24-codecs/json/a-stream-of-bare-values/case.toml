@@ -1,0 +1,7 @@
+kind = "script"
+title = "a stream of numbers has one bare number on each line"
+rules = ["R-24.1-T1-3", "R-24.3-T1-4", "R-16.3-T1-2"]
+
+[[step]]
+request = { target = "/levels", headers = [["accept", "application/x-ndjson"]] }
+expect = { status = 200, body = { text = "1\n0.5\n1e+21\n" } }

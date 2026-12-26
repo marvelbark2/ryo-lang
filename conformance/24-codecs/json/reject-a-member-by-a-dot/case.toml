@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:1:44, `title`.
+kind = "reject"
+title = "the members of a json value are not its fields"
+rules = ["R-4.6-2", "R-6.9-2", "R-26.7-T1-5"]
+issues = ["SFI-443"]
+
+[expect]
+rejected_by = ["R-4.6-2"]

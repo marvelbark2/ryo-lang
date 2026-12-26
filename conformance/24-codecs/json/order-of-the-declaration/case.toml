@@ -1,0 +1,11 @@
+kind = "script"
+title = "a value of a named type keeps the order of its declaration, however it was built"
+rules = ["R-24.3-P2", "R-24.3-T1-9"]
+
+[[step]]
+request = { target = "/kilns/named" }
+expect = { status = 200, body = { json = '{"name":"east","cones":6,"gas":true}' } }
+
+[[step]]
+request = { target = "/kilns/checked" }
+expect = { status = 200, body = { json = '{"name":"west","cones":9,"gas":false}' } }

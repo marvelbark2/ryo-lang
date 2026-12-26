@@ -1,0 +1,7 @@
+kind = "script"
+title = "a field gives its member its own name, even one that is a word of the language"
+rules = ["R-24.3-T1-9", "R-24.4-1", "R-2.5-1"]
+
+[[step]]
+request = { method = "POST", target = "/lines", body = { json = '{"table":null,"net_weight":5,"type":"a","is":true,"in":1}' } }
+expect = { status = 200, body = { json = '{"in":1,"is":true,"type":"a","net_weight":5,"table":null}' } }

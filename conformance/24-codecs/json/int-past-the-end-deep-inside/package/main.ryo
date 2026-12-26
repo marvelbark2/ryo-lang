@@ -1,0 +1,5 @@
+type Meter { name: str, reads: [int] }
+
+get "/meters" (last: int) with { public: true } {
+  { meters: [Meter(name: "hall", reads: [1, 2]), Meter(name: "loft", reads: [3, last])] }
+}

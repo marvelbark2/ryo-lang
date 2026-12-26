@@ -1,0 +1,3 @@
+type Bill { total: decimal(scale: 2) }
+
+post "/bills" (input: Bill) with { public: true } { input }

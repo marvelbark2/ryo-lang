@@ -1,0 +1,15 @@
+kind = "script"
+title = "a key and the same key written with an escape are one key given twice"
+rules = ["R-24.4-4", "R-24.4-T1-11", "R-24.4-T1-13"]
+
+[[step]]
+request = { method = "POST", target = "/sheds", body = { json = '{"counts":{"figs":1,"f\u0069gs":2},"slots":{"7":"a","\u0037":"b"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"counts.figs","code":"type","message":"{{*}}"},{"field":"slots.7","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/reports", body = { json = '{"a":1,"\u0062":2}' } }
+expect = { status = 200, body = { json = '{"a":1,"b":2}' } }
+
+[[step]]
+request = { method = "POST", target = "/reports", body = { json = '{"a":1,"\u0061":2}' } }
+expect = { status = 422 }

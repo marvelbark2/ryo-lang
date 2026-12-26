@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "days, moments, lengths of time, bytes and cases become strings"
+rules = ["R-26.7-T1-2", "R-24.3-T1-6", "R-24.3-T1-7"]
+
+[vectors]
+subject = "all"
+
+[[vector]]
+name = "all of them"
+returns = { json = '["2026-05-01T06:00:00.000000Z","2026-05-01","PT1M30S","AP8=","high_water"]' }

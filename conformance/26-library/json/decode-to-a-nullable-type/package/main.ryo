@@ -1,0 +1,6 @@
+type Maybe = int?
+
+pub fn read(text: str) -> str {
+  let n = parse_json(text).decode(Maybe)
+  if n == null { "nothing" } else { "{n}" }
+}

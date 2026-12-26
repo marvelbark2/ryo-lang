@@ -1,0 +1,7 @@
+kind = "script"
+title = "a case inside a case is an object of its own with its own name"
+rules = ["R-24.3-T1-8"]
+
+[[step]]
+request = { target = "/routes" }
+expect = { status = 200, body = { json = '[{"type":"direct","leg":{"type":"walk"}},{"type":"change","legs":[{"type":"ride","line":"4"},{"type":"walk"}],"at":"mill"}]' } }

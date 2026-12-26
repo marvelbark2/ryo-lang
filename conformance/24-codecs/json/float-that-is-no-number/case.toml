@@ -1,0 +1,19 @@
+kind = "script"
+title = "an infinite float or one that is no number has no place in a body"
+rules = ["R-24.3-T1-4", "R-9.3-T1-6", "R-13.6-2"]
+
+[[step]]
+request = { target = "/ratio?over=1&under=4" }
+expect = { status = 200, body = { json = '{"ratio":[0,0.25]}' } }
+
+[[step]]
+request = { target = "/ratio?over=1&under=0" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/ratio?over=-1&under=0" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/ratio?over=0&under=0" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }

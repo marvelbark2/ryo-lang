@@ -1,0 +1,7 @@
+kind = "script"
+title = "every record of a list has the order of the element's type"
+rules = ["R-24.3-P2", "R-24.3-T1-10"]
+
+[[step]]
+request = { target = "/seeds" }
+expect = { status = 200, body = { json = '[{"plant":"dill","days":12},{"plant":"leek","days":90}]' } }

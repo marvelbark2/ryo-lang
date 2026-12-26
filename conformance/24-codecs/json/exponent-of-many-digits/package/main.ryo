@@ -1,0 +1,3 @@
+type Two { any: json, level: float }
+
+post "/twos" (input: Two) with { public: true } { input }

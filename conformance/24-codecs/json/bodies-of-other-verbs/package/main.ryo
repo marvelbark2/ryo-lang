@@ -1,0 +1,7 @@
+type Jar { label: str }
+
+put "/jars" (input: Jar) with { public: true } { { put: input.label } }
+
+patch "/jars" (input: Jar) with { public: true } { { patch: input.label } }
+
+delete "/jars" (input: Jar) with { public: true } { { delete: input.label } }

@@ -1,0 +1,21 @@
+# Which of the two comes first is not asked.
+kind = "script"
+title = "a problem of the query and one of the body come in one answer"
+rules = ["R-12.5-7", "R-24.4-5"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/jars?shelf=3", body = { json = '{"label":"a"}' } }
+expect = { status = 200, body = { json = '{"shelf":3,"label":"a"}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars?shelf=x", body = { json = '{"label":"a"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"shelf","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars?shelf=3", body = { json = '{"label":5}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"label","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/jars?shelf=x", body = { json = '{"label":5}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"{{*}}","code":"type","message":"{{*}}"},{"field":"{{*}}","code":"type","message":"{{*}}"}]}' } }

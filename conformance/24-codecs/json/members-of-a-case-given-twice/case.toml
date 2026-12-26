@@ -1,0 +1,16 @@
+# Where the name is given twice only the status is asked.
+kind = "script"
+title = "a case takes its name once and each of its fields once"
+rules = ["R-24.4-4", "R-24.4-T1-9"]
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"type":"ferry","deck":1,"deck":1}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"fare.deck","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"type":"walk","type":"walk"}}' } }
+expect = { status = 422 }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"type":"walk","type":"ferry","deck":1}}' } }
+expect = { status = 422 }

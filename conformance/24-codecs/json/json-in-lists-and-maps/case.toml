@@ -1,0 +1,7 @@
+kind = "script"
+title = "a list and a map of json values take a value of any kind for each element"
+rules = ["R-24.4-T1-13", "R-24.4-T1-11", "R-24.3-T1-12"]
+
+[[step]]
+request = { method = "POST", target = "/bags", body = { json = '{"by_name":{"b":null,"a":{"z":1,"y":2}},"all":[null,1.0,[[]]]}' } }
+expect = { status = 200, body = { json = '{"all":[null,1.0,[[]]],"by_name":{"a":{"y":2,"z":1},"b":null}}' } }

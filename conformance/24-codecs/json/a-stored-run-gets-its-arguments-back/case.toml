@@ -1,0 +1,14 @@
+kind = "script"
+title = "a job is run with the values that it was given, whatever their types"
+rules = ["R-24.1-T1-7", "R-24.5-2", "R-22.1-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/trips" }
+expect = { status = 204 }
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_table = { table = "mark", rows = [{ label = "né \"a\"", same = "true" }] }

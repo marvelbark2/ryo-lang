@@ -1,0 +1,16 @@
+kind = "script"
+title = "an id that names no row the caller may see is told with its whole path"
+rules = ["R-24.6-T1-7", "R-24.6-1", "R-12.4-9", "R-21.3-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/seed" }
+expect = { status = 200, body = { json = '["{{?seen}}","{{?hidden}}"]' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"stops":[{"berth":"{{seen}}","nights":1}],"home":null,"by_name":{"a":"{{seen}}"}}' } }
+expect = { status = 200, body = { json = '{"stops":1}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"stops":[{"berth":"{{seen}}","nights":1},{"berth":"{{hidden}}","nights":2}],"home":"{{hidden}}","by_name":{"a":"{{seen}}","b":"{{hidden}}"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"stops.1.berth","code":"not_found","message":"{{*}}"},{"field":"home","code":"not_found","message":"{{*}}"},{"field":"by_name.b","code":"not_found","message":"{{*}}"}]}' } }

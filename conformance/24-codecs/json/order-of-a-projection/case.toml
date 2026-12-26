@@ -1,0 +1,7 @@
+kind = "script"
+title = "a projection has its entries as written and not as the subject declares them"
+rules = ["R-24.3-P2", "R-18.6-T1-1", "R-18.6-2"]
+
+[[step]]
+request = { target = "/kiln" }
+expect = { status = 200, body = { json = '{"gas":true,"name":"east"}' } }

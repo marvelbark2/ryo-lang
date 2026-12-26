@@ -1,0 +1,4 @@
+type Size { width: int, depth: int }
+type Shelf { wood: str, ...Size, boards: int }
+
+get "/shelf" with { public: true } { Shelf(boards: 4, depth: 30, width: 90, wood: "ash") }

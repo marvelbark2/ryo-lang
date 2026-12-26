@@ -1,0 +1,15 @@
+kind = "vectors"
+title = "a json value that is made json again is the same"
+rules = ["R-26.7-T1-2", "R-24.3-T1-12"]
+
+[[vector]]
+name = "equal"
+call = "same"
+input = { text = '{"b":1.0,"a":"1"}' }
+returns = { json = 'true' }
+
+[[vector]]
+name = "with the text of its numbers"
+call = "written"
+input = { text = '{"b":1.0,"a":"1"}' }
+returns = { json = '{"a":"1","b":1.0}' }

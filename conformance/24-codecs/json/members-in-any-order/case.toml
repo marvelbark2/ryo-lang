@@ -1,0 +1,7 @@
+kind = "script"
+title = "the order of the members in a document does not matter"
+rules = ["R-24.4-1", "R-24.3-P2"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{"lid":"cork","grams":4,"label":"figs"}' } }
+expect = { status = 200, body = { json = '{"label":"figs","grams":4,"lid":"cork"}' } }

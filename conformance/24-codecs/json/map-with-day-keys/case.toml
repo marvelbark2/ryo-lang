@@ -1,0 +1,7 @@
+kind = "script"
+title = "days as keys stand in the order of the calendar, before the year 1000 too"
+rules = ["R-24.3-T1-11", "R-24.3-T1-7"]
+
+[[step]]
+request = { target = "/visits" }
+expect = { status = 200, body = { json = '{"0999-12-31":2,"2025-12-31":3,"2026-01-09":1}' } }

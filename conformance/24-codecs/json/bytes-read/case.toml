@@ -1,0 +1,27 @@
+kind = "script"
+title = "bytes are read from base 64 with the signs + and /"
+rules = ["R-24.4-T1-7"]
+
+[[step]]
+request = { method = "POST", target = "/scans", body = { json = '{"data":""}' } }
+expect = { status = 200, body = { json = '""' } }
+
+[[step]]
+request = { method = "POST", target = "/scans", body = { json = '{"data":"AA=="}' } }
+expect = { status = 200, body = { json = '"00"' } }
+
+[[step]]
+request = { method = "POST", target = "/scans", body = { json = '{"data":"AAE="}' } }
+expect = { status = 200, body = { json = '"0001"' } }
+
+[[step]]
+request = { method = "POST", target = "/scans", body = { json = '{"data":"AAEC"}' } }
+expect = { status = 200, body = { json = '"000102"' } }
+
+[[step]]
+request = { method = "POST", target = "/scans", body = { json = '{"data":"++++////"}' } }
+expect = { status = 200, body = { json = '"fbefbeffffff"' } }
+
+[[step]]
+request = { method = "POST", target = "/scans", body = { json = '{"data":"\/\/\/\/"}' } }
+expect = { status = 200, body = { json = '"ffffff"' } }

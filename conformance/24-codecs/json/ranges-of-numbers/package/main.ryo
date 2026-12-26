@@ -1,0 +1,3 @@
+type Dial { a: int(1..9), b: decimal(0.0..<1.0), c: float(-1f..1f), d: duration(1s..1m) }
+
+post "/dials" (input: Dial) with { public: true } { input }

@@ -1,0 +1,32 @@
+kind = "script"
+title = "what is almost a day is of the wrong type"
+rules = ["R-24.4-T1-8", "R-24.2-T1-7", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/visits", body = { json = '{"day":"2028-02-29"}' } }
+expect = { status = 200, body = { json = '{"day":"2028-02-29"}' } }
+
+[[step]]
+request = { method = "POST", target = "/visits", body = { json = '{"day":"2026-02-29"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/visits", body = { json = '{"day":"2026-5-1"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/visits", body = { json = '{"day":"20260501"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/visits", body = { json = '{"day":"2026-05-01T00:00:00Z"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/visits", body = { json = '{"day":20260501}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/visits", body = { json = '{"day":"01.05.2026"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"day","code":"type","message":"{{*}}"}]}' } }

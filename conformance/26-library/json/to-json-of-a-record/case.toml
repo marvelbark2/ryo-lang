@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a record that has become json has its members in order of name and not of declaration"
+rules = ["R-26.7-T1-2", "R-24.3-T1-9", "R-24.3-T1-12"]
+
+[[vector]]
+name = "the record"
+call = "declared"
+returns = { json = '{"label":"figs","grams":null,"at":3}' }
+
+[[vector]]
+name = "its json"
+call = "sorted_members"
+returns = { json = '{"at":3,"grams":null,"label":"figs"}' }

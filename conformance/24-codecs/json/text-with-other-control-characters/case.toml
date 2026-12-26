@@ -1,0 +1,141 @@
+kind = "vectors"
+title = "a control character without a short escape has four digits in small letters"
+rules = ["R-24.3-P1", "R-24.3-T1-5"]
+
+[vectors]
+subject = "same"
+
+[[vector]]
+name = "U+0000"
+input = { text = "\u0000" }
+returns = { json = '"\u0000"' }
+
+[[vector]]
+name = "U+0001"
+input = { text = "\u0001" }
+returns = { json = '"\u0001"' }
+
+[[vector]]
+name = "U+0002"
+input = { text = "\u0002" }
+returns = { json = '"\u0002"' }
+
+[[vector]]
+name = "U+0003"
+input = { text = "\u0003" }
+returns = { json = '"\u0003"' }
+
+[[vector]]
+name = "U+0004"
+input = { text = "\u0004" }
+returns = { json = '"\u0004"' }
+
+[[vector]]
+name = "U+0005"
+input = { text = "\u0005" }
+returns = { json = '"\u0005"' }
+
+[[vector]]
+name = "U+0006"
+input = { text = "\u0006" }
+returns = { json = '"\u0006"' }
+
+[[vector]]
+name = "U+0007"
+input = { text = "\u0007" }
+returns = { json = '"\u0007"' }
+
+[[vector]]
+name = "U+000B"
+input = { text = "\u000B" }
+returns = { json = '"\u000b"' }
+
+[[vector]]
+name = "U+000E"
+input = { text = "\u000E" }
+returns = { json = '"\u000e"' }
+
+[[vector]]
+name = "U+000F"
+input = { text = "\u000F" }
+returns = { json = '"\u000f"' }
+
+[[vector]]
+name = "U+0010"
+input = { text = "\u0010" }
+returns = { json = '"\u0010"' }
+
+[[vector]]
+name = "U+0011"
+input = { text = "\u0011" }
+returns = { json = '"\u0011"' }
+
+[[vector]]
+name = "U+0012"
+input = { text = "\u0012" }
+returns = { json = '"\u0012"' }
+
+[[vector]]
+name = "U+0013"
+input = { text = "\u0013" }
+returns = { json = '"\u0013"' }
+
+[[vector]]
+name = "U+0014"
+input = { text = "\u0014" }
+returns = { json = '"\u0014"' }
+
+[[vector]]
+name = "U+0015"
+input = { text = "\u0015" }
+returns = { json = '"\u0015"' }
+
+[[vector]]
+name = "U+0016"
+input = { text = "\u0016" }
+returns = { json = '"\u0016"' }
+
+[[vector]]
+name = "U+0017"
+input = { text = "\u0017" }
+returns = { json = '"\u0017"' }
+
+[[vector]]
+name = "U+0018"
+input = { text = "\u0018" }
+returns = { json = '"\u0018"' }
+
+[[vector]]
+name = "U+0019"
+input = { text = "\u0019" }
+returns = { json = '"\u0019"' }
+
+[[vector]]
+name = "U+001A"
+input = { text = "\u001A" }
+returns = { json = '"\u001a"' }
+
+[[vector]]
+name = "U+001B"
+input = { text = "\u001B" }
+returns = { json = '"\u001b"' }
+
+[[vector]]
+name = "U+001C"
+input = { text = "\u001C" }
+returns = { json = '"\u001c"' }
+
+[[vector]]
+name = "U+001D"
+input = { text = "\u001D" }
+returns = { json = '"\u001d"' }
+
+[[vector]]
+name = "U+001E"
+input = { text = "\u001E" }
+returns = { json = '"\u001e"' }
+
+[[vector]]
+name = "U+001F"
+input = { text = "\u001F" }
+returns = { json = '"\u001f"' }

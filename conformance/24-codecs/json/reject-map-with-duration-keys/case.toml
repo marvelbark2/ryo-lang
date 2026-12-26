@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:1:52, `names`.
+kind = "reject"
+title = "a length of time is no key in JSON"
+rules = ["R-4.6-3", "R-24.3-T1-11", "R-26.7-T1-2"]
+issues = ["SFI-167", "SFI-450"]
+
+[expect]
+rejected_by = ["R-4.6-3"]

@@ -1,0 +1,5 @@
+get "/marks" with { public: true } {
+  let quote = 'a"b'
+  let counts = [quote: 1, "tab\there": 2, "": 3, "é/": 4]
+  counts
+}

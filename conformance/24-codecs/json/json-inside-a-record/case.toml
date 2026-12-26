@@ -1,0 +1,9 @@
+# The record keeps the order of its type; only the json is sorted. Its
+# numbers are the text that was read.
+kind = "script"
+title = "a json value stands in a record as it is, its members sorted at every depth"
+rules = ["R-24.3-T1-12", "R-6.9-2"]
+
+[[step]]
+request = { target = "/report" }
+expect = { status = 200, body = { json = '{"name":"May","extra":{"Rain":"x","cloud":[{"a":null,"z":1},1E2],"rain":1.50},"after":1}' } }

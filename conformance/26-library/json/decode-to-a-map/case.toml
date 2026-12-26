@@ -1,0 +1,23 @@
+kind = "vectors"
+title = "a named map type can be read, and the path of a problem begins with the key"
+rules = ["R-26.7-T1-3", "R-24.4-T1-11", "R-24.6-1"]
+
+[vectors]
+subject = "counts"
+
+[[vector]]
+name = "sound"
+input = { text = '{"10":"a","9":"b"}' }
+returns = { json = '{"9":"b","10":"a"}' }
+
+[[vector]]
+name = "a value"
+input = { text = '{"9":1}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"9","code":"type","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "a key"
+input = { text = '{"nine":"b"}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"nine","code":"type","message":"{{*}}"}]}' }

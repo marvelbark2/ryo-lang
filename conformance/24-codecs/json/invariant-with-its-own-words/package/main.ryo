@@ -1,0 +1,7 @@
+type Fee {
+  low: int
+  high: int
+  require low <= high else "\"low\" is above \\ é"
+}
+
+post "/fees" (input: Fee) with { public: true } { input }

@@ -1,0 +1,12 @@
+kind = "script"
+title = "days and cases may be the keys of a map that is read"
+rules = ["R-24.4-T1-11", "R-24.2-T1-7", "R-24.2-T1-11"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/logs", body = { json = '{"days":{"2026-05-02":1,"2026-05-01":2},"tides":{"high":1,"low":2}}' } }
+expect = { status = 200, body = { json = '{"days":{"2026-05-01":2,"2026-05-02":1},"tides":{"low":2,"high":1}}' } }
+
+[[step]]
+request = { method = "POST", target = "/logs", body = { json = '{"days":{"2026-02-30":1},"tides":{"spring":1}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"days.2026-02-30","code":"type","message":"{{*}}"},{"field":"tides.spring","code":"type","message":"{{*}}"}]}' } }

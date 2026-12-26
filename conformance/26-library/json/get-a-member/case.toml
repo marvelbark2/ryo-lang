@@ -1,0 +1,36 @@
+kind = "vectors"
+title = "a member is found by its exact name, and what is not there is null"
+rules = ["R-26.7-T1-5"]
+
+[vectors]
+subject = "label"
+
+[[vector]]
+name = "there"
+input = { text = '{"a":1,"label":[1.0]}' }
+returns = { json = '"[1.0]"' }
+
+[[vector]]
+name = "not there"
+input = { text = '{"a":1}' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "in capitals"
+input = { text = '{"Label":1}' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "one level down"
+input = { text = '{"a":{"label":1}}' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "written with an escape"
+input = { text = '{"l\u0061bel":1}' }
+returns = { json = '"1"' }
+
+[[vector]]
+name = "false"
+input = { text = '{"label":false}' }
+returns = { json = '"false"' }

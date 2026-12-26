@@ -1,0 +1,23 @@
+kind = "script"
+title = "the escapes of a string stand for the characters they name"
+rules = ["R-24.4-T1-5", "R-24.3-P1"]
+
+[[step]]
+request = { method = "POST", target = "/remarks", body = { json = '{"text":"\u00e9\u00E9\/\"\\"}' } }
+expect = { status = 200, body = { json = '{"text":"éé/\"\\"}' } }
+
+[[step]]
+request = { method = "POST", target = "/remarks", body = { json = '{"text":"\b\f\n\r\t\u000A\u001F"}' } }
+expect = { status = 200, body = { json = '{"text":"\b\f\n\r\t\n\u001f"}' } }
+
+[[step]]
+request = { method = "POST", target = "/remarks", body = { json = '{"text":"\ud83d\ude00 \uD83D\uDE00 😀"}' } }
+expect = { status = 200, body = { json = '{"text":"😀 😀 😀"}' } }
+
+[[step]]
+request = { method = "POST", target = "/remarks", body = { json = '{"text":""}' } }
+expect = { status = 200, body = { json = '{"text":""}' } }
+
+[[step]]
+request = { method = "POST", target = "/remarks", body = { json = '{"text":"  a  "}' } }
+expect = { status = 200, body = { json = '{"text":"  a  "}' } }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a record without a named type has its entries as they were written"
+rules = ["R-24.3-P2", "R-24.3-T1-9"]
+
+[[step]]
+request = { target = "/tide" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { json = '{"port":"Vigo","height":3,"falling":true,"at":7}' } }

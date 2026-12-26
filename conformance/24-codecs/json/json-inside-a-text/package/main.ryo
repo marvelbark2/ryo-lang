@@ -1,0 +1,14 @@
+type Order { herb: str, grams: int(1..) }
+
+fn read(text: str) -> str {
+  let order = parse_json(text).decode(Order)
+  "{order.grams} g of {order.herb}"
+}
+
+fn answer(text: str) -> str {
+  read(text) catch {
+    Invalid(errors) => errors.map(e => "{e.field}:{e.code}").join(" ")
+  }
+}
+
+post "/orders" (value: json) with { public: true } { answer(value.as_str() ?? "") }

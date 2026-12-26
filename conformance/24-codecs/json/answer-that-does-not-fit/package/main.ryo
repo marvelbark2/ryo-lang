@@ -1,0 +1,7 @@
+type Rate { value: int(1..9) }
+
+client depot with { base: "https://depot.example" } {
+  fn latest() -> Rate = get "/latest"
+}
+
+get "/latest" with { public: true } { depot.latest() }

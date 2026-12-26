@@ -1,0 +1,5 @@
+type Lid { hue: str, wide: int }
+type Jar { label: str, lid: Lid, grams: int }
+type Rack { name: str, jars: [Jar], by_day: map<date, Lid>, place: int }
+
+post "/racks" (input: Rack) with { public: true } { input }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "the key in a path is the text of the key, escaped as any text is"
+rules = ["R-24.6-1", "R-24.3-P1"]
+
+[[step]]
+request = { method = "POST", target = "/sheds", body = { json = '{"counts":{"a\"b":"x"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"counts.a\"b","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/sheds", body = { json = '{"counts":{"\u00e9/ c":null}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"counts.é/ c","code":"type","message":"{{*}}"}]}' } }

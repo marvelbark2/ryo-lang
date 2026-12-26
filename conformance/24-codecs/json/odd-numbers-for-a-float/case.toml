@@ -1,0 +1,19 @@
+kind = "script"
+title = "the words for infinite floats do not belong in a document"
+rules = ["R-24.4-6", "R-24.4-T1-4"]
+
+[[step]]
+request = { method = "POST", target = "/probes", headers = [["content-type", "application/json"]], body = { text = '{"level":NaN}' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", headers = [["content-type", "application/json"]], body = { text = '{"level":Infinity}' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", headers = [["content-type", "application/json"]], body = { text = '{"level":-Infinity}' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/probes", headers = [["content-type", "application/json"]], body = { text = '{"level":.5}' } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

@@ -1,0 +1,33 @@
+kind = "vectors"
+title = "only an object is a map, from names to json values"
+rules = ["R-26.7-T1-6", "R-5.3-2"]
+
+[[vector]]
+name = "the names in order"
+call = "names"
+input = { text = '{"a":1,"":2,"B":3}' }
+returns = { json = '["","B","a"]' }
+
+[[vector]]
+name = "the values"
+call = "members"
+input = { text = '{"b":[1.0],"a":null}' }
+returns = { json = '{"a":null,"b":[1.0]}' }
+
+[[vector]]
+name = "no members"
+call = "members"
+input = { text = '{}' }
+returns = { json = '{}' }
+
+[[vector]]
+name = "a list"
+call = "members"
+input = { text = '[]' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "null"
+call = "members"
+input = { text = 'null' }
+returns = { json = 'null' }

@@ -1,0 +1,36 @@
+kind = "script"
+title = "a case without fields is read by its exact name"
+rules = ["R-24.4-T1-8", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/walks", body = { json = '{"tide":"low"}' } }
+expect = { status = 200, body = { json = '{"tide":"low"}' } }
+
+[[step]]
+request = { method = "POST", target = "/walks", body = { json = '{"tide":"high_water"}' } }
+expect = { status = 200, body = { json = '{"tide":"high_water"}' } }
+
+[[step]]
+request = { method = "POST", target = "/walks", body = { json = '{"tide":"Low"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tide","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/walks", body = { json = '{"tide":"high-water"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tide","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/walks", body = { json = '{"tide":"spring"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tide","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/walks", body = { json = '{"tide":""}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tide","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/walks", body = { json = '{"tide":0}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tide","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/walks", body = { json = '{"tide":{"type":"low"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"tide","code":"type","message":"{{*}}"}]}' } }

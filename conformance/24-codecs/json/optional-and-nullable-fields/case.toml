@@ -1,0 +1,15 @@
+kind = "script"
+title = "a field that is both optional and nullable is written as null only when it is there"
+rules = ["R-24.3-T1-9", "R-24.3-T1-13"]
+
+[[step]]
+request = { target = "/jars/without" }
+expect = { status = 200, body = { json = '{"label":"figs"}' } }
+
+[[step]]
+request = { target = "/jars/null" }
+expect = { status = 200, body = { json = '{"label":"figs","lid":null}' } }
+
+[[step]]
+request = { target = "/jars/with" }
+expect = { status = 200, body = { json = '{"label":"figs","lid":"cork"}' } }

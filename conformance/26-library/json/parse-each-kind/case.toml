@@ -1,0 +1,46 @@
+kind = "vectors"
+title = "a text is read as json whatever kind of value it holds"
+rules = ["R-26.7-T1-1", "R-6.9-2"]
+
+[vectors]
+subject = "read"
+
+[[vector]]
+name = "null"
+input = { text = 'null' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "true"
+input = { text = 'true' }
+returns = { json = 'true' }
+
+[[vector]]
+name = "false"
+input = { text = 'false' }
+returns = { json = 'false' }
+
+[[vector]]
+name = "a number"
+input = { text = '-12.5' }
+returns = { json = '-12.5' }
+
+[[vector]]
+name = "a string"
+input = { text = '"a"' }
+returns = { json = '"a"' }
+
+[[vector]]
+name = "an empty string"
+input = { text = '""' }
+returns = { json = '""' }
+
+[[vector]]
+name = "a list"
+input = { text = '[1,[2]]' }
+returns = { json = '[1,[2]]' }
+
+[[vector]]
+name = "an object"
+input = { text = '{"a":{}}' }
+returns = { json = '{"a":{}}' }

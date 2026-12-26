@@ -1,0 +1,4 @@
+type Lid { hue: str }
+type Jar { label: str, lids: [Lid] }
+
+pub fn jar(text: str) -> Jar { parse_json(text).decode(Jar) }

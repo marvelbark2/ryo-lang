@@ -1,0 +1,7 @@
+type Order { herb: str, grams: decimal(scale: 1), note?: str, by: str? }
+
+client depot with { base: "https://depot.example" } {
+  fn place(input: Order) = post "/orders"
+}
+
+post "/orders" with { public: true, transaction: false } { depot.place({ by: null, grams: 5, herb: "dill \"wild\"" }) }

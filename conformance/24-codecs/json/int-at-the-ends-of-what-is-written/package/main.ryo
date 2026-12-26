@@ -1,0 +1,1 @@
+get "/count" (n: int) with { public: true } { { n } }

@@ -1,0 +1,15 @@
+kind = "script"
+title = "a case with fields is read from an object, wherever its name stands in it"
+rules = ["R-24.4-T1-9", "R-24.3-T1-8"]
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"type":"ferry","deck":2,"cabin":"B","bags":0}}' } }
+expect = { status = 200, body = { json = '{"fare":{"type":"ferry","deck":2,"cabin":"B","bags":0}}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"bags":3,"cabin":null,"deck":4,"type":"ferry"}}' } }
+expect = { status = 200, body = { json = '{"fare":{"type":"ferry","deck":4,"cabin":null,"bags":3}}' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"type":"walk"}}' } }
+expect = { status = 200, body = { json = '{"fare":{"type":"walk"}}' } }

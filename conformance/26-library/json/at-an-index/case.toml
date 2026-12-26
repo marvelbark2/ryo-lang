@@ -1,0 +1,43 @@
+# No index is a fault, unlike that of a list, and none counts from the end.
+kind = "vectors"
+title = "an element is found by its place, counted from zero, and beyond the ends is null"
+rules = ["R-26.7-T1-5"]
+issues = ["SFI-124"]
+
+[vectors]
+subject = "placed"
+
+[[vector]]
+name = "the first"
+input = { text = '0' }
+returns = { json = '"\"a\""' }
+
+[[vector]]
+name = "the second"
+input = { text = '1' }
+returns = { json = '"1.0"' }
+
+[[vector]]
+name = "the last, a null"
+input = { text = '2' }
+returns = { json = '"null"' }
+
+[[vector]]
+name = "one past the end"
+input = { text = '3' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "before the first"
+input = { text = '-1' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "far beyond"
+input = { text = '9223372036854775807' }
+returns = { json = '"nothing"' }
+
+[[vector]]
+name = "far before"
+input = { text = '-9223372036854775808' }
+returns = { json = '"nothing"' }

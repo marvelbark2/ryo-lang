@@ -1,0 +1,15 @@
+kind = "script"
+title = "a document does not begin with a byte order mark"
+rules = ["R-24.4-6"]
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "7b7d" } }
+expect = { status = 200, body = { json = '{}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "efbbbf7b7d" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/echo", headers = [["content-type", "application/json"]], body = { hex = "7b7defbbbf" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a float with a whole value has no point"
+rules = ["R-24.3-T1-4", "R-24.2-T1-4"]
+
+[[step]]
+request = { target = "/floats" }
+expect = { status = 200, body = { json = '[2,-40,0,100000000000000000000,4503599627370496.5]' } }

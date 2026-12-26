@@ -1,0 +1,5 @@
+type Pair<T> { left: T, right: T? }
+
+type Both { counts: Pair<int>, names: Pair<str> }
+
+post "/pairs" (input: Both) with { public: true } { input }

@@ -1,0 +1,1 @@
+pub fn words(text: str) -> str? { parse_json(text).as_str() }

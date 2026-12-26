@@ -1,0 +1,6 @@
+kind = "accept"
+title = "the order of the members does not count, at any depth, and the order of a list does"
+rules = ["R-6.3-T1-14"]
+
+[expect]
+tests = "pass"

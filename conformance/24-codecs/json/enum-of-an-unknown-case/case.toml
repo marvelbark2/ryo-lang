@@ -1,0 +1,24 @@
+# Which field the problem names is not settled, so only the status is asked.
+kind = "script"
+title = "an object that names no case of the enum is refused"
+rules = ["R-24.4-T1-9"]
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"type":"plane"}}' } }
+expect = { status = 422 }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"type":"Walk"}}' } }
+expect = { status = 422 }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"deck":2}}' } }
+expect = { status = 422 }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{}}' } }
+expect = { status = 422 }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"fare":{"type":1}}' } }
+expect = { status = 422 }

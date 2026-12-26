@@ -1,0 +1,15 @@
+table Berth {
+  mark: str
+  hidden: bool
+
+  policy read = !it.hidden
+}
+
+fn seed(mark: str, hidden: bool) -> id<Berth> { sudo { Berth.insert({ mark, hidden }).id } }
+
+post "/seed" with { public: true } { [seed("C4", false), seed("C5", true)] }
+
+type Stop { berth: id<Berth>, nights: int }
+type Trip { stops: [Stop], home: id<Berth>?, by_name: map<str, id<Berth>> }
+
+post "/trips" (input: Trip) with { public: true } { { stops: input.stops.len() } }

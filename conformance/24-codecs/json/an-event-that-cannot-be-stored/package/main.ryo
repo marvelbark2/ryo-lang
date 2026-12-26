@@ -1,0 +1,3 @@
+type Weighed { grams: int }
+
+post "/weigh" (grams: int) with { public: true } { emit(Weighed(grams: grams)) }

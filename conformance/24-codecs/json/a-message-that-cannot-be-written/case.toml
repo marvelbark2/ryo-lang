@@ -1,0 +1,19 @@
+kind = "script"
+title = "a message with an int too large ends the socket like any fault"
+rules = ["R-24.1-T1-3", "R-24.3-T1-2", "R-16.5-T1-7"]
+
+[[step]]
+connect = { conn = "a", target = "/doubles" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = "21" }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = "42" }] }
+
+[[step]]
+send = { conn = "a", text = "4503599627370496" }
+
+[[step]]
+expect_messages = { conn = "a", messages = [], closed = 1011 }

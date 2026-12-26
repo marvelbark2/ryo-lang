@@ -1,0 +1,3 @@
+type Remark { text: str(..3) }
+
+post "/remarks" (input: Remark) with { public: true } { input }

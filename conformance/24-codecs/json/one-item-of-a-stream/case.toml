@@ -1,0 +1,7 @@
+kind = "script"
+title = "each item of a stream is encoded by itself, by the type of the stream"
+rules = ["R-24.1-T1-3", "R-24.3-P2", "R-16.3-T1-2"]
+
+[[step]]
+request = { target = "/ticks", headers = [["accept", "application/x-ndjson"]] }
+expect = { status = 200, headers_include = [["content-type", "application/x-ndjson"]], body = { text = "{\"n\":1,\"note\":null}\n{\"n\":2,\"note\":\"a\\nb\"}\n" } }

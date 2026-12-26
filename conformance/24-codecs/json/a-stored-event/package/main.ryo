@@ -1,0 +1,3 @@
+type Picked { plant: str, grams: decimal(scale: 2), by?: str }
+
+post "/pick" with { public: true } { emit(Picked(grams: 4.5, plant: "dill")) }

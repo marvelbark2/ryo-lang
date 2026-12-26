@@ -1,0 +1,11 @@
+kind = "script"
+title = "the same rules hold for the records of a list and of a map"
+rules = ["R-24.4-1", "R-24.6-T1-1", "R-24.6-1"]
+
+[[step]]
+request = { method = "POST", target = "/racks", body = { json = '{"jars":[{"label":"a"}],"spare":{"b":{"lid":"cork","label":"c"}}}' } }
+expect = { status = 200, body = { json = '{"jars":[{"label":"a","grams":5}],"spare":{"b":{"label":"c","grams":5,"lid":"cork"}}}' } }
+
+[[step]]
+request = { method = "POST", target = "/racks", body = { json = '{"jars":[{"label":"a"},{}],"spare":{"b":{"grams":1}}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"jars.1.label","code":"required","message":"{{*}}"},{"field":"spare.b.label","code":"required","message":"{{*}}"}]}' } }

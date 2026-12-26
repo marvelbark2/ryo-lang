@@ -1,0 +1,36 @@
+kind = "vectors"
+title = "the escapes in the text of a json value are those of the writer and not of what was read"
+rules = ["R-26.7-T1-4", "R-24.3-P1"]
+
+[vectors]
+subject = "again"
+
+[[vector]]
+name = "a letter"
+input = { text = '"\u0041"' }
+returns = { json = '"\"A\""' }
+
+[[vector]]
+name = "a solidus"
+input = { text = '"\/"' }
+returns = { json = '"\"/\""' }
+
+[[vector]]
+name = "a line feed by number"
+input = { text = '"\u000a"' }
+returns = { json = '"\"\\n\""' }
+
+[[vector]]
+name = "a control character in capitals"
+input = { text = '"\u001F"' }
+returns = { json = '"\"\\u001f\""' }
+
+[[vector]]
+name = "a name"
+input = { text = '{"\u0062":1}' }
+returns = { json = '"{\"b\":1}"' }
+
+[[vector]]
+name = "the character zero"
+input = { text = '"\u0000"' }
+returns = { json = '"\"\\u0000\""' }

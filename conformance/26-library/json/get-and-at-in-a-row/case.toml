@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "steps into a json value can follow each other, and the first miss gives null"
+rules = ["R-26.7-T1-5", "R-26.7-T1-6"]
+
+[vectors]
+subject = "second_tag"
+
+[[vector]]
+name = "found"
+input = { text = '{"post":{"tags":["a","b"]}}' }
+returns = { json = '"b"' }
+
+[[vector]]
+name = "too short"
+input = { text = '{"post":{"tags":["a"]}}' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "no tags"
+input = { text = '{"post":{}}' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "no post"
+input = { text = '[]' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "no text"
+input = { text = '{"post":{"tags":["a",2]}}' }
+returns = { json = 'null' }

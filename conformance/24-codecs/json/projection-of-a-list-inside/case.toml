@@ -1,0 +1,7 @@
+kind = "script"
+title = "a projection reaches into a list and keeps the order in which it is written"
+rules = ["R-24.3-P2", "R-18.6-T1-2"]
+
+[[step]]
+request = { target = "/jar" }
+expect = { status = 200, body = { json = '{"lids":[{"wide":3,"hue":"red"},{"wide":4,"hue":"tan"}],"name":"figs"}' } }

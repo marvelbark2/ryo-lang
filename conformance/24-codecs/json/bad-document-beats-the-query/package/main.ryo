@@ -1,0 +1,3 @@
+type Jar { label: str }
+
+post "/jars" (input: Jar, shelf: int) with { public: true } { { shelf, label: input.label } }

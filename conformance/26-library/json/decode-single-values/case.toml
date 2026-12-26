@@ -1,0 +1,37 @@
+# The problem belongs to no field, since there is none.
+kind = "vectors"
+title = "a json value is read as an int only if it is written as one"
+rules = ["R-26.7-T1-3", "R-24.4-T1-2", "R-24.6-1"]
+issues = ["SFI-365"]
+
+[vectors]
+subject = "count"
+
+[[vector]]
+name = "an int"
+input = { text = '12' }
+returns = { json = '12' }
+
+[[vector]]
+name = "a point"
+input = { text = '12.0' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"type","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "a string"
+input = { text = '"12"' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"type","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "null"
+input = { text = 'null' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"type","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "too large"
+input = { text = '9223372036854775808' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"range","message":"{{*}}"}]}' }

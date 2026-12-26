@@ -1,0 +1,3 @@
+type Dial { a: int(1..9), b: str(2..3), c: [int](2..3) }
+
+post "/dials" (input: Dial) with { public: true } { input }

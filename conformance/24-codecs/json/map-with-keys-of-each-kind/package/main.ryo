@@ -1,0 +1,5 @@
+enum Tide { low, high }
+
+type Log { days: map<date, int>, tides: map<Tide, int> }
+
+post "/logs" (input: Log) with { public: true } { input }

@@ -1,0 +1,1 @@
+pub fn careful(text: str) -> str { int.parse(text).to_json().text() catch _ => "caught" }

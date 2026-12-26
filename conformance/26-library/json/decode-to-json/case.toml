@@ -1,0 +1,35 @@
+kind = "vectors"
+title = "json read as json is itself, null as well"
+rules = ["R-26.7-T1-3", "R-24.4-T1-13"]
+issues = ["SFI-124"]
+
+[[vector]]
+name = "an object"
+call = "same"
+input = { text = '{"a":[1.0]}' }
+returns = { json = 'true' }
+
+[[vector]]
+name = "null"
+call = "same"
+input = { text = 'null' }
+returns = { json = 'true' }
+
+[[vector]]
+name = "in a field"
+call = "report"
+input = { text = '{"extra":{"b":2,"a":1}}' }
+returns = { json = '{"extra":{"a":1,"b":2},"more":null}' }
+
+[[vector]]
+name = "null in a field"
+call = "report"
+input = { text = '{"extra":null,"more":null}' }
+returns = { json = '{"extra":null,"more":null}' }
+
+[[vector]]
+name = "a field that is missing"
+call = "report"
+input = { text = '{"more":1}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"extra","code":"required","message":"{{*}}"}]}' }

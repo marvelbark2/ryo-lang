@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:4:48, `Frozen`.
+kind = "reject"
+title = "an error is written as JSON and not read from it"
+rules = ["R-5.13-5", "R-24.3-T1-15", "R-26.7-T1-3"]
+issues = ["SFI-167", "SFI-450"]
+
+[expect]
+rejected_by = ["R-5.13-5"]

@@ -1,0 +1,18 @@
+kind = "script"
+title = "an event is not stored if an int in it is too large"
+rules = ["R-24.3-T1-2", "R-24.1-T1-7", "R-22.4-1", "R-9.3-T1-6"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/weigh?grams=-9007199254740991" }
+expect = { status = 204 }
+
+[[step]]
+expect_events = [{ event = "Weighed", value = '{"grams":-9007199254740991}' }]
+
+[[step]]
+request = { method = "POST", target = "/weigh?grams=-9007199254740992" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_events = []

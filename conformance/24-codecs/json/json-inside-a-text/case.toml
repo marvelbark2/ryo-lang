@@ -1,0 +1,11 @@
+kind = "script"
+title = "a document that arrives as text inside another is read in a second step"
+rules = ["R-26.7-T1-1", "R-26.7-T1-3", "R-24.6-P1"]
+
+[[step]]
+request = { method = "POST", target = "/orders", body = { json = '"{\"herb\":\"dill\",\"grams\":5,\"by\":\"Ines\"}"' } }
+expect = { status = 200, body = { json = '"5 g of dill"' } }
+
+[[step]]
+request = { method = "POST", target = "/orders", body = { json = '"{\"herb\":5,\"grams\":0}"' } }
+expect = { status = 200, body = { json = '"herb:type grams:range"' } }

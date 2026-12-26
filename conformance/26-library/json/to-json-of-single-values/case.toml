@@ -1,0 +1,33 @@
+kind = "vectors"
+title = "single values become the json that a body would hold"
+rules = ["R-26.7-T1-2", "R-24.3-T1-1", "R-24.3-T1-2", "R-24.3-T1-3", "R-24.3-T1-4", "R-24.3-T1-5"]
+
+[[vector]]
+name = "an int"
+call = "whole"
+returns = { json = '12' }
+
+[[vector]]
+name = "a decimal"
+call = "exact"
+returns = { json = '"2.5"' }
+
+[[vector]]
+name = "a decimal with a scale"
+call = "scaled"
+returns = { json = '"2.50"' }
+
+[[vector]]
+name = "a float"
+call = "binary"
+returns = { json = '1e+21' }
+
+[[vector]]
+name = "a text"
+call = "words"
+returns = { json = '"a\"b"' }
+
+[[vector]]
+name = "a bool"
+call = "truth"
+returns = { json = 'true' }

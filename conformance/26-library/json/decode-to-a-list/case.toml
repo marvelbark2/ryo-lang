@@ -1,0 +1,28 @@
+kind = "vectors"
+title = "a named list type can be read, and the path of a problem begins with the index"
+rules = ["R-26.7-T1-3", "R-24.4-T1-11", "R-24.6-1", "R-5.13-1"]
+
+[vectors]
+subject = "far"
+
+[[vector]]
+name = "two"
+input = { text = '[{"metres":3},{"metres":4}]' }
+returns = { json = '7' }
+
+[[vector]]
+name = "none"
+input = { text = '[]' }
+returns = { json = '0' }
+
+[[vector]]
+name = "one wrong"
+input = { text = '[{"metres":3},{"metres":"4"},5]' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"1.metres","code":"type","message":"{{*}}"},{"field":"2","code":"type","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "no list"
+input = { text = '{"metres":3}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"type","message":"{{*}}"}]}' }

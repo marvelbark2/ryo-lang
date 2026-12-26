@@ -1,0 +1,11 @@
+kind = "script"
+title = "one int too large anywhere in a value spoils the whole of it"
+rules = ["R-24.3-T1-2", "R-9.3-T1-6"]
+
+[[step]]
+request = { target = "/meters?last=4" }
+expect = { status = 200, body = { json = '{"meters":[{"name":"hall","reads":[1,2]},{"name":"loft","reads":[3,4]}]}' } }
+
+[[step]]
+request = { target = "/meters?last=9007199254740992" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }

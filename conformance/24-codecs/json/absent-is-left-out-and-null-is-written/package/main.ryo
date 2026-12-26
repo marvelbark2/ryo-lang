@@ -1,0 +1,5 @@
+type Jar { label: str, lid?: str, grams: int? }
+
+get "/jars/bare" with { public: true } { Jar(label: "figs", grams: null) }
+
+get "/jars/full" with { public: true } { Jar(label: "figs", lid: "cork", grams: 40) }

@@ -1,0 +1,3 @@
+type Held { data: bytes }
+
+pub fn held(data: bytes) -> Held { { data } }

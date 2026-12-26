@@ -1,0 +1,3 @@
+type Report { extra: json, other: json?, more?: json }
+
+get "/report" with { public: true } { Report(extra: parse_json("null"), other: null) }

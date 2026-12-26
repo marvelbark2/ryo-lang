@@ -1,0 +1,8 @@
+type Lid { hue: str }
+type Jar { label: str, lid: Lid, stamps: [Lid] }
+
+client depot with { base: "https://depot.example" } {
+  fn latest() -> Jar = get "/latest"
+}
+
+get "/latest" with { public: true } { depot.latest() }

@@ -1,0 +1,19 @@
+kind = "script"
+title = "what was read before a bad message has been answered"
+rules = ["R-24.1-T1-2", "R-16.5-T1-4", "R-16.5-1"]
+
+[[step]]
+connect = { conn = "a", target = "/ticks" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = '{"n":1}' }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '{"n":1}' }] }
+
+[[step]]
+send = { conn = "a", text = '{"n":1.0}' }
+
+[[step]]
+expect_messages = { conn = "a", messages = [], closed = 1007 }

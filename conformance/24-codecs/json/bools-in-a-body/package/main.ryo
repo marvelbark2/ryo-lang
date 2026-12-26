@@ -1,0 +1,1 @@
+get "/lamps" with { public: true } { { on: true, off: false, all: [true, false], by_name: ["hall": false] } }

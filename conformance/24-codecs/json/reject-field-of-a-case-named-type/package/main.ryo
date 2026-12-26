@@ -1,0 +1,3 @@
+enum Fare { walk, bus(line: str, type: str) }
+
+pub fn walk() -> Fare { .walk }

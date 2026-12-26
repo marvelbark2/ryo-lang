@@ -1,0 +1,4 @@
+enum Tide { low, high }
+type Visit { day: date, at: time?, tide: Tide }
+
+pub fn visit(text: str) -> Visit { parse_json(text).decode(Visit) }

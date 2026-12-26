@@ -1,0 +1,7 @@
+kind = "script"
+title = "the members of a json object are sorted by scalar values and not by length or units"
+rules = ["R-24.3-T1-12"]
+
+[[step]]
+request = { method = "POST", target = "/echo", body = { json = '{"\ud83d\ude00":1,"\uff61":2,"b":3,"aa":4,"a":5,"10":6,"9":7,"":8,"Z":9}' } }
+expect = { status = 200, body = { json = '{"":8,"10":6,"9":7,"Z":9,"a":5,"aa":4,"b":3,"｡":2,"😀":1}' } }

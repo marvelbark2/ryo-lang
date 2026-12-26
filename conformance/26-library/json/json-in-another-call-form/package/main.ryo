@@ -1,0 +1,4 @@
+pub fn same(text: str) -> bool {
+  let value = parse_json(text)
+  text(value) == value.text() && get(value, "a") == value.get("a") && at(value, 0) == value.at(0)
+}

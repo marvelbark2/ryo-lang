@@ -1,0 +1,4 @@
+get "/zero" with { public: true } {
+  let zero = 0f
+  [zero, -zero, zero * -5f]
+}

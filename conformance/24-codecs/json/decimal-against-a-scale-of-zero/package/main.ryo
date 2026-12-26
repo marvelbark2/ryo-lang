@@ -1,0 +1,3 @@
+type Count { drops: decimal(scale: 0) }
+
+post "/drops" (input: Count) with { public: true } { input }

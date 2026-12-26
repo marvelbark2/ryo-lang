@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:3:35, `one`.
+kind = "reject"
+title = "a function has no JSON form"
+rules = ["R-6.1-2", "R-26.7-T1-2"]
+issues = ["SFI-450"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

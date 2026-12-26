@@ -1,0 +1,3 @@
+type Probe { levels: [float] }
+
+post "/probes" (input: Probe) with { public: true } { input }

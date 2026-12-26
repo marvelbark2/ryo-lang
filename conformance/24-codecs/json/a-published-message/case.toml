@@ -1,0 +1,12 @@
+kind = "script"
+title = "a published message is written by the type of its topic"
+rules = ["R-24.1-T1-8", "R-24.3-T1-8", "R-16.6-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/news" }
+expect = { status = 204 }
+
+[[step]]
+expect_published = [{ message = '{"type":"opened","berth":3,"mark":"K7"}' }, { message = '{"type":"closed"}' }]
+ordered = true

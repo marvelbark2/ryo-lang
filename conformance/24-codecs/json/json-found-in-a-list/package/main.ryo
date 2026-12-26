@@ -1,0 +1,5 @@
+type Search { all: [json], one: json }
+
+post "/searches" (input: Search) with { public: true } {
+  { found: input.all.contains(input.one), at: input.all.index_of(input.one) }
+}

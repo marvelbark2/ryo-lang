@@ -1,0 +1,3 @@
+type Shed { tools: [str], counts: map<str, int>, rows: [[int]] }
+
+get "/shed" with { public: true } { Shed(tools: [], counts: [:], rows: [[], [1], []]) }

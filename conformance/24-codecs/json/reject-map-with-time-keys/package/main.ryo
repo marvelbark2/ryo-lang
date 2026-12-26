@@ -1,0 +1,1 @@
+pub fn packed(calls: map<time, str>) -> json { calls.to_json() }

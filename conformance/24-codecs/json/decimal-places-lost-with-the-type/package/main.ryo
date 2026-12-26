@@ -1,0 +1,8 @@
+type Price = decimal(scale: 2)
+
+fn plain(price: Price) -> decimal { price }
+
+get "/amounts" with { public: true } {
+  let price: Price = 7.5
+  { price, plain: plain(price) }
+}

@@ -1,0 +1,9 @@
+fn parts(text: str) -> [json] { text.split(" ").map(t => parse_json(t)) }
+
+test "one" { expect_eq(parts("1 1.0 1e0 10e-1 0.1E1 100e-2").unique().len(), 1) }
+
+test "zero" { expect_eq(parts("0 -0 0.000 0e5 -0.0E-9").unique().len(), 1) }
+
+test "neighbours" { expect_eq(parts("0.1 0.10 0.1000000000000000000001 0.11 -0.1").unique().len(), 4) }
+
+test "past two to the power of 53" { expect_eq(parts("9007199254740992 9007199254740993 9007199254740993.0").unique().len(), 2) }

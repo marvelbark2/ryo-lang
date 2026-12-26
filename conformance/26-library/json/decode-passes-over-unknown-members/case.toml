@@ -1,0 +1,22 @@
+kind = "vectors"
+title = "a member that the type lacks is no problem, however deep it is"
+rules = ["R-26.7-T1-3", "R-24.4-3"]
+
+[vectors]
+subject = "jar"
+
+[[vector]]
+name = "none"
+input = { text = '{"label":"a","lids":[{"hue":"red"}]}' }
+returns = { json = '{"label":"a","lids":[{"hue":"red"}]}' }
+
+[[vector]]
+name = "some"
+input = { text = '{"size":1,"label":"a","lids":[{"hue":"red","wide":[2]}],"Label":"b"}' }
+returns = { json = '{"label":"a","lids":[{"hue":"red"}]}' }
+
+[[vector]]
+name = "some beside a problem"
+input = { text = '{"size":1,"label":2,"lids":[{"wide":3}]}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"label","code":"type","message":"{{*}}"},{"field":"lids.0.hue","code":"required","message":"{{*}}"}]}' }

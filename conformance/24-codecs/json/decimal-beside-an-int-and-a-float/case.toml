@@ -1,0 +1,7 @@
+kind = "script"
+title = "of three equal numbers only the decimal is a string"
+rules = ["R-24.3-T1-2", "R-24.3-T1-3", "R-24.3-T1-4"]
+
+[[step]]
+request = { target = "/three" }
+expect = { status = 200, body = { json = '{"whole":3,"exact":"3","binary":3}' } }

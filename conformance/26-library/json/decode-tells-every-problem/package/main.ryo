@@ -1,0 +1,9 @@
+type Lid { hue: str(2..), wide: int(1..9) }
+type Jar { label: str(re"[a-z]+"), lid: Lid, grams: decimal(scale: 1), tags: [str] }
+
+pub fn problems(text: str) -> [str] {
+  let jar = parse_json(text).decode(Jar) catch {
+    Invalid(errors) => { return errors.map(e => "{e.field} {e.code}") }
+  }
+  [jar.label]
+}

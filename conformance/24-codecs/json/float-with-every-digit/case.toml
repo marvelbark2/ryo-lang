@@ -1,0 +1,7 @@
+kind = "script"
+title = "a float in JSON has as many digits as it takes to read it back"
+rules = ["R-24.3-T1-4", "R-24.2-T1-4"]
+
+[[step]]
+request = { target = "/floats" }
+expect = { status = 200, body = { json = '[0.30000000000000004,0.3333333333333333,0.6666666666666666,33.333333333333336,5e-324,1.7976931348623157e+308]' } }

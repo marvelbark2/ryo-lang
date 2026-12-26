@@ -1,0 +1,27 @@
+kind = "script"
+title = "a pattern has to fit the whole of a text"
+rules = ["R-24.4-5", "R-24.6-T1-5", "R-5.5-T1-4"]
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"K12"}' } }
+expect = { status = 200, body = { json = '{"mark":"K12"}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"K"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"K12 "}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"xK12"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"k12"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":""}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }

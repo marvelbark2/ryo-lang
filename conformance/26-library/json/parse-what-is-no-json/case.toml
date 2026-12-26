@@ -1,0 +1,106 @@
+kind = "vectors"
+title = "a text that is not one well-formed document throws"
+rules = ["R-26.7-T1-1", "R-24.4-6"]
+
+[vectors]
+subject = "again"
+
+[[vector]]
+name = "nothing"
+input = { text = '' }
+throws = "Invalid"
+
+[[vector]]
+name = "a blank"
+input = { text = ' ' }
+throws = "Invalid"
+
+[[vector]]
+name = "a bare word"
+input = { text = 'abc' }
+throws = "Invalid"
+
+[[vector]]
+name = "single quotes"
+input = { text = "'a'" }
+throws = "Invalid"
+
+[[vector]]
+name = "a comma at the end"
+input = { text = '[1,]' }
+throws = "Invalid"
+
+[[vector]]
+name = "a comment"
+input = { text = '1 // one' }
+throws = "Invalid"
+
+[[vector]]
+name = "two values"
+input = { text = '1 2' }
+throws = "Invalid"
+
+[[vector]]
+name = "an open list"
+input = { text = '[1' }
+throws = "Invalid"
+
+[[vector]]
+name = "an open string"
+input = { text = '"a' }
+throws = "Invalid"
+
+[[vector]]
+name = "a zero in front"
+input = { text = '01' }
+throws = "Invalid"
+
+[[vector]]
+name = "a point at the end"
+input = { text = '1.' }
+throws = "Invalid"
+
+[[vector]]
+name = "a plus sign"
+input = { text = '+1' }
+throws = "Invalid"
+
+[[vector]]
+name = "no number"
+input = { text = 'NaN' }
+throws = "Invalid"
+
+[[vector]]
+name = "a word in capitals"
+input = { text = 'TRUE' }
+throws = "Invalid"
+
+[[vector]]
+name = "a name without quotes"
+input = { text = '{a:1}' }
+throws = "Invalid"
+
+[[vector]]
+name = "an odd escape"
+input = { text = '"\x"' }
+throws = "Invalid"
+
+[[vector]]
+name = "a bare line feed in a string"
+input = { text = "\"a\nb\"" }
+throws = "Invalid"
+
+[[vector]]
+name = "a bare tab in a string"
+input = { text = "\"a\tb\"" }
+throws = "Invalid"
+
+[[vector]]
+name = "a no-break space"
+input = { text = "\u00A01" }
+throws = "Invalid"
+
+[[vector]]
+name = "a byte order mark"
+input = { text = "\uFEFF1" }
+throws = "Invalid"

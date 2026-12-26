@@ -1,0 +1,47 @@
+kind = "vectors"
+title = "a string that holds the text of a decimal is one as well"
+rules = ["R-26.7-T1-6", "R-24.4-T1-3", "R-24.2-T1-3"]
+issues = ["SFI-92", "SFI-168"]
+
+[vectors]
+subject = "exact"
+
+[[vector]]
+name = "as a decimal is written"
+input = { text = '"2.5"' }
+returns = { json = '"2.5"' }
+
+[[vector]]
+name = "with a zero at the end"
+input = { text = '"2.50"' }
+returns = { json = '"2.5"' }
+
+[[vector]]
+name = "an exponent"
+input = { text = '"1e2"' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "no digit before the point"
+input = { text = '".5"' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "a zero in front"
+input = { text = '"05"' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "a blank"
+input = { text = '" 2.5"' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "a word"
+input = { text = '"two"' }
+returns = { json = 'null' }
+
+[[vector]]
+name = "nothing"
+input = { text = '""' }
+returns = { json = 'null' }

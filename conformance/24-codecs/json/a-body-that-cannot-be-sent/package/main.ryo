@@ -1,0 +1,7 @@
+type Reading { value: int }
+
+client depot with { base: "https://depot.example" } {
+  fn keep(input: Reading) = put "/reading"
+}
+
+post "/readings" (value: int) with { public: true, transaction: false } { depot.keep({ value }) }

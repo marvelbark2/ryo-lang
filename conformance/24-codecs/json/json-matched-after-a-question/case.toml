@@ -1,0 +1,32 @@
+kind = "script"
+title = "what a json value is asked for can be matched, with a pattern for null"
+rules = ["R-26.7-T1-6", "R-7.9-T1-3", "R-7.9-T1-5"]
+issues = ["SFI-168"]
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '0' } }
+expect = { status = 200, body = { json = '"none"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '7' } }
+expect = { status = 200, body = { json = '"a few"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '-1' } }
+expect = { status = 200, body = { json = '"less than none"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '10' } }
+expect = { status = 200, body = { json = '"many"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '7.0' } }
+expect = { status = 200, body = { json = '"no int"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '"7"' } }
+expect = { status = 200, body = { json = '"no int"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = 'null' } }
+expect = { status = 200, body = { json = '"no int"' } }

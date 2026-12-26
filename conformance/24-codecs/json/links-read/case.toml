@@ -1,0 +1,20 @@
+kind = "script"
+title = "links are strings, and each kind keeps its own rules"
+rules = ["R-24.4-T1-8", "R-13.5-5", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/marks", body = { json = '{"page":"/a/b?c=d","site":"https://a.example/x"}' } }
+expect = { status = 200, body = { json = '{"page":"/a/b?c=d","site":"https://a.example/x"}' } }
+
+[[step]]
+request = { method = "POST", target = "/marks", body = { json = '{"page":"//a.example","site":"ftp://a.example"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"page","code":"type","message":"{{*}}"},{"field":"site","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/marks", body = { json = '{"page":"a/b","site":"/x"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"page","code":"type","message":"{{*}}"},{"field":"site","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/marks", body = { json = '{"page":["/a"],"site":5}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"page","code":"type","message":"{{*}}"},{"field":"site","code":"type","message":"{{*}}"}]}' } }

@@ -1,0 +1,54 @@
+# An unknown member is one of them, since messages are read strictly.
+kind = "script"
+title = "a message that does not fit its type closes the socket"
+rules = ["R-24.1-T1-2", "R-16.5-T1-4", "R-24.4-3", "R-24.4-4"]
+
+[[step]]
+connect = { conn = "a", target = "/ticks" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = '{"n":4,"loud":true}' }
+
+[[step]]
+expect_messages = { conn = "a", messages = [], closed = 1007 }
+
+[[step]]
+connect = { conn = "b", target = "/ticks" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "b", text = '{"n":10}' }
+
+[[step]]
+expect_messages = { conn = "b", messages = [], closed = 1007 }
+
+[[step]]
+connect = { conn = "c", target = "/ticks" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "c", text = '{"n":4,"n":4}' }
+
+[[step]]
+expect_messages = { conn = "c", messages = [], closed = 1007 }
+
+[[step]]
+connect = { conn = "d", target = "/ticks" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "d", text = '{"n":"4"}' }
+
+[[step]]
+expect_messages = { conn = "d", messages = [], closed = 1007 }
+
+[[step]]
+connect = { conn = "e", target = "/ticks" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "e", text = '{}' }
+
+[[step]]
+expect_messages = { conn = "e", messages = [], closed = 1007 }

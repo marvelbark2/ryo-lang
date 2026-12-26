@@ -1,0 +1,10 @@
+kind = "script"
+title = "an item with an int too large ends the stream as any fault does"
+rules = ["R-24.3-T1-2", "R-24.1-T1-3", "R-16.3-4", "R-9.3-T1-6"]
+
+[[step]]
+open = { conn = "feed", target = "/weights" }
+expect = { status = 200 }
+
+[[step]]
+expect_body = { conn = "feed", body = { text = "data: 9007199254740991\n\nevent: error\ndata: {\"type\":\"urn:ryo:error:fault\",\"title\":\"internal error\",\"status\":500,\"instance\":\"urn:ryo:request:{{*}}\"}\n\n" }, ended = true }

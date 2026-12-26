@@ -1,0 +1,3 @@
+type Dose { drops: decimal(scale: 0), grams: decimal(scale: 18) }
+
+get "/dose" with { public: true } { Dose(drops: 12, grams: -0.5) }

@@ -1,0 +1,1 @@
+pub fn packed(names: map<[int], str>) -> json { names.to_json() }

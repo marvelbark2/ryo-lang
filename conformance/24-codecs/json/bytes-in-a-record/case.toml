@@ -1,0 +1,7 @@
+kind = "script"
+title = "bytes inside a record are a string of base 64"
+rules = ["R-24.3-T1-6", "R-24.3-T1-9"]
+
+[[step]]
+request = { target = "/scan" }
+expect = { status = 200, body = { json = '{"name":"a","data":"//4=","thumb":null,"parts":["","QQ=="]}' } }

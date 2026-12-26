@@ -1,0 +1,17 @@
+# The code that a page sees for it belongs to forms.
+kind = "script"
+title = "a value that another row has is a conflict and no list of problems"
+rules = ["R-24.6-T1-8", "R-15.3-2", "R-17.6-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { json = '{"mark":"C4"}' } }
+expect = { status = 200, body = { json = '{"mark":"C4"}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { json = '{"mark":"C4"}' } }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:conflict","title":"conflict","status":409,{{*}}"instance":"urn:ryo:request:{{*}}","field":"mark"}' } }
+
+[[step]]
+request = { method = "POST", target = "/berths", body = { json = '{"mark":5}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"type","message":"{{*}}"}]}' } }

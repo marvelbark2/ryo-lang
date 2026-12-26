@@ -1,0 +1,1 @@
+get "/ratio" (over: float, under: float) with { public: true } { { ratio: [0f, over / under] } }

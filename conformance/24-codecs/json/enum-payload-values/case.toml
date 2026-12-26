@@ -1,0 +1,7 @@
+kind = "script"
+title = "the fields of a case are written by the rules for their own types"
+rules = ["R-24.3-T1-8", "R-24.3-T1-3", "R-24.3-T1-13"]
+
+[[step]]
+request = { target = "/fare" }
+expect = { status = 200, body = { json = '{"fare":{"type":"ferry","price":"3.00","note":null,"seat":{"row":9,"letter":"C"},"tags":["new"]}}' } }

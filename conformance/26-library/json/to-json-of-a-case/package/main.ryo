@@ -1,0 +1,5 @@
+enum Fare { walk, ferry(deck: int, zone: str) }
+
+pub fn written() -> Fare { .ferry(deck: 2, zone: "B") }
+
+pub fn as_json() -> json { written().to_json() }

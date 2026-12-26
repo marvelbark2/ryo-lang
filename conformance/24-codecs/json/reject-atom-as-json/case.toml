@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:3:35, `seen`.
+kind = "reject"
+title = "an atom has no JSON form, though what it holds has one"
+rules = ["R-6.1-2", "R-26.7-T1-2"]
+issues = ["SFI-450"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

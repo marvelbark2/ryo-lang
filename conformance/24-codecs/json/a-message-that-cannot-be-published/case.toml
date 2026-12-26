@@ -1,0 +1,18 @@
+kind = "script"
+title = "a message with an int too large does not reach its topic"
+rules = ["R-24.3-T1-2", "R-24.1-T1-8", "R-16.6-2", "R-9.3-T1-6"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/weigh?grams=9007199254740991" }
+expect = { status = 204 }
+
+[[step]]
+expect_published = [{ message = '9007199254740991' }]
+
+[[step]]
+request = { method = "POST", target = "/weigh?grams=9007199254740992" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_published = []

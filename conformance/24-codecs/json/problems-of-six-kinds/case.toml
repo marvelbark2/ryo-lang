@@ -1,0 +1,10 @@
+# The order is that of the type, and neither that of the document nor that of
+# the codes.
+kind = "script"
+title = "one answer tells a problem of every kind that reading can find, field by field"
+rules = ["R-24.6-P1", "R-24.6-2", "R-24.6-4", "R-24.4-5", "R-24.6-T1-1", "R-24.6-T1-2", "R-24.6-T1-3", "R-24.6-T1-4", "R-24.6-T1-5", "R-24.6-T1-6"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"flag":1,"day":"May","owner":"Ines","crew":12,"mark":"k"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"},{"field":"crew","code":"range","message":"{{*}}"},{"field":"harbour","code":"required","message":"{{*}}"},{"field":"owner","code":"length","message":"{{*}}"},{"field":"day","code":"type","message":"{{*}}"},{"field":"flag","code":"unknown","message":"{{*}}"}]}' } }

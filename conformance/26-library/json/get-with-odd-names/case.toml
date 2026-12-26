@@ -1,0 +1,32 @@
+# A point in a name does not lead into an inner object.
+kind = "vectors"
+title = "the name of a member may be empty or hold any character"
+rules = ["R-26.7-T1-5"]
+
+[vectors]
+subject = "named"
+
+[[vector]]
+name = "the empty name"
+input = { text = '' }
+returns = { json = '"1"' }
+
+[[vector]]
+name = "a point"
+input = { text = 'a.b' }
+returns = { json = '"2"' }
+
+[[vector]]
+name = "a quotation mark"
+input = { text = '"' }
+returns = { json = '"4"' }
+
+[[vector]]
+name = "a letter beyond ASCII"
+input = { text = 'é' }
+returns = { json = '"5"' }
+
+[[vector]]
+name = "the same letter in two parts"
+input = { text = 'é' }
+returns = { json = '"nothing"' }

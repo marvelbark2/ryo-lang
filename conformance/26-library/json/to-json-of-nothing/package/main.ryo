@@ -1,0 +1,3 @@
+fn count(text: str) -> int? { if text == "" { null } else { int.parse(text) } }
+
+pub fn packed(text: str) -> json { count(text).to_json() }

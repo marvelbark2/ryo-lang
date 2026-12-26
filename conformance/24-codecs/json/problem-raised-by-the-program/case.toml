@@ -1,0 +1,15 @@
+kind = "script"
+title = "a problem that the handler raises has its own code, its words and the field it names"
+rules = ["R-24.6-T1-10", "R-24.6-3", "R-9.2-5"]
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"K8","crew":1}' } }
+expect = { status = 200, body = { json = '{"mark":"K8","crew":1}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"K7","crew":0}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"custom","message":"K7 has sailed"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"K8","crew":0}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"custom","message":"nobody on board"}]}' } }

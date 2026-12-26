@@ -1,0 +1,11 @@
+kind = "script"
+title = "the fields that a type takes from another are read as its own"
+rules = ["R-24.4-1", "R-24.6-4", "R-5.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/shelves", body = { json = '{"boards":2,"width":90,"wood":"ash"}' } }
+expect = { status = 200, body = { json = '{"wood":"ash","width":90,"depth":30,"boards":2}' } }
+
+[[step]]
+request = { method = "POST", target = "/shelves", body = { json = '{"boards":"2","depth":"3","width":"9","wood":1}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"wood","code":"type","message":"{{*}}"},{"field":"width","code":"type","message":"{{*}}"},{"field":"depth","code":"type","message":"{{*}}"},{"field":"boards","code":"type","message":"{{*}}"}]}' } }

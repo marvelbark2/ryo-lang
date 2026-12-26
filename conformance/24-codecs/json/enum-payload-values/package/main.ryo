@@ -1,0 +1,8 @@
+type Seat { row: int, letter: str }
+
+enum Fare { ferry(price: decimal(scale: 2), note: str?, seat: Seat, tags: [str] = ["new"]) }
+
+get "/fare" with { public: true } {
+  let fare = Fare.ferry(price: 3, note: null, seat: { letter: "C", row: 9 })
+  { fare }
+}

@@ -1,0 +1,17 @@
+# It ends no text, and it counts for the length. The column of a table
+# refuses it, but there is no table here.
+kind = "script"
+title = "the character zero is a character like others when it is escaped"
+rules = ["R-24.4-T1-5", "R-24.3-P1"]
+
+[[step]]
+request = { method = "POST", target = "/remarks", body = { json = '{"text":"\u0000"}' } }
+expect = { status = 200, body = { json = '{"text":"\u0000"}' } }
+
+[[step]]
+request = { method = "POST", target = "/remarks", body = { json = '{"text":"a\u0000b"}' } }
+expect = { status = 200, body = { json = '{"text":"a\u0000b"}' } }
+
+[[step]]
+request = { method = "POST", target = "/remarks", body = { json = '{"text":"a\u0000bc"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"text","code":"length","message":"{{*}}"}]}' } }

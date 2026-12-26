@@ -1,0 +1,6 @@
+type Both { exact: decimal, binary: float }
+
+pub fn both(text: str) -> Both {
+  let value = parse_json(text)
+  Both(exact: value.decode(decimal), binary: value.decode(float))
+}

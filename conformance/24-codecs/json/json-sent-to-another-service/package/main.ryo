@@ -1,0 +1,7 @@
+type Parcel { id: int, extra: json }
+
+client depot with { base: "https://depot.example" } {
+  fn keep(input: Parcel) = put "/parcels"
+}
+
+post "/parcels" (input: Parcel) with { public: true, transaction: false } { depot.keep(input) }

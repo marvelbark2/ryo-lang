@@ -1,0 +1,8 @@
+kind = "script"
+title = "a broken invariant deep inside stands behind every problem with a field"
+rules = ["R-24.6-4", "R-24.6-T1-9", "R-24.6-1"]
+issues = ["SFI-373"]
+
+[[step]]
+request = { method = "POST", target = "/stays", body = { json = '{"days":{"first":5,"last":4},"guest":3,"notes":{"a":"b"},"x":0}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"guest","code":"type","message":"{{*}}"},{"field":"notes.a","code":"type","message":"{{*}}"},{"field":"x","code":"unknown","message":"{{*}}"},{"field":"","code":"require","message":"first after last"}]}' } }

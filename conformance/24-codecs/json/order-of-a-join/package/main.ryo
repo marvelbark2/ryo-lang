@@ -1,0 +1,4 @@
+get "/pair" (swap: bool) with { public: true } {
+  let pair = if swap { { right: 1, left: 2 } } else { { left: 3, right: 4 } }
+  pair
+}

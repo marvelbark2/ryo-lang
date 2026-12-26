@@ -1,0 +1,7 @@
+type Jar { label: str, lid?: str? }
+
+get "/jars/without" with { public: true } { Jar(label: "figs") }
+
+get "/jars/null" with { public: true } { Jar(label: "figs", lid: null) }
+
+get "/jars/with" with { public: true } { Jar(label: "figs", lid: "cork") }

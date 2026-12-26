@@ -1,0 +1,7 @@
+type Bed { rows: int, plant: str? }
+
+job water(bed: Bed, litres: decimal(scale: 1), days: [date]) { log.info("{bed.rows} {litres} {days.len()}") }
+
+post "/water" with { public: true } {
+  water.enqueue({ plant: null, rows: 3 }, 2, [make_date(2026, 5, 1)])
+}

@@ -1,0 +1,6 @@
+table Reading { value: int }
+
+post "/readings" (value: int) with { public: true } {
+  Reading.insert({ value: 1 })
+  { value }
+}

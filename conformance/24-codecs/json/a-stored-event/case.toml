@@ -1,0 +1,11 @@
+kind = "script"
+title = "a stored event is written in the order of its declaration"
+rules = ["R-24.1-T1-7", "R-24.3-P2", "R-22.4-1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/pick" }
+expect = { status = 204 }
+
+[[step]]
+expect_events = [{ event = "Picked", value = '{"plant":"dill","grams":"4.50"}' }]

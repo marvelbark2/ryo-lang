@@ -1,0 +1,8 @@
+# A null field of the error itself is left out; one of a record inside is not.
+kind = "script"
+title = "the fields of an error that is thrown are encoded like those of a record"
+rules = ["R-13.6-T2-6", "R-24.3-T1-3", "R-24.3-T1-9"]
+
+[[step]]
+request = { method = "POST", target = "/break" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:broken","title":"broken","status":409,"instance":"urn:ryo:request:{{*}}","price":"3.00","lids":[{"hue":"red","wide":null}],"day":"2026-05-01"}' } }

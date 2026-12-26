@@ -1,0 +1,10 @@
+kind = "script"
+title = "an item of an event stream is one line of JSON, since line ends are escaped"
+rules = ["R-24.1-T1-3", "R-24.3-P1", "R-16.3-1"]
+
+[[step]]
+open = { conn = "feed", target = "/ticks" }
+expect = { status = 200 }
+
+[[step]]
+expect_body = { conn = "feed", body = { text = "data: {\"n\":1,\"text\":\"a\\nb\"}\n\n{{*}}" }, ended = true }

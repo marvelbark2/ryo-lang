@@ -1,0 +1,13 @@
+kind = "script"
+title = "a message to a socket is read like a body, blanks and order of members included"
+rules = ["R-24.1-T1-2", "R-16.4-10", "R-24.4-1"]
+
+[[step]]
+connect = { conn = "a", target = "/ticks" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = " { \"tag\" : \"a\" ,\n \"n\" : 4 } " }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '{"n":4,"tag":"a"}' }] }

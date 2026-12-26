@@ -1,0 +1,8 @@
+type Tick { n: int, note: str? }
+
+get "/ticks" with { public: true } {
+  stream(Tick) { out =>
+    out.send({ note: null, n: 1 })
+    out.send({ note: "a\nb", n: 2 })
+  }
+}

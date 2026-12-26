@@ -1,0 +1,5 @@
+fn visits() -> map<date, int> {
+  [make_date(2026, 1, 9): 1, make_date(999, 12, 31): 2, make_date(2025, 12, 31): 3]
+}
+
+get "/visits" with { public: true } { visits() }

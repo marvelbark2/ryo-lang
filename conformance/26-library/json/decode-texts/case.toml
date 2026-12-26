@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "days, moments and cases are read from strings"
+rules = ["R-26.7-T1-3", "R-24.4-T1-8", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[vectors]
+subject = "visit"
+
+[[vector]]
+name = "all sound"
+input = { text = '{"day":"2026-05-01","at":"2026-05-01T08:00:00+02:00","tide":"high"}' }
+returns = { json = '{"day":"2026-05-01","at":"2026-05-01T06:00:00.000000Z","tide":"high"}' }
+
+[[vector]]
+name = "none sound"
+input = { text = '{"day":"May","at":"8:00","tide":"middle"}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"day","code":"type","message":"{{*}}"},{"field":"at","code":"type","message":"{{*}}"},{"field":"tide","code":"type","message":"{{*}}"}]}' }

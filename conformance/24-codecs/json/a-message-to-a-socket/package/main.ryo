@@ -1,0 +1,6 @@
+type Tick { n: int, tag?: str, price: decimal(scale: 1) }
+
+ws "/ticks" (conn: Socket<Tick, Tick>) with { public: true } {
+  conn.send({ price: 2, n: 1 })
+  conn.send({ price: 0.5, tag: "last", n: 2 })
+}

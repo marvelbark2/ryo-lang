@@ -1,0 +1,3 @@
+pub fn numbers() -> json { [1, null, 3].to_json() }
+
+pub fn counts() -> json { [10: "a", 9: "b"].to_json() }

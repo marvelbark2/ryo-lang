@@ -1,0 +1,8 @@
+type Bed { rows: int, plant: str? }
+
+type Garden { beds: map<str, Bed>, paths: map<int, map<str, bool>> }
+
+get "/garden" with { public: true } {
+  Garden(beds: ["south": { plant: null, rows: 3 }, "north": { plant: "kale", rows: 5 }],
+    paths: [2: ["b": true, "a": false], 1: [:]])
+}

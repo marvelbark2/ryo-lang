@@ -1,0 +1,8 @@
+enum News { opened(berth: int, mark: str), closed }
+
+let news = topic(News, key: str)
+
+post "/news" with { public: true } {
+  news.publish("quay", .opened(mark: "K7", berth: 3))
+  news.publish("quay", .closed)
+}

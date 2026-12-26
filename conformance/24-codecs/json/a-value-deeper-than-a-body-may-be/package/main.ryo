@@ -1,0 +1,5 @@
+type Box { inner: Box? }
+
+fn boxes(count: int) -> Box { Box(inner: if count == 1 { null } else { boxes(count - 1) }) }
+
+get "/boxes" with { public: true } { boxes(70) }

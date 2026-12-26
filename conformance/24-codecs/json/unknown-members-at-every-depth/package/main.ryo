@@ -1,0 +1,4 @@
+type Lid { hue: str }
+type Jar { label: str, lid: Lid, stamps: [Lid] }
+
+post "/jars" (input: Jar) with { public: true } { input }

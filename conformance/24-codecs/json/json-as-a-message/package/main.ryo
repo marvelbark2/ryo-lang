@@ -1,0 +1,3 @@
+ws "/echo" (conn: Socket<json, json>) with { public: true } {
+  conn.each { value => conn.send(value) }
+}

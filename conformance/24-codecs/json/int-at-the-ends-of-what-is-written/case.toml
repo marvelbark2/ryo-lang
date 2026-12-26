@@ -1,0 +1,19 @@
+kind = "script"
+title = "an int in a body goes up to 2^53 - 1, and the next one is a fault"
+rules = ["R-24.3-T1-2", "R-9.3-T1-6", "R-13.6-2"]
+
+[[step]]
+request = { target = "/count?n=9007199254740991" }
+expect = { status = 200, body = { json = '{"n":9007199254740991}' } }
+
+[[step]]
+request = { target = "/count?n=9007199254740992" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { target = "/count?n=-9007199254740991" }
+expect = { status = 200, body = { json = '{"n":-9007199254740991}' } }
+
+[[step]]
+request = { target = "/count?n=-9007199254740992" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }

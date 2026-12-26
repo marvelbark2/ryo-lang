@@ -1,0 +1,9 @@
+# Its null field is left out, as it is from the document; in a record it
+# would be written.
+kind = "script"
+title = "an error sent as data looks like its problem document, less the instance"
+rules = ["R-24.3-T1-15", "R-13.6-T2-1", "R-13.6-T2-2", "R-13.6-T2-3", "R-13.6-T2-6"]
+
+[[step]]
+request = { target = "/answer" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { json = '{"failure":{"type":"urn:ryo:error:sold_out","title":"sold out","status":409,"plant":"dill","left":2},"tries":1}' } }

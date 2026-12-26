@@ -1,0 +1,3 @@
+type Three { whole: int, exact: decimal, binary: float }
+
+get "/three" with { public: true } { Three(whole: 3, exact: 3, binary: 3) }

@@ -1,0 +1,5 @@
+get "/levels" with { public: true } {
+  stream(float) { out =>
+    for level in [1f, 0.5f, 1e21f] { out.send(level) }
+  }
+}

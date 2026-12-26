@@ -1,0 +1,24 @@
+kind = "script"
+title = "with a scale of zero a point is already too much"
+rules = ["R-24.4-T1-3", "R-24.6-T1-3", "R-5.5-T1-2"]
+issues = ["SFI-374"]
+
+[[step]]
+request = { method = "POST", target = "/drops", body = { json = '{"drops":12}' } }
+expect = { status = 200, body = { json = '{"drops":"12"}' } }
+
+[[step]]
+request = { method = "POST", target = "/drops", body = { json = '{"drops":"12"}' } }
+expect = { status = 200, body = { json = '{"drops":"12"}' } }
+
+[[step]]
+request = { method = "POST", target = "/drops", body = { json = '{"drops":12.5}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"drops","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/drops", body = { json = '{"drops":12.0}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"drops","code":"range","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/drops", body = { json = '{"drops":"12.0"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"drops","code":"range","message":"{{*}}"}]}' } }

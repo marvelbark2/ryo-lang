@@ -1,0 +1,22 @@
+kind = "script"
+title = "a socket of json values takes and sends any value"
+rules = ["R-16.4-10", "R-24.4-T1-13", "R-24.3-T1-12"]
+
+[[step]]
+connect = { conn = "a", target = "/echo" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = '{"b": 1.0, "a": null}' }
+
+[[step]]
+send = { conn = "a", text = "null" }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '{"a":null,"b":1.0}' }, { text = "null" }] }
+
+[[step]]
+send = { conn = "a", text = "[1" }
+
+[[step]]
+expect_messages = { conn = "a", messages = [], closed = 1007 }

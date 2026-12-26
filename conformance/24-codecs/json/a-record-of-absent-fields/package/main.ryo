@@ -1,0 +1,3 @@
+type Remark { text?: str, by?: str }
+
+get "/remark" with { public: true } { { remark: Remark(), after: 1 } }

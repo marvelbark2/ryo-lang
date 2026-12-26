@@ -1,0 +1,12 @@
+kind = "script"
+title = "the text of an id inside a json value is only text"
+rules = ["R-24.4-T1-13", "R-12.4-9", "R-12.4-T1-7"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/seed" }
+expect = { status = 200, body = { json = '["{{?seen}}","{{?hidden}}"]' } }
+
+[[step]]
+request = { method = "POST", target = "/trips", body = { json = '{"berth":"{{hidden}}"}' } }
+expect = { status = 200, body = { json = '{"berth":"{{hidden}}"}' } }

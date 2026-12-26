@@ -1,0 +1,8 @@
+# Refused at package/main.ryo:3:44, `form`.
+kind = "reject"
+title = "a form is data and has no JSON form"
+rules = ["R-4.6-3", "R-26.7-T1-2"]
+issues = ["SFI-167", "SFI-172", "SFI-450"]
+
+[expect]
+rejected_by = ["R-4.6-3"]

@@ -1,0 +1,19 @@
+kind = "script"
+title = "the elements of a json list can be matched by their number"
+rules = ["R-26.7-T1-6", "R-7.9-T1-10"]
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '[]' } }
+expect = { status = 200, body = { json = '"empty"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '[1.0]' } }
+expect = { status = 200, body = { json = '"only 1.0"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '[{"b":1,"a":2},3,4]' } }
+expect = { status = 200, body = { json = '"{\"a\":2,\"b\":1} and 2 more"' } }
+
+[[step]]
+request = { method = "POST", target = "/told", body = { json = '{}' } }
+expect = { status = 200, body = { json = '"no list"' } }

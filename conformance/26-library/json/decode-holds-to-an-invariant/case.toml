@@ -1,0 +1,24 @@
+kind = "vectors"
+title = "a record that is read from json is held to its invariant"
+rules = ["R-26.7-T1-3", "R-24.4-5", "R-24.6-T1-9"]
+issues = ["SFI-373"]
+
+[vectors]
+subject = "span"
+
+[[vector]]
+name = "it holds"
+input = { text = '{"last":2,"first":1}' }
+returns = { json = '{"first":1,"last":2}' }
+
+[[vector]]
+name = "it does not"
+input = { text = '{"last":1,"first":2}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"require","message":"first after last"}]}' }
+
+[[vector]]
+name = "a field is wrong"
+input = { text = '{"last":1,"first":"2"}' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"first","code":"type","message":"{{*}}"}]}' }

@@ -1,0 +1,6 @@
+type Grade = int(1..5)
+type Code = str(2.., re"[a-z]+")
+
+pub fn grade(text: str) -> Grade { parse_json(text).decode(Grade) }
+
+pub fn code(text: str) -> Code { parse_json(text).decode(Code) }

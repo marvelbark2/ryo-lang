@@ -1,0 +1,7 @@
+kind = "script"
+title = "a decimal comes as text or as a number, and both give the same value"
+rules = ["R-24.4-T1-3"]
+
+[[step]]
+request = { method = "POST", target = "/doses", body = { json = '{"grams":["2.5",2.5,"-0.1",-0.1,"3",3,"2.50",2.50,"0.0",0.0]}' } }
+expect = { status = 200, body = { json = '{"grams":["2.5","2.5","-0.1","-0.1","3","3","2.5","2.5","0","0"]}' } }

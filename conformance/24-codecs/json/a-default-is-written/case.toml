@@ -1,0 +1,7 @@
+kind = "script"
+title = "a field that took its default is written like any other"
+rules = ["R-24.3-T1-9", "R-5.4-4"]
+
+[[step]]
+request = { target = "/jar" }
+expect = { status = 200, body = { json = '{"label":"figs","grams":250,"open":false}' } }

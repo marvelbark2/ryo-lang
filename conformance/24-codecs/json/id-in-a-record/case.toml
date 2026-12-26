@@ -1,0 +1,12 @@
+kind = "script"
+title = "an id is written as the same text wherever it stands in a body"
+rules = ["R-24.3-T1-7", "R-17.4-2", "R-24.2-T1-10"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/quays?label=a" }
+expect = { status = 200, body = { json = '"quay_{{?key}}"' } }
+
+[[step]]
+request = { target = "/trip?quay=quay_{{key}}" }
+expect = { status = 200, body = { json = '{"from":"quay_{{key}}","to":null,"by_way_of":["quay_{{key}}","quay_{{key}}"]}' } }

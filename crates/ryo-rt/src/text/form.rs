@@ -349,9 +349,11 @@ const WORTH: [u8; 256] = {
     worth
 };
 
-/// The name that `id`s of a table begin with, byte by byte: the table's own
-/// name, without what qualifies it, in snake case (Annex B.2).
-fn prefix(table: &str) -> impl Iterator<Item = char> + '_ {
+/// A declared name in snake case, character by character, without what
+/// qualifies it: `order_line` for `shop.OrderLine` (Annex B.2). The `id`s of a
+/// table begin with that of the table, and an error is named by its own in
+/// the JSON of a response (§13.6).
+pub fn snake_case(table: &str) -> impl Iterator<Item = char> + '_ {
     let name = table.rsplit(['.', ':']).next().unwrap_or(table);
     let mut before = None;
     let mut chars = name.chars().peekable();
@@ -378,7 +380,7 @@ fn read_id(table: &str, text: &str) -> Option<Uuid> {
         .ok()?
         .strip_suffix('_')?
         .chars();
-    if !prefix(table).all(|c| before.next() == Some(c)) || before.next().is_some() {
+    if !snake_case(table).all(|c| before.next() == Some(c)) || before.next().is_some() {
         return None;
     }
     // 26 digits hold 130 bits: the first has only three to give.
@@ -398,7 +400,7 @@ fn read_id(table: &str, text: &str) -> Option<Uuid> {
 
 /// Writes a generated key of `table`.
 fn write_id<'b>(table: &str, id: Uuid, out: &'b mut TextBuilder) -> &'b mut TextBuilder {
-    for c in prefix(table) {
+    for c in snake_case(table) {
         out.str(c.encode_utf8(&mut [0; 4]));
     }
     through(out.str("_"), |b| {
@@ -449,7 +451,7 @@ mod tests {
     use super::*;
 
     fn snake(name: &str) -> String {
-        prefix(name).collect()
+        snake_case(name).collect()
     }
 
     #[test]

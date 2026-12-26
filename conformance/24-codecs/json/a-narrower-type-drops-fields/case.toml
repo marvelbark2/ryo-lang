@@ -1,0 +1,7 @@
+kind = "script"
+title = "a field that the result type does not have is not sent"
+rules = ["R-24.3-P2", "R-24.3-T1-9", "R-5.11-T1-8"]
+
+[[step]]
+request = { target = "/mooring" }
+expect = { status = 200, body = { json = '{"berth":3,"mark":"K7"}' } }

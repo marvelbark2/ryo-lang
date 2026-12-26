@@ -1,0 +1,4 @@
+enum Fare { walk, ferry(deck: int) }
+type Trip { fare: Fare }
+
+post "/trips" (input: Trip) with { public: true } { input }

@@ -1,0 +1,3 @@
+type Crate { mark: str(2..3), tags: [str](1..2), counts: map<str, int>(..1) }
+
+post "/crates" (input: Crate) with { public: true } { input }

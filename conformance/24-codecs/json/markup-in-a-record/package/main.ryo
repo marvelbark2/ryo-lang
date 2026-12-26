@@ -1,0 +1,6 @@
+type Card { label: str, body: html, foot: html?, tags: [html] }
+
+get "/card" with { public: true } {
+  let words = 'a < "b" & c'
+  Card(label: "x", body: <p class="note">{words}</p>, foot: null, tags: [<b>1</b>, <br />])
+}

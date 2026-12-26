@@ -1,0 +1,8 @@
+enum Tide { low, high }
+type Lid { hue: str = "red", tight: bool = true }
+
+fn usual() -> int { 40 + 2 }
+
+type Jar { tags: [str] = ["new"], lid: Lid = {}, tide: Tide = .high, grams: int = usual() }
+
+post "/jars" (input: Jar) with { public: true } { input }

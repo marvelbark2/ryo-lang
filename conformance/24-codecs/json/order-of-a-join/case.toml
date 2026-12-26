@@ -1,0 +1,11 @@
+kind = "script"
+title = "of two branches with the same fields the first one gives the order"
+rules = ["R-24.3-P2"]
+
+[[step]]
+request = { target = "/pair?swap=true" }
+expect = { status = 200, body = { json = '{"right":1,"left":2}' } }
+
+[[step]]
+request = { target = "/pair?swap=false" }
+expect = { status = 200, body = { json = '{"right":4,"left":3}' } }

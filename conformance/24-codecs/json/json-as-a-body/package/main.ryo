@@ -1,0 +1,10 @@
+fn kind(value: json) -> str {
+  if value.as_map() != null { return "object" }
+  if value.as_list() != null { return "array" }
+  if value.as_str() != null { return "string" }
+  if value.as_bool() != null { return "bool" }
+  if value == parse_json("null") { return "null" }
+  "number"
+}
+
+post "/kinds" (value: json) with { public: true } { kind(value) }

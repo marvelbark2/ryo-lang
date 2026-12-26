@@ -1,0 +1,16 @@
+kind = "script"
+title = "an invariant is judged when all of its fields could be read, defaults included"
+rules = ["R-24.4-5", "R-24.6-T1-9", "R-24.6-3", "R-24.6-1", "R-5.5-6"]
+issues = ["SFI-373"]
+
+[[step]]
+request = { method = "POST", target = "/spans", body = { json = '{"last":4,"first":4}' } }
+expect = { status = 200, body = { json = '{"first":4,"last":4}' } }
+
+[[step]]
+request = { method = "POST", target = "/spans", body = { json = '{"last":4,"first":5}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"first after last"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/spans", body = { json = '{"first":10}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"first after last"}]}' } }

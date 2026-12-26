@@ -1,0 +1,19 @@
+kind = "script"
+title = "a JSON body is read on every verb that has one"
+rules = ["R-12.4-T1-5", "R-24.1-T1-2"]
+
+[[step]]
+request = { method = "PUT", target = "/jars", body = { json = '{"label":"a"}' } }
+expect = { status = 200, body = { json = '{"put":"a"}' } }
+
+[[step]]
+request = { method = "PATCH", target = "/jars", body = { json = '{"label":"b"}' } }
+expect = { status = 200, body = { json = '{"patch":"b"}' } }
+
+[[step]]
+request = { method = "DELETE", target = "/jars", body = { json = '{"label":"c"}' } }
+expect = { status = 200, body = { json = '{"delete":"c"}' } }
+
+[[step]]
+request = { method = "DELETE", target = "/jars", body = { json = '{"label":5}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"label","code":"type","message":"{{*}}"}]}' } }

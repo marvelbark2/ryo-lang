@@ -1,0 +1,4 @@
+type Step { metres: int }
+type Steps = [Step]
+
+pub fn far(text: str) -> int { parse_json(text).decode(Steps).sum_of(step => step.metres) }

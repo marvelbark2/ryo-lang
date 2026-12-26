@@ -1,0 +1,7 @@
+kind = "script"
+title = "the entries of a map may be records and maps"
+rules = ["R-24.3-T1-11", "R-24.3-T1-9"]
+
+[[step]]
+request = { target = "/garden" }
+expect = { status = 200, body = { json = '{"beds":{"north":{"rows":5,"plant":"kale"},"south":{"rows":3,"plant":null}},"paths":{"1":{},"2":{"a":false,"b":true}}}' } }

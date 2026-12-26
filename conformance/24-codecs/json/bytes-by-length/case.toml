@@ -1,0 +1,46 @@
+kind = "vectors"
+title = "bytes are base 64 with the signs + and / and are filled up with ="
+rules = ["R-24.3-T1-6"]
+
+[vectors]
+subject = "held"
+
+[[vector]]
+name = "none"
+input = { hex = "" }
+returns = { json = '{"data":""}' }
+
+[[vector]]
+name = "one byte"
+input = { hex = "00" }
+returns = { json = '{"data":"AA=="}' }
+
+[[vector]]
+name = "two bytes"
+input = { hex = "0001" }
+returns = { json = '{"data":"AAE="}' }
+
+[[vector]]
+name = "three bytes"
+input = { hex = "000102" }
+returns = { json = '{"data":"AAEC"}' }
+
+[[vector]]
+name = "four bytes"
+input = { hex = "00010203" }
+returns = { json = '{"data":"AAECAw=="}' }
+
+[[vector]]
+name = "six bits set, four times"
+input = { hex = "ffffff" }
+returns = { json = '{"data":"////"}' }
+
+[[vector]]
+name = "the sign before it"
+input = { hex = "fbefbe" }
+returns = { json = '{"data":"++++"}' }
+
+[[vector]]
+name = "text that is no UTF-8"
+input = { hex = "c328" }
+returns = { json = '{"data":"wyg="}' }

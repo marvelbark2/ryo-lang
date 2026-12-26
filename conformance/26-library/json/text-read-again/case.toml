@@ -1,0 +1,22 @@
+kind = "vectors"
+title = "reading the text of a json value gives the same value and the same text"
+rules = ["R-26.7-T1-4", "R-26.7-T1-1", "R-6.3-T1-14"]
+issues = ["SFI-123"]
+
+[vectors]
+subject = "stable"
+
+[[vector]]
+name = "numbers"
+input = { text = '[1.0, 1e0, -0, 1E+400]' }
+returns = { json = 'true' }
+
+[[vector]]
+name = "text"
+input = { text = '"\u0000\"\\\ud83d\ude00"' }
+returns = { json = 'true' }
+
+[[vector]]
+name = "objects"
+input = { text = '{"b":{"d":1,"c":[]},"a":null}' }
+returns = { json = 'true' }

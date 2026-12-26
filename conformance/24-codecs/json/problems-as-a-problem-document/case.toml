@@ -1,0 +1,7 @@
+kind = "script"
+title = "an input that does not fit is answered with the media type of problems"
+rules = ["R-24.1-T1-2", "R-24.6-P1", "R-13.6-1"]
+
+[[step]]
+request = { method = "POST", target = "/jars", body = { json = '{}' } }
+expect = { status = 422, headers_include = [["content-type", "application/problem+json"]], body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"label","code":"required","message":"{{*}}"}]}' } }

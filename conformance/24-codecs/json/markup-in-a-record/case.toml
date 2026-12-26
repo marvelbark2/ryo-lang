@@ -1,0 +1,9 @@
+# Two sets of escapes follow each other: first that of markup, then that of
+# JSON, which leaves the signs of the tags alone.
+kind = "script"
+title = "markup in a record is a string that holds the page text"
+rules = ["R-24.3-T1-14", "R-24.3-P1", "R-14.8-10"]
+
+[[step]]
+request = { target = "/card" }
+expect = { status = 200, body = { json = '{"label":"x","body":"<p class=\"note\">a &lt; \"b\" &amp; c</p>","foot":null,"tags":["<b>1</b>","<br>"]}' } }

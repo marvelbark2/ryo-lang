@@ -1,0 +1,3 @@
+type Vote { counts: map<bool, int> }
+
+pub fn packed(vote: Vote) -> json { vote.to_json() }

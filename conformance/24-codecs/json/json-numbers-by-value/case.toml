@@ -1,0 +1,8 @@
+# Through a float the last test would count one value.
+kind = "accept"
+title = "json numbers are equal when their values are, however they are written"
+rules = ["R-6.3-T1-14"]
+issues = ["SFI-123"]
+
+[expect]
+tests = "pass"

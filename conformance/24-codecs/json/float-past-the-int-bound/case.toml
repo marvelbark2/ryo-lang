@@ -1,0 +1,7 @@
+kind = "script"
+title = "the bound of an int does not hold for a float"
+rules = ["R-24.3-T1-4", "R-24.3-T1-2"]
+
+[[step]]
+request = { target = "/far" }
+expect = { status = 200, body = { json = '{"far":9007199254740992,"further":1000000000000000000}' } }

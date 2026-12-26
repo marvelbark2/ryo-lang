@@ -1,0 +1,13 @@
+table Berth { mark: str, metres: int }
+
+post "/berths" with { public: true } {
+  Berth.insert({ mark: "B", metres: 7 })
+  Berth.insert({ mark: "A", metres: 9 })
+  "kept"
+}
+
+type Sign { metres: int, mark: str }
+
+fn sign(berth: Berth) -> Sign { berth }
+
+get "/signs" with { public: true } { Berth.order_by(b => b.mark).all().map(b => sign(b)) }

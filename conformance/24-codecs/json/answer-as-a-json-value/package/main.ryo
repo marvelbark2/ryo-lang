@@ -1,0 +1,5 @@
+client depot with { base: "https://depot.example" } {
+  fn latest() -> json = get "/latest"
+}
+
+get "/latest" with { public: true } { depot.latest() }

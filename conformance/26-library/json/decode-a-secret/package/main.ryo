@@ -1,0 +1,3 @@
+type Entry { name: str, pin: secret }
+
+pub fn signs(text: str) -> int { parse_json(text).decode(Entry).pin.reveal().len() }

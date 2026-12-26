@@ -21,8 +21,11 @@
 //!
 //! # Alternatives rejected
 //!
-//! - **Counting when a problem is found**: whether an input is refused would
-//!   hang on what else is wrong with it.
+//! - **Counting a record when a problem is found in it**: whether an input is
+//!   refused would hang on what else is wrong with it. For the path of an
+//!   element or an entry JSON does so ([`Budget::path`]): an array has no
+//!   record, so nothing else has paid for it, and counting each element that is
+//!   right would cost time for a path that nobody writes.
 //! - **A limit for the digits of an index, or the length of a key**: many short
 //!   ones inside one another add up to the same, and a long one alone does no
 //!   harm.

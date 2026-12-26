@@ -1,0 +1,7 @@
+kind = "script"
+title = "a value of the wrong kind is not also out of range or too short"
+rules = ["R-24.4-5", "R-24.6-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/dials", body = { json = '{"a":"0","b":5,"c":"x"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"a","code":"type","message":"{{*}}"},{"field":"b","code":"type","message":"{{*}}"},{"field":"c","code":"type","message":"{{*}}"}]}' } }

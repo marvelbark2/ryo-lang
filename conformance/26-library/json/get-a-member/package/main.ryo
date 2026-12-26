@@ -1,0 +1,5 @@
+fn shown(value: json?) -> str {
+  if value == null { "nothing" } else { value.text() }
+}
+
+pub fn label(text: str) -> str { shown(parse_json(text).get("label")) }

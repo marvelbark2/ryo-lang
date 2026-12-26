@@ -1,0 +1,7 @@
+table Quay { label: str }
+
+type Trip { to: id<Quay> }
+
+post "/quays" with { public: true } { Quay.insert({ label: "a" }).{ id } }
+
+post "/trips" (input: Trip) with { public: true } { input }

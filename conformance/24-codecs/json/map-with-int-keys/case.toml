@@ -1,0 +1,20 @@
+kind = "script"
+title = "the keys of a map are read by the text form of their type"
+rules = ["R-24.4-T1-11", "R-24.2-T1-2", "R-24.6-T1-2"]
+issues = ["SFI-365"]
+
+[[step]]
+request = { method = "POST", target = "/racks", body = { json = '{"slots":{"10":"a","9":"b","-1":"c"}}' } }
+expect = { status = 200, body = { json = '{"slots":{"-1":"c","9":"b","10":"a"}}' } }
+
+[[step]]
+request = { method = "POST", target = "/racks", body = { json = '{"slots":{"x":"a"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"slots.x","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/racks", body = { json = '{"slots":{"01":"a"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"slots.01","code":"type","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/racks", body = { json = '{"slots":{"+1":"a"}}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"slots.+1","code":"type","message":"{{*}}"}]}' } }

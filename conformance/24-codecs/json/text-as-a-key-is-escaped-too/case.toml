@@ -1,0 +1,7 @@
+kind = "script"
+title = "the keys of a map are escaped like any other text"
+rules = ["R-24.3-P1", "R-24.3-T1-11"]
+
+[[step]]
+request = { target = "/marks" }
+expect = { status = 200, body = { json = '{"":3,"a\"b":1,"tab\there":2,"é/":4}' } }

@@ -1,0 +1,8 @@
+enum Leg { walk, ride(line: str) }
+enum Route { direct(leg: Leg), change(legs: [Leg], at: str) }
+
+fn routes() -> [Route] {
+  [.direct(leg: .walk), .change(at: "mill", legs: [.ride(line: "4"), .walk])]
+}
+
+get "/routes" with { public: true } { routes() }

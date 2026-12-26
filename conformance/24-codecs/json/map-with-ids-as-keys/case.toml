@@ -1,0 +1,9 @@
+# As text, 10 would come before 9.
+kind = "script"
+title = "ids as keys stand in the order of the keys they hold"
+rules = ["R-24.3-T1-11", "R-6.3-T1-7", "R-17.4-3"]
+needs = ["database"]
+
+[[step]]
+request = { target = "/lengths" }
+expect = { status = 200, body = { json = '{"-1":5,"9":8,"10":12}' } }

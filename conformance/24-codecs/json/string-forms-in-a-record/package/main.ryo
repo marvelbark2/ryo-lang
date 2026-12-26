@@ -1,0 +1,14 @@
+enum Wind { calm, fresh_breeze }
+
+type Sailing { at: time, day: date, takes: duration, page: Path, site: Url, wind: Wind }
+
+get "/sailing" with { public: true } {
+  Sailing(
+    at: time.parse("2026-05-01T08:00:00.25+02:00"),
+    day: make_date(2026, 5, 1),
+    takes: 95m,
+    page: Path.parse("/sailings/7?deck=a%20b"),
+    site: Url.parse("https://ferry.example/a?b=c"),
+    wind: .fresh_breeze,
+  )
+}

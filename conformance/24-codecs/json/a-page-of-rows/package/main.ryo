@@ -1,0 +1,9 @@
+table Berth { mark: str, metres: int }
+
+post "/berths" with { public: true } {
+  Berth.insert({ mark: "B", metres: 7 })
+  Berth.insert({ mark: "A", metres: 9 })
+  "kept"
+}
+
+get "/pages" (size: int) with { public: true } { Berth.order_by(b => b.mark).{ mark }.page(size: size) }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a record inside another has the order of its own type"
+rules = ["R-24.3-P2", "R-24.3-T1-9"]
+
+[[step]]
+request = { target = "/jar" }
+expect = { status = 200, body = { json = '{"lid":{"hue":"red","tight":true},"grams":40}' } }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "conditions on elements and values are checked at each of them"
+rules = ["R-24.4-5", "R-24.6-1", "R-5.5-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/sheets", body = { json = '{"grades":[1,6,5,0],"by_name":{"a":5,"b":9},"code":"X"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"grades.1","code":"range","message":"{{*}}"},{"field":"grades.3","code":"range","message":"{{*}}"},{"field":"by_name.b","code":"range","message":"{{*}}"},{"field":"code","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/sheets", body = { json = '{"grades":[1],"by_name":{},"code":null}' } }
+expect = { status = 200, body = { json = '{"grades":[1],"by_name":{},"code":null}' } }

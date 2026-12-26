@@ -1,0 +1,13 @@
+kind = "script"
+title = "a client writes its body by the same rules as a response"
+rules = ["R-23.2-T1-2", "R-24.3-T1-9", "R-24.3-P2"]
+
+[[step]]
+stub = { method = "POST", url = "https://depot.example/orders", status = 204 }
+
+[[step]]
+request = { method = "POST", target = "/orders" }
+expect = { status = 204 }
+
+[[step]]
+expect_outbound = [{ method = "POST", url = "https://depot.example/orders", headers_include = [["content-type", "application/json"]], body = { json = '{"herb":"dill \"wild\"","grams":"5.0","by":null}' } }]

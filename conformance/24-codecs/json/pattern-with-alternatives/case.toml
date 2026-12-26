@@ -1,0 +1,37 @@
+# A pattern held only at its outer ends would let KY and KXY pass, and one whose
+# end may stand before a line feed the last but one.
+kind = "script"
+title = "each alternative of a pattern has to fit the text from end to end"
+rules = ["R-24.4-5", "R-24.6-T1-5", "R-6.7-5"]
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"K"}' } }
+expect = { status = 200, body = { json = '{"mark":"K"}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"XY"}' } }
+expect = { status = 200, body = { json = '{"mark":"XY"}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"KY"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"KXY"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"XYZ"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"X"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"K\n"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/boats", body = { json = '{"mark":"\nK"}' } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"mark","code":"pattern","message":"{{*}}"}]}' } }

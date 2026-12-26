@@ -1,0 +1,4 @@
+type Size { width: int, depth: int = 30 }
+type Shelf { wood: str, ...Size, boards: int }
+
+post "/shelves" (input: Shelf) with { public: true } { input }

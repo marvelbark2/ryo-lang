@@ -1,0 +1,7 @@
+kind = "script"
+title = "what a literal takes from a record comes first when it is written first"
+rules = ["R-24.3-P2", "R-5.4-8"]
+
+[[step]]
+request = { target = "/shelf" }
+expect = { status = 200, body = { json = '{"width":90,"depth":30,"boards":4}' } }

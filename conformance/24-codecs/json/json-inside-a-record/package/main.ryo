@@ -1,0 +1,6 @@
+type Report { name: str, extra: json, after: int }
+
+get "/report" with { public: true } {
+  let extra = parse_json('{ "rain": 1.50, "cloud": [ {"z": 1, "a": null}, 1E2 ], "Rain": "x" }')
+  Report(name: "May", extra, after: 1)
+}

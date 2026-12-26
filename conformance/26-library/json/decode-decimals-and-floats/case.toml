@@ -1,0 +1,30 @@
+# The exponent fails the decimal, and the string the float.
+kind = "vectors"
+title = "one number is read as a decimal or as a float, each by its own rules"
+rules = ["R-26.7-T1-3", "R-24.4-T1-3", "R-24.4-T1-4"]
+issues = ["SFI-365"]
+
+[vectors]
+subject = "both"
+
+[[vector]]
+name = "a fraction"
+input = { text = '0.10' }
+returns = { json = '{"exact":"0.1","binary":0.1}' }
+
+[[vector]]
+name = "more digits than a float has"
+input = { text = '9007199254740993' }
+returns = { json = '{"exact":"9007199254740993","binary":9007199254740992}' }
+
+[[vector]]
+name = "an exponent"
+input = { text = '1e2' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"type","message":"{{*}}"}]}' }
+
+[[vector]]
+name = "a string"
+input = { text = '"0.10"' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"type","message":"{{*}}"}]}' }

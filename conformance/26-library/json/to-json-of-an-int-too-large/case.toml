@@ -1,0 +1,27 @@
+kind = "vectors"
+title = "an int past 2^53 - 1 has no json form, alone or inside"
+rules = ["R-26.7-T1-2", "R-24.3-T1-2", "R-9.3-T1-6"]
+
+[[vector]]
+name = "the last"
+call = "alone"
+input = { text = '9007199254740991' }
+returns = { json = '9007199254740991' }
+
+[[vector]]
+name = "the next"
+call = "alone"
+input = { text = '9007199254740992' }
+faults = "encoding"
+
+[[vector]]
+name = "the last inside"
+call = "inside"
+input = { text = '-9007199254740991' }
+returns = { json = '[{"value":-9007199254740991}]' }
+
+[[vector]]
+name = "the next inside"
+call = "inside"
+input = { text = '-9007199254740992' }
+faults = "encoding"
