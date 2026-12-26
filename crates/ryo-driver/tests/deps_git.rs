@@ -1185,7 +1185,10 @@ fn a_file_that_is_not_kept_as_it_is_is_no_copy() {
     place.library("icons");
     place.depend_on(&place.by_tag("icons", "v1"));
     let mut git = alone();
-    let text = "case \"$*\" in *cat-file*) git \"$@\"; echo >> \"${1#--git-dir=}/../files/main.ryo\";; \
+    // The last answer is given before the file is written. A line that comes
+    // between its creation and its contents would be written over.
+    let text = "case \"$*\" in *cat-file*) git \"$@\"; file=\"${1#--git-dir=}/../files/main.ryo\"; \
+                until [ -s \"$file\" ]; do sleep 0.01; done; echo >> \"$file\";; \
                 *) exec git \"$@\";; esac\n";
     git.program = script(&place.at("git"), text);
     let (exit, said) = place.deps_with(&git, &Options::default());
