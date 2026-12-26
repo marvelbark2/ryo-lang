@@ -413,6 +413,33 @@ fn a_value_that_is_written_may_be_invalid() {
     w.finish().have(&all);
 }
 
+/// What is given may have its type by another name: the fields of the elements of
+/// a list are found behind it, and those of a record.
+#[test]
+fn a_value_that_is_written_may_have_an_alias() {
+    let mut w = World::new();
+    let columns = [col("n", Ty::INT), col("x", Ty::STR)];
+    let table = w.table("Note", &columns, Has::default());
+    let mut all = Vec::new();
+    for (field, ty, expected) in [("x", Ty::STR, "Invalid"), ("n", Ty::INT, "-")] {
+        let field = w.field(field, ty);
+        let one = w.types().record(&[field]);
+        let many = w.types().list(one);
+        for (name, ty) in [("insert", one), ("insert_many", many)] {
+            let new = w.alias("New", ty);
+            let again = w.alias("Again", new);
+            for given in [ty, new, again] {
+                let def = w.function(name, &[("given", given)], Ty::INT, |d| {
+                    let given = d.param(0);
+                    d.of_table(&table, name, vec![given], Ty::INT)
+                });
+                all.push((def, expected));
+            }
+        }
+    }
+    w.finish().have(&all);
+}
+
 /// A default gives its column a value, but not in an `update`. A condition of
 /// the table is asked by both, and not by a deletion.
 #[test]
@@ -424,6 +451,14 @@ fn a_default_is_written_and_a_condition_is_asked() {
     };
     let table = w.table("Shelf", &[col("n", Ty::INT), named], Has::default());
     w.default(table.defaults[0], Ty::STR, |d| d.text());
+    // Nothing can be wrong with a number.
+    let counted = Col {
+        has_default: true,
+        ..col("count", Ty::INT)
+    };
+    let calm = [col("n", Ty::INT), counted, col("name", Ty::STR)];
+    let calm = w.table("Calm", &calm, Has::default());
+    w.default(calm.defaults[0], Ty::INT, |d| d.int());
     let has = Has {
         invariants: 1,
         ..Has::default()
@@ -436,6 +471,7 @@ fn a_default_is_written_and_a_condition_is_asked() {
     let all = [
         (writes(&mut w, &table, On::Table, "insert", &one), "Invalid"),
         (writes(&mut w, &table, On::Query, "update", &one), "-"),
+        (writes(&mut w, &calm, On::Table, "insert", &one), "-"),
         (
             writes(&mut w, &checked, On::Table, "insert", &one),
             "Invalid",

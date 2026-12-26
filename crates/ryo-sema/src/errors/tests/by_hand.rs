@@ -15,7 +15,9 @@ use std::fmt::Write;
 fn inferred(fixture: &Fixture) -> Inferred {
     let library = Library::of_fixture(&fixture.program, &fixture.library);
     let calls = Calls::new(&fixture.program, &library);
-    infer(&calls, &Order::of(&calls))
+    let inferred = infer(&calls, &Order::of(&calls));
+    super::fold::agrees(&calls, &inferred);
+    inferred
 }
 
 /// A set as the tables write it.

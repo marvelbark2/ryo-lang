@@ -15,6 +15,7 @@
 //! something is not known. The `require` may be right, and what is not known has a
 //! report of its own.
 
+use super::flow::step;
 use crate::calls::{Act, Calls, DecoderId, Doer, Gaps, Place, Unit};
 use crate::hir::{
     Body, BodyId, BodyOwner, ContextRef, ExprId, IdVec, LambdaId, Node, Otherwise, Slots, StmtId,
@@ -111,6 +112,7 @@ impl<'c, 'p> Requires<'c, 'p> {
         };
         let mut around = vec![within(None)];
         for event in body.walk() {
+            step(1);
             let here = around.last_mut().expect("the body is around all");
             match event {
                 WalkEvent::Enter(node) => {
@@ -176,6 +178,7 @@ impl<'c, 'p> Requires<'c, 'p> {
     /// Whether an act of a unit in which policies are on, or off, may read a
     /// context.
     fn may_read(&mut self, act: &Act<'p>, is_off: bool) -> bool {
+        step(1);
         match act {
             Act::Context(_) => true,
             Act::Runs(doer) => {
@@ -229,6 +232,7 @@ impl<'c, 'p> Requires<'c, 'p> {
                 }
                 let mut reads = Reads::default();
                 for doer in calls.values(ty) {
+                    step(1);
                     reads.add(self.doer(doer));
                 }
                 self.values.insert(ty, reads);
@@ -252,12 +256,17 @@ impl<'c, 'p> Requires<'c, 'p> {
         let mut found = vec![Reads::default(); count];
         for id in calls.decoders() {
             for act in calls.decoder(id) {
+                step(1);
                 match act {
                     Act::Runs(Doer::Unit(Unit::Decoder(held))) => holders[held.index()].push(id),
                     Act::Runs(doer) => {
                         let reads = self.doer(doer);
                         found[id.index()].add(reads);
                     }
+                    // The look-up of a key, which is a statement (§21.5(1)).
+                    Act::Policy {
+                        is_later: false, ..
+                    } => found[id.index()].policies |= self.may_read(act, false),
                     act => found[id.index()].contexts |= self.may_read(act, false),
                 }
             }
@@ -266,6 +275,7 @@ impl<'c, 'p> Requires<'c, 'p> {
         while let Some(id) = pending.pop() {
             let reads = found[id.index()];
             for &holder in &holders[id.index()] {
+                step(1);
                 let own = &mut found[holder.index()];
                 let before = *own;
                 own.add(reads);

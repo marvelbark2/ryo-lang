@@ -17,8 +17,8 @@ use crate::hir::{
     TestDecl, TypeDecl, Verb, Visibility,
 };
 use crate::ty::{
-    Column, ColumnKind, Contents, DeclKind, DefId, EntryRef, ErrorDecl, Field, Invariant, Kind,
-    LibraryPart, Name, OpaqueDecl, Param, ParamDefault, ParamForm, ParamOwner, Policy,
+    CaseDecl, Column, ColumnKind, Contents, DeclKind, DefId, EntryRef, ErrorDecl, Field, Invariant,
+    Kind, LibraryPart, Name, OpaqueDecl, Param, ParamDefault, ParamForm, ParamOwner, Policy,
     PolicyAction, RecordDecl, ResultType, Signature, SiteId, TableDecl, TableKey, Ty, TyKind,
     TypeParam, TypeParamDecl, TypeRef, Types,
 };
@@ -119,7 +119,13 @@ impl Made {
 
     pub(super) fn inferred(&self) -> Inferred {
         let calls = self.calls();
-        infer(&calls, &Order::of(&calls))
+        let inferred = infer(&calls, &Order::of(&calls));
+        let nodes = self.program.bodies().iter();
+        let nodes: usize = nodes.map(|(_, body)| body.node_count()).sum();
+        if nodes < 3_000 {
+            super::fold::agrees(&calls, &inferred);
+        }
+        inferred
     }
 
     /// The only body of a definition.
@@ -171,7 +177,7 @@ impl World {
     /// One whose library has only these errors.
     pub(super) fn with_errors(count: usize, errors: &[&str]) -> World {
         let mut sources = SourceDb::new();
-        let file = sources.add("a.ryo", " ".repeat(count));
+        let file = sources.add("a.ryo", " ".repeat(count + 1));
         let span = Span::new(file.expect("a source of spaces"), TextRange::new(0, 1));
         let mut p = ProgramBuilder::new();
         let package = p.package("app", "1");
@@ -242,7 +248,10 @@ impl World {
             symbol: self.p.name(name),
             span,
         });
-        self.p.def(parent, name, path, span, Visibility::Public)
+        // It goes on after its name.
+        let (start, end) = (span.range.start(), span.range.end());
+        let whole = Span::new(span.file, TextRange::new(start, end + 1));
+        self.p.def(parent, name, path, whole, Visibility::Public)
     }
 
     fn define_of_library(&mut self, name: &str) -> DefId {
@@ -335,7 +344,7 @@ impl World {
         self.fill_record(def, fields)
     }
 
-    fn fill_record(&mut self, def: DefId, fields: &[Field]) -> Ty {
+    pub(super) fn fill_record(&mut self, def: DefId, fields: &[Field]) -> Ty {
         let parts = fields
             .iter()
             .map(|field| self.part(PartKind::Field(None), Some(field.name), Some(field.ty)))
@@ -346,6 +355,26 @@ impl World {
         };
         self.types().set_contents(def, Contents::Record(record));
         self.p.set_kind(def, DefKind::Type(TypeDecl { parts }));
+        self.types().declared(def, &[])
+    }
+
+    /// An enum with one case, which has these fields.
+    pub(super) fn choice(&mut self, name: &str, fields: &[Field]) -> Ty {
+        let def = self.define(name);
+        self.types().declare(def, DeclKind::Enum, name, &[]);
+        let only = self.p.name("only");
+        let mut parts = vec![self.part(PartKind::Case, Some(only), None)];
+        let of = |field: &Field| {
+            let kind = PartKind::Field(Some(0));
+            self.part(kind, Some(field.name), Some(field.ty))
+        };
+        parts.extend(fields.iter().map(of));
+        let case = CaseDecl {
+            name: only,
+            payload: self.types().record(fields),
+        };
+        self.types().set_contents(def, Contents::Enum(vec![case]));
+        self.p.set_kind(def, DefKind::Enum(TypeDecl { parts }));
         self.types().declared(def, &[])
     }
 
@@ -924,6 +953,22 @@ impl World {
         entry
     }
 
+    /// One with a parameter that has a default, which `draw` writes.
+    pub(super) fn entry_with_default(
+        &mut self,
+        part: &str,
+        name: &str,
+        draw: impl FnOnce(&mut Draw<'_>) -> ExprId,
+    ) -> EntryRef {
+        let entry = self.plain(part, name, &[], &[Ty::INT], Ty::INT);
+        let mut known = self.p.program().entry(entry).expect("it was added").clone();
+        known.signature.params[0].default = ParamDefault::Entry;
+        self.p.entry(entry, known);
+        let owner = BodyOwner::EntryDefault { entry, param: 0 };
+        self.body(owner, BodyKind::Default, &[], Ty::INT, draw);
+        entry
+    }
+
     /// One with parameters that are values, and without type parameters.
     pub(super) fn plain(
         &mut self,
@@ -1186,6 +1231,16 @@ impl Draw<'_> {
         arms: Vec<(P, Option<ExprId>, ExprId)>,
     ) -> ExprId {
         let ty = self.ty(operand);
+        self.arms_of(ty, operand, arms)
+    }
+
+    /// The same with this type.
+    pub(super) fn arms_of(
+        &mut self,
+        ty: Ty,
+        operand: ExprId,
+        arms: Vec<(P, Option<ExprId>, ExprId)>,
+    ) -> ExprId {
         let any = self.w.lib_ty("Error", &[]);
         let span = self.w.span;
         let arms = arms

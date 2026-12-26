@@ -142,6 +142,23 @@ fn number(count: usize) -> u32 {
     u32::try_from(count).expect("it is numbered by `u32`")
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many [steps](step) this thread has taken.
+    pub(super) static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Notes that something was looked at so many times. The loops over what grows with
+/// a program say it, and the tests compare the sum with the bound that is promised.
+/// Outside of tests it does nothing.
+#[inline]
+pub(super) fn step(count: usize) {
+    #[cfg(test)]
+    STEPS.set(STEPS.get() + count);
+    #[cfg(not(test))]
+    let _ = count;
+}
+
 impl Flow {
     /// Adds this many units, and returns the number of the first.
     pub(super) fn add_units(&mut self, count: usize) -> u32 {
@@ -227,6 +244,7 @@ impl Flow {
             pending: Vec::new(),
         };
         for error in 0..errors {
+            step(1 + named.get(error).len());
             for &catch in named.get(error) {
                 marks.takes[catch as usize] = error;
             }
@@ -234,10 +252,13 @@ impl Flow {
                 marks.arrive(error, at, kinds);
             }
             while let Some((unit, kinds)) = marks.pending.pop() {
+                step(1);
                 for &(at, moves) in users.get(unit) {
+                    step(1);
                     marks.arrive(error, at, moves.apply(kinds));
                 }
             }
+            step(marks.seen.len());
             for spot in std::mem::take(&mut marks.seen) {
                 if spot.0 & Spot::IS_CATCH != 0 {
                     marks.at_catches[(spot.0 & !Spot::IS_CATCH) as usize] = Kinds::NONE;
@@ -269,6 +290,7 @@ impl Marks<'_> {
     /// takes it, or to where it has been before.
     fn arrive(&mut self, error: u32, mut at: Spot, mut kinds: Kinds) {
         while !kinds.is_none() {
+            step(1);
             let is_catch = at.0 & Spot::IS_CATCH != 0;
             let place = (at.0 & !Spot::IS_CATCH) as usize;
             let mark = match is_catch {
@@ -309,6 +331,7 @@ impl<T: Copy> Groups<T> {
     pub(super) fn of(count: u32, all: &[(u32, T)]) -> Groups<T> {
         // The places are counted by `u32`, so there cannot be more.
         number(all.len());
+        step(count as usize + all.len());
         let mut starts = vec![0_u32; count as usize + 1];
         for &(n, _) in all {
             starts[n as usize + 1] += 1;

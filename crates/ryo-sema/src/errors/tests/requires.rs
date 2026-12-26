@@ -2,6 +2,7 @@
 //! way in which a condition reads a context, and for each silence. The slots
 //! that are asked are filled in by hand.
 
+use super::fold::fold_requires;
 use super::world::{Draw, Has, Made, Tabled, World, col};
 use crate::calls::library::Library;
 use crate::calls::{Gaps, Order};
@@ -162,7 +163,7 @@ impl Asked {
         let name = |span: &Span| {
             let program = &made.program;
             let mut defs = program.defs().iter();
-            let def = defs.find(|(_, def)| def.span == *span);
+            let def = defs.find(|(_, def)| def.span.start() == span.start());
             let (def, _) = def.expect("each has a place of its own");
             program.types.path(def).to_owned()
         };
@@ -171,10 +172,15 @@ impl Asked {
     }
 }
 
+/// They are those that the rules give, which are asked beside.
 fn reports(made: &Made) -> Vec<Diagnostic> {
     let calls = made.calls();
     let gaps = Gaps::of(&calls, &Order::of(&calls));
-    check_bare_requires(&calls, &gaps)
+    let reports = check_bare_requires(&calls, &gaps);
+    let found: Vec<Span> = reports.iter().map(Diagnostic::span).collect();
+    assert_eq!(found, fold_requires(&calls, &gaps));
+    made.inferred();
+    reports
 }
 
 /// `{ require condition; 1 }`.
@@ -349,13 +355,16 @@ fn a_condition_may_call_a_function_value() {
             let def = d.named(def);
             and_yes(d, def)
         });
-        asked.at("calls", &[("all", list)], is_reported, |d| {
-            let subject = d.param(0);
-            let at = At::One(d.int());
-            let first = d.expr(thunk, ExprKind::Index { subject, at });
-            let called = d.call_value(first, vec![]);
-            bare(d, called)
-        });
+        // What is found out for the first counts for all.
+        for name in ["calls", "calls_too"] {
+            asked.at(name, &[("all", list)], is_reported, |d| {
+                let subject = d.param(0);
+                let at = At::One(d.int());
+                let first = d.expr(thunk, ExprKind::Index { subject, at });
+                let called = d.call_value(first, vec![]);
+                bare(d, called)
+            });
+        }
         // Whoever gives a parameter answers for it.
         asked.at("calls_param", &[("f", thunk)], true, |d| {
             let f = d.param(0);
@@ -374,6 +383,16 @@ fn a_condition_may_decode_what_reads_one() {
     let decode = asked.w.entry("json", "decode", &[], &["T"], |_, own| {
         (vec![ParamForm::Type(0)], own[0])
     });
+    let decodes = |asked: &mut Asked, ty: Ty, name: &str, is_reported| {
+        asked.case(&format!("decodes{name}"), is_reported, |d| {
+            let span = d.w.span;
+            let given = ArgValue::Type(TypeRef { ty, span });
+            let decoded = d.library(decode, &[ty], vec![given], ty);
+            and_yes(d, decoded)
+        });
+    };
+    let (calm, _) = asked.w.record_with_default("Calm", |d| d.int());
+    decodes(&mut asked, calm, "Calm", true);
     for (name, slots, is_reported) in [
         ("Neither", [Empty, Empty], true),
         ("Contexts", [Who, Empty], false),
@@ -382,15 +401,20 @@ fn a_condition_may_decode_what_reads_one() {
         // Its slots say what it does, for all that is asked here.
         let (ty, site) = asked.w.record_with_default(name, |d| d.int());
         asked.set.push((BodyOwner::Site(site), None, slots));
-        let field = asked.w.field("of", ty);
-        let deep = asked.w.record(&format!("Deep{name}"), &[field]);
-        for (ty, name) in [(ty, name.to_owned()), (deep, format!("Deep{name}"))] {
-            asked.case(&format!("decodes{name}"), is_reported, |d| {
-                let span = d.w.span;
-                let given = ArgValue::Type(TypeRef { ty, span });
-                let decoded = d.library(decode, &[ty], vec![given], ty);
-                and_yes(d, decoded)
-            });
+        // As deep as it stands, between two with a default that reads nothing: one
+        // that was asked about before, and one that was not.
+        let mut types = vec![(ty, name.to_owned())];
+        for depth in 1..5 {
+            let (last, _) = types[depth - 1];
+            let new = format!("Calm{depth}{name}");
+            let (new, _) = asked.w.record_with_default(&new, |d| d.int());
+            let fields = [("known", calm), ("of", last), ("new", new)];
+            let fields = fields.map(|(name, ty)| asked.w.field(name, ty));
+            let name = format!("Deep{depth}{name}");
+            types.push((asked.w.record(&name, &fields), name));
+        }
+        for (ty, name) in types {
+            decodes(&mut asked, ty, &name, is_reported);
         }
     }
     asked.check();
@@ -547,6 +571,95 @@ fn a_require_in_a_sudo_does_not_count_policies() {
     asked.check();
 }
 
+/// A lambda in which policies are off reads what is left of them, as what it only
+/// names does. That counts at a `sudo`, and in the condition itself. Where
+/// policies are off around the `require`, it does not count of a lambda that is
+/// over with its call, whoever runs that. It is what was decided for the time
+/// being, and strict: the lambda reads the same in both.
+#[test]
+fn what_a_lambda_in_a_sudo_leaves_of_policies_counts_outside_of_one() {
+    let mut asked = Asked::new();
+    let meets = asked.meets;
+    let retry = asked.w.runner("app", "retry");
+    type Runs<'a> = &'a dyn Fn(&mut Draw<'_>, ExprId) -> ExprId;
+    let runs: [(&str, Runs<'_>); 3] = [
+        ("itself", &|_, named| named),
+        ("by_sudo", &|d, named| d.sudo(named)),
+        ("by_library", &|d, named| {
+            let block = d.thunk(named);
+            d.run(retry, block)
+        }),
+    ];
+    for (name, run) in runs {
+        let condition = |d: &mut Draw<'_>| {
+            let meets = d.named(meets);
+            let named = and_yes(d, meets);
+            run(d, named)
+        };
+        let is_apart = name != "itself";
+        let outside = asked.case(name, false, condition);
+        let inside = asked.in_sudo(&format!("{name}_in_sudo"), is_apart, condition);
+        if is_apart {
+            asked.lambda(outside, 0, [Empty, Who]);
+            asked.lambda(inside, 0, [Empty, Who]);
+        }
+        asked.lambda(inside, usize::from(is_apart), [Empty, Who]);
+    }
+    asked.check();
+}
+
+/// A message has the key of a row, which is looked up under the policy of its
+/// table, or a field with a default. In a `sudo` only the default counts, as if
+/// both stood in the condition themselves.
+#[test]
+fn a_message_in_a_sudo_does_not_count_policies() {
+    let mut asked = Asked::new();
+    let key = asked.w.types().id(asked.guarded.row);
+    let key = asked.w.field("key", key);
+    let by_key = asked.w.record("ByKey", &[key]);
+    let mut defaulted = |name, slots| {
+        let (ty, site) = asked.w.record_with_default(name, |d| d.int());
+        asked.set.push((BodyOwner::Site(site), None, slots));
+        ty
+    };
+    let reads = defaulted("Reads", [Who, Empty]);
+    let meets = defaulted("Meets", [Empty, Who]);
+    let each = asked
+        .w
+        .entry("sockets", "each", &[], &["In", "Out"], |w, own| {
+            let conn = w.lib_ty("Socket", own);
+            let block = w.types().function(&own[..1], Ty::INT);
+            (
+                vec![ParamForm::Value(conn), ParamForm::Value(block)],
+                Ty::VOID,
+            )
+        });
+    for (message, name, of_sudo) in [
+        (by_key, "key", true),
+        (reads, "reads", false),
+        (meets, "meets", true),
+    ] {
+        let conn = asked.w.lib_ty("Socket", &[message, Ty::INT]);
+        for is_in_sudo in [false, true] {
+            let is_reported = is_in_sudo && of_sudo;
+            let name = format!("{name}{is_in_sudo}");
+            asked.at(&name, &[("conn", conn)], is_reported, |d| {
+                let conn = d.param(0);
+                let block = d.lambda(&[("m", message)], |d, _| d.int());
+                let args = vec![ArgValue::Expr(conn), ArgValue::Expr(block)];
+                let heard = d.library(each, &[message, Ty::INT], args, Ty::VOID);
+                let condition = and_yes(d, heard);
+                let block = bare(d, condition);
+                match is_in_sudo {
+                    true => d.sudo(block),
+                    false => block,
+                }
+            });
+        }
+    }
+    asked.check();
+}
+
 /// Nothing is known here of what the library reads.
 #[test]
 fn a_function_of_the_library_reads_nothing() {
@@ -618,6 +731,22 @@ fn a_gap_is_passed_over() {
         .w
         .function("broken", &[], Ty::BOOL, |d| d.wrong(vec![]));
     asked.case("calls", false, |d| d.call(broken, vec![]));
+    // A lambda is a unit by itself: what is missing in it is missing there, and
+    // what is missing beside it is not.
+    let in_a_lambda = |d: &mut Draw<'_>, is_inside: bool| {
+        let (wrong, yes) = (d.wrong(vec![]), d.yes());
+        let (wrong, rest) = (d.stmt(wrong), bare(d, yes));
+        let (inside, beside) = match is_inside {
+            true => (vec![wrong], vec![]),
+            false => (vec![], vec![wrong]),
+        };
+        let block = d.then(inside, rest);
+        let block = d.thunk(block);
+        let run = d.sudo_of(block);
+        d.then(beside, run)
+    };
+    asked.at("in_a_lambda", &[], false, |d| in_a_lambda(d, true));
+    asked.at("beside_a_lambda", &[], true, |d| in_a_lambda(d, false));
     asked.check();
 }
 
@@ -685,9 +814,11 @@ fn expect(asked: Asked) {
 /// `require` itself.
 #[test]
 fn a_require_in_a_condition_counts_for_both() {
-    let mut asked = Asked::new();
-    let who = asked.who;
+    // Each is a program by itself: a place is told of once, so in one program a
+    // report that is wrong could hide behind another at the same place.
     for reads in [false, true] {
+        let mut asked = Asked::new();
+        let who = asked.who;
         let inner = asked.w.next_place();
         let outer = asked.w.span;
         asked.w.function("nested", &[], Ty::INT, |d| {
@@ -703,11 +834,9 @@ fn a_require_in_a_condition_counts_for_both() {
             bare(d, condition)
         });
         // The outer one starts first.
-        if !reads {
-            asked.all.extend([(outer, true), (inner, true)]);
-        }
+        asked.all.extend([(outer, !reads), (inner, !reads)]);
+        expect(asked);
     }
-    expect(asked);
 }
 
 /// All bodies of a generic function are one place. It has one report if one of

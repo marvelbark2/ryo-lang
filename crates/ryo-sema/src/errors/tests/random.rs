@@ -14,7 +14,7 @@ use std::fmt::Write;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Numbers by chance: SplitMix64.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
     fn next(&mut self) -> u64 {
@@ -26,13 +26,13 @@ impl Random {
     }
 
     /// One of `0..count`.
-    fn below(&mut self, count: usize) -> usize {
+    pub(super) fn below(&mut self, count: usize) -> usize {
         let count = u64::try_from(count).expect("it is small");
         usize::try_from(self.next() % count).expect("it is small")
     }
 
     /// Whether something happens that does so once in so many times.
-    fn once_in(&mut self, count: usize) -> bool {
+    pub(super) fn once_in(&mut self, count: usize) -> bool {
         self.below(count) == 0
     }
 

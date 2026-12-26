@@ -3,7 +3,8 @@
 
 use super::world::{Draw, Has, World, col, positional};
 use crate::hir::{
-    Arg, ArgParam, ArgValue, Conversion, ExprId, ExprKind, LiteralKind, Parent, Subject, Verb,
+    Arg, ArgParam, ArgValue, Conversion, ErrorSet, ExprId, ExprKind, LiteralKind, Parent, Subject,
+    Verb,
 };
 use crate::ty::{DefId, ParamForm, Ty, TypeRef};
 
@@ -95,10 +96,24 @@ fn an_entry_throws_what_its_manifest_says() {
             d.library(entry, &[], vec![], Ty::INT)
         })
     });
+    // One whose manifest has *any*, with an error by its name beside it.
+    let relay = w.plain("std.relay", "relay", &[], &[], Ty::INT);
+    let relays = w.function("relays", &[], Ty::INT, |d| {
+        d.library(relay, &[], vec![], Ty::INT)
+    });
+    for (entry, info) in &mut w.library {
+        if *entry == relay {
+            info.errors = ErrorSet::of([timeout], true);
+        }
+    }
     let known = w.library.iter().position(|(entry, _)| *entry == odd);
     w.library.remove(known.expect("it was added"));
-    w.finish()
-        .have(&[(opens, "Invalid Timeout"), (unknown, "-"), (all, "any")]);
+    w.finish().have(&[
+        (opens, "Invalid Timeout"),
+        (unknown, "-"),
+        (all, "any"),
+        (relays, "Timeout any"),
+    ]);
 }
 
 #[test]

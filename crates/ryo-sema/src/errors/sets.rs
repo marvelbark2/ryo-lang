@@ -1,7 +1,7 @@
 //! The error sets of a whole program.
 
 use super::Inferred;
-use super::flow::{Catch, Flow, Groups, Kinds, Moves, Spot};
+use super::flow::{Catch, Flow, Groups, Kinds, Moves, Spot, step};
 use super::known::{ErrorTypes, LibraryErrors};
 use super::leaves::Leaves;
 use super::scopes::{Escapes, Open, Scopes, taken};
@@ -50,6 +50,7 @@ pub(super) fn infer(calls: &Calls<'_>) -> Inferred {
         .flatten()
         .collect();
     let of_client: ErrorSet = errors.set(&of_client);
+    step(program.defs().len());
     for (id, def) in program.defs().iter() {
         if matches!(def.kind, DefKind::ClientFn(_)) {
             inferred.clients.push((id, of_client.clone()));
@@ -142,6 +143,7 @@ impl<'c, 'p> Reader<'c, 'p> {
         let mut scopes = Scopes::new();
         self.escapes.begin(body);
         for event in body.walk() {
+            step(1);
             match event {
                 WalkEvent::Enter(node) => {
                     scopes.enter(body, node);
@@ -234,6 +236,7 @@ impl<'c, 'p> Reader<'c, 'p> {
     }
 
     fn act(&mut self, around: Around, act: &Act<'p>) {
+        step(1);
         let switched = match around.is_off {
             true => Moves::WITHOUT_FIRST,
             false => Moves::AS_THEY_ARE,
@@ -309,6 +312,7 @@ impl<'c, 'p> Reader<'c, 'p> {
                 // Bodies, lambdas, entries and `client` functions: none of them
                 // leads to another type of functions.
                 for doer in self.calls.values(ty) {
+                    step(1);
                     if let Some(member) = self.unit(doer, yields_stream) {
                         self.flow.add_use(at, member, Moves::AS_THEY_ARE);
                     }

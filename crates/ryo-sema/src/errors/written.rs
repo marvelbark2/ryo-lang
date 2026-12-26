@@ -10,7 +10,7 @@
 //! Rejected too: one graph of the whole program for all questions. Few bodies are
 //! asked about, and each question looks at what it can reach and at nothing else.
 
-use super::flow::{Catch, Flow, Kinds, Moves, Spot};
+use super::flow::{Catch, Flow, Kinds, Moves, Spot, step};
 use super::known::Written;
 use super::scopes::{Scopes, taken};
 use crate::calls::library::library_def;
@@ -102,6 +102,7 @@ impl<'p> Reader<'_, 'p> {
         let mut scopes = Scopes::new();
         let mut walk = body.walk_from(start);
         while let Some(event) = walk.next() {
+            step(1);
             let node = match event {
                 WalkEvent::Enter(node @ Node::Lambda(_)) if node != start => {
                     // It counts if something here runs it.
@@ -180,6 +181,7 @@ impl<'p> Reader<'_, 'p> {
     }
 
     fn act(&mut self, at: Spot, act: &Act<'p>, is_constructor: bool) {
+        step(1);
         let unit = match act {
             Act::Runs(Doer::Unit(unit @ (Unit::Body(_) | Unit::Decoder(_)))) => *unit,
             Act::Given {

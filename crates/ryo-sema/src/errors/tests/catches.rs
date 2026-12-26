@@ -4,7 +4,7 @@
 use super::world::{Draw, Made, P, World};
 use crate::errors::can_contain;
 use crate::hir::{
-    ArgParam, ArgValue, Arm, Callee, ExprId, ExprKind, Otherwise, PatKind, ResultRow,
+    ArgParam, ArgValue, Arm, Callee, ExprId, ExprKind, NameRef, Otherwise, PatKind, ResultRow,
 };
 use crate::ty::{DefId, EntryRef, ParamForm, Ty};
 
@@ -294,6 +294,57 @@ fn a_catch_in_a_ring_takes() {
         d.then(vec![taken], thrown)
     });
     w.finish().have(&[(throws, "A B"), (takes, "B")]);
+}
+
+/// Two functions call each other through two `catch`es, so an error comes to each
+/// of them again and again. What a handler makes of one error goes round by itself,
+/// as another one, and is taken where that one is.
+#[test]
+fn a_ring_may_go_through_a_catch_more_than_once() {
+    let mut w = World::new();
+    let [a, b, c] = w.errors(["A", "B", "C"]);
+    let [makes, turns] = ["makes", "turns"].map(|name| {
+        let def = w.define(name);
+        w.header(def, &[], &[], Ty::INT);
+        def
+    });
+    // `{ turns() catch { C => 1 } catch { B => 1 }; throw A }`.
+    w.function_at(makes, &[], Ty::INT, |d| {
+        let turned = d.call(turns, vec![]);
+        let inner = d.takes(turned, c);
+        let outer = d.takes(inner, b);
+        let (outer, thrown) = (d.stmt(outer), d.throws(a));
+        d.then(vec![outer], thrown)
+    });
+    // `{ makes() catch { A => throw B }; makes() } catch { B => throw C }`.
+    w.function_at(turns, &[], Ty::INT, |d| {
+        let (first, second) = (d.call(makes, vec![]), d.call(makes, vec![]));
+        let as_b = d.throws(b);
+        let first = d.arms(first, vec![(P::Is(a), None, as_b)]);
+        let first = d.stmt(first);
+        let block = d.then(vec![first], second);
+        let as_c = d.throws(c);
+        d.arms(block, vec![(P::Is(b), None, as_c)])
+    });
+    w.finish().have(&[(makes, "A"), (turns, "A C")]);
+}
+
+/// A guard or an arm may ask for a context, which throws after the `catch` has
+/// taken what it takes, also if that is the same error.
+#[test]
+fn an_arm_may_ask_for_a_context() {
+    let mut m = Mixed::new();
+    let (a, c) = (m.a, m.c);
+    let user = m.w.context("user", Ty::BOOL, |d| d.throws(c));
+    let owner = m.w.context("owner", Ty::INT, |d| d.throws(a));
+    m.arms("in_guard", "A B C D any", |d| {
+        vec![(P::Is(a), Some(d.context(user)), d.int())]
+    });
+    m.arms("in_arm", ALL, |d| vec![(P::Is(a), None, d.context(owner))]);
+    m.arms("in_arm_for_all", "A", |d| {
+        vec![(P::Any, None, d.context(owner))]
+    });
+    m.check();
 }
 
 // ── `defer` ────────────────────────────────────────────────────────────────
@@ -811,6 +862,164 @@ fn an_entry_that_makes_a_stream_throws_two_errors_later() {
     w.finish().have(&all);
 }
 
+/// Whether what reading throws comes later is seen at the node that runs the
+/// entry or the `client` function. So it does by the call of a function value,
+/// of which this may be one, and in a lambda that calls it. Where it is only
+/// named or given, its errors are the unit's own, and a `catch` takes them all.
+/// That is lenient where the library hands the stream on (`by_library`), beside
+/// the same by a lambda.
+#[test]
+fn who_only_names_an_entry_has_its_errors_at_once() {
+    let s = Streams::new();
+    let (others, stream) = (s.others, s.stream);
+    let mut w = s.w;
+    let errors = ["Invalid", "Upstream", "Overflow"].map(|name| w.lib(name));
+    let watch = w.plain("std.watch", "watch", &errors, &[], stream);
+    let ask = w.client(stream);
+    let retry = w.runner("app", "retry");
+    let maker = w.types().function(&[], stream);
+    let idle = w.function("idle", &[], maker, |d| {
+        let others = d.named(others);
+        d.some_of(others)
+    });
+    type Way<'a> = &'a dyn Fn(&mut Draw<'_>, bool) -> ExprId;
+    let named: Way<'_> = &|d, is_entry| match is_entry {
+        true => {
+            let type_args = Vec::new();
+            let name = NameRef::Entry {
+                entry: watch,
+                type_args,
+            };
+            d.expr(maker, ExprKind::Name(name))
+        }
+        false => d.named(ask),
+    };
+    let called: Way<'_> = &|d, is_entry| match is_entry {
+        true => d.library(watch, &[], vec![], stream),
+        false => d.call(ask, vec![]),
+    };
+    let mut all = Vec::new();
+    for (is_entry, whole, of_lambda) in [
+        (
+            true,
+            "Invalid Upstream Overflow",
+            "Upstream Overflow | Invalid Upstream Overflow",
+        ),
+        (false, "Upstream Timeout", "Upstream | Upstream Timeout"),
+    ] {
+        let only_named = w.function("only_named", &[], maker, |d| named(d, is_entry));
+        let caught = w.function("caught", &[], maker, |d| {
+            let (f, other) = (named(d, is_entry), d.call(idle, vec![]));
+            d.catch(f, other)
+        });
+        all.extend([(only_named, whole), (caught, "-")]);
+        let by_library: Way<'_> = &|d, is_entry| {
+            let f = named(d, is_entry);
+            d.run(retry, f)
+        };
+        let by_sudo: Way<'_> = &|d, is_entry| {
+            let f = named(d, is_entry);
+            d.sudo_of(f)
+        };
+        let by_lambda: Way<'_> = &|d, is_entry| {
+            let call = called(d, is_entry);
+            let block = d.thunk(call);
+            d.run(retry, block)
+        };
+        let by_value: Way<'_> = &|d, is_entry| {
+            let f = named(d, is_entry);
+            let some = d.some_of(f);
+            d.call_value(some, vec![])
+        };
+        for (way, expected) in [
+            (by_library, "-"),
+            (by_sudo, "-"),
+            (by_lambda, of_lambda),
+            (by_value, "Upstream Overflow"),
+        ] {
+            let def = w.function("kept", &[], stream, |d| {
+                let (all, other) = (way(d, is_entry), d.call(others, vec![]));
+                d.catch(all, other)
+            });
+            all.push((def, expected));
+        }
+    }
+    w.finish().have(&all);
+}
+
+/// A function value may be such an entry, and the node that calls it yields the
+/// stream. Nothing else in the program is a value of that type, so what is left
+/// comes from the entry itself.
+#[test]
+fn a_function_value_may_be_an_entry_that_makes_a_stream() {
+    for is_entry in [true, false] {
+        let s = Streams::new();
+        let (others, stream) = (s.others, s.stream);
+        let mut w = s.w;
+        let errors = ["Invalid", "Upstream", "Overflow"].map(|name| w.lib(name));
+        let watch = w.plain("std.watch", "watch", &errors, &[], stream);
+        let ask = w.client(stream);
+        let maker = w.types().function(&[], stream);
+        let name = match is_entry {
+            true => NameRef::Entry {
+                entry: watch,
+                type_args: Vec::new(),
+            },
+            false => NameRef::ClientFn(ask),
+        };
+        let by_value = |d: &mut Draw<'_>| {
+            let f = d.expr(maker, ExprKind::Name(name.clone()));
+            let some = d.some_of(f);
+            d.call_value(some, vec![])
+        };
+        let kept = w.function("kept", &[], stream, |d| {
+            let (all, other) = (by_value(d), d.call(others, vec![]));
+            d.catch(all, other)
+        });
+        let read = w.function("read", &[], Ty::INT, |d| {
+            let all = by_value(d);
+            let all = d.collect(all);
+            let (all, one) = (d.stmt(all), d.int());
+            let block = d.then(vec![all], one);
+            Streams::caught(d, block)
+        });
+        let later = if is_entry {
+            "Upstream Overflow"
+        } else {
+            "Upstream"
+        };
+        w.finish().have(&[(kept, later), (read, "-")]);
+    }
+}
+
+/// The same values may be called in one place and given in another, and only where
+/// they are called something comes later. Neither decides for the other, whichever
+/// stands first.
+#[test]
+fn a_function_value_is_called_here_and_given_there() {
+    for calls_first in [true, false] {
+        let mut s = Streams::new();
+        let (others, stream) = (s.others, s.stream);
+        let ask = s.w.client(stream);
+        let retry = s.w.runner("app", "retry");
+        let mut all = Vec::new();
+        for is_called in [calls_first, !calls_first] {
+            let kept = s.w.function("kept", &[], stream, |d| {
+                let ask = d.named(ask);
+                let some = d.some_of(ask);
+                let made = match is_called {
+                    true => d.call_value(some, vec![]),
+                    false => d.run(retry, some),
+                };
+                let other = d.call(others, vec![]);
+                d.catch(made, other)
+            });
+            all.push((kept, if is_called { "Upstream" } else { "-" }));
+        }
+        s.w.finish().have(&all);
+    }
+}
+
 /// They stay what they are on their way: by a call, by a name, and by whatever
 /// runs who makes the stream, a `sudo` too.
 #[test]
@@ -878,6 +1087,28 @@ fn later_errors_stay_later_errors() {
         Streams::caught(d, sudo)
     });
     all.push((in_sudo, "A | A B"));
+    // In a producer: what is thrown there, at once or later, meets who reads the
+    // stream that the producer is for.
+    let of_another = |d: &mut Draw<'_>| {
+        d.stream(|d, _| {
+            let inner = d.call(numbers, vec![]);
+            let inner = d.collect(inner);
+            let (inner, one) = (d.stmt(inner), d.int());
+            d.then(vec![inner], one)
+        })
+    };
+    let kept = w.function("by_producer", &[], stream, |d| {
+        let (all, other) = (of_another(d), d.call(others, vec![]));
+        d.catch(all, other)
+    });
+    let read = w.function("by_producer_up", &[], Ty::INT, |d| {
+        let all = of_another(d);
+        let all = d.collect(all);
+        let (all, one) = (d.stmt(all), d.int());
+        let block = d.then(vec![all], one);
+        Streams::caught(d, block)
+    });
+    all.extend([(kept, "A B | A B"), (read, "- | A B")]);
     w.finish().have(&all);
 }
 
@@ -1006,6 +1237,92 @@ fn a_result_is_as_open_as_before_it_was_converted() {
             (in_branches, "-"),
             (yields, "A"),
         ]);
+    }
+    w.finish().have(&all);
+}
+
+/// A response is open if one of its branches is, whichever that is: here one of
+/// them makes a stream, and the others are numbers. Where that one reads its
+/// stream and is a number too, the `catch` around takes what comes of it.
+#[test]
+fn a_response_is_as_open_as_the_most_open_of_its_branches() {
+    let s = Streams::new();
+    let (a, b, numbers) = (s.a, s.b, s.numbers);
+    let mut w = s.w;
+    let response = w.lib_ty("Response", &[]);
+    let one = |d: &mut Draw<'_>| {
+        let one = d.int();
+        d.answered(one, ResultRow::Data)
+    };
+    let chosen = |d: &mut Draw<'_>, then: ExprId, otherwise: ExprId| {
+        let kind = ExprKind::If {
+            cond: d.yes(),
+            then,
+            otherwise: Some(otherwise),
+        };
+        d.expr(response, kind)
+    };
+    let matched = |d: &mut Draw<'_>, bodies: [ExprId; 2]| {
+        let (subject, span) = (d.int(), d.w.span);
+        let arms = bodies.map(|body| Arm {
+            pat: d.b.pat(Ty::INT, span, PatKind::Wildcard),
+            guard: None,
+            body,
+            span,
+        });
+        let arms = arms.into();
+        d.expr(response, ExprKind::Match { subject, arms })
+    };
+    // Where the branch that is asked about stands.
+    type Form<'a> = &'a dyn Fn(&mut Draw<'_>, ExprId) -> ExprId;
+    let forms: [Form<'_>; 8] = [
+        &|d, value| d.then(vec![], value),
+        &|d, value| {
+            let other = one(d);
+            chosen(d, value, other)
+        },
+        &|d, value| {
+            let other = one(d);
+            chosen(d, other, value)
+        },
+        &|d, value| {
+            let other = one(d);
+            matched(d, [value, other])
+        },
+        &|d, value| {
+            let other = one(d);
+            matched(d, [other, value])
+        },
+        &|d, value| {
+            let other = one(d);
+            d.arms(value, vec![(P::Is(b), None, other)])
+        },
+        &|d, value| {
+            let other = one(d);
+            d.catch(other, value)
+        },
+        &|d, value| {
+            let other = one(d);
+            d.arms(other, vec![(P::Is(a), None, value)])
+        },
+    ];
+    let mut all = Vec::new();
+    for form in forms {
+        for (is_stream, expected) in [(true, "A"), (false, "-")] {
+            let route = w.route_of(response, |d| {
+                let stream = d.call(numbers, vec![]);
+                let value = if is_stream {
+                    d.answered(stream, ResultRow::Stream)
+                } else {
+                    let read = d.collect(stream);
+                    let (read, one) = (d.stmt(read), one(d));
+                    d.then(vec![read], one)
+                };
+                let (whole, other) = (form(d, value), one(d));
+                d.catch(whole, other)
+            });
+            all.push((route, expected));
+        }
     }
     w.finish().have(&all);
 }

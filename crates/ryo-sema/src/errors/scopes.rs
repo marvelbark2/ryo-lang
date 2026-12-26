@@ -11,6 +11,7 @@
 //! leaves it by a variable, by a `return`, by a `defer`, or by something that takes
 //! it, and then an error would be missing from the set.
 
+use super::flow::step;
 use crate::calls::Holds;
 use crate::calls::library::library_def;
 use crate::hir::{
@@ -128,6 +129,7 @@ pub(super) fn taken(body: &Body, handler: &Handler) -> (bool, Vec<DefId>) {
     };
     let is_named = |pat: PatId| matches!(body.pat(pat).kind, PatKind::Bind(_) | PatKind::Wildcard);
     let mut named = Vec::new();
+    step(arms.len());
     // Whether a guard holds is not known here.
     for arm in arms.iter().filter(|arm| arm.guard.is_none()) {
         match &body.pat(arm.pat).kind {

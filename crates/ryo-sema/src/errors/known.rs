@@ -2,6 +2,7 @@
 //! language itself throws.
 
 use super::MAX_ERROR_TYPES;
+use super::flow::step;
 use crate::calls::library::library_def;
 use crate::hir::{Body, Conversion, DefKind, ErrorSet, ExprId, ExprKind, Parent, Program};
 use crate::ty::{DefId, TyKind};
@@ -10,6 +11,7 @@ use rustc_hash::FxHashMap;
 /// The first error type that a program may not declare, for it has
 /// [`MAX_ERROR_TYPES`] before it.
 pub(super) fn first_too_many(program: &Program) -> Option<DefId> {
+    step(program.defs().len());
     let mut declared = program
         .defs()
         .iter()
@@ -31,6 +33,7 @@ impl ErrorTypes {
     pub(super) fn of(program: &Program) -> ErrorTypes {
         let too_many = first_too_many(program);
         let is_library = |id| matches!(program.def(id).parent, Parent::Library(_));
+        step(program.defs().len());
         let errors = program.defs().iter();
         let ids: Vec<DefId> = errors
             .filter(|(_, def)| matches!(def.kind, DefKind::Error(_)))

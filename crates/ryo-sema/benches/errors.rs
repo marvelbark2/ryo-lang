@@ -11,9 +11,11 @@
 //!
 //! The large program may take at most [`FACTOR`] times as long as the small one,
 //! or the binary panics and `cargo bench` fails. Four would be the same for each
-//! function. The room is for the memory: the marks and uses of the small program
-//! fit into the second cache level, those of the large one do not. The runs of the
-//! two alternate, the best of each counts, and a factor that is too large is
+//! function, and the steps do grow by four: the tests of the module count them for
+//! programs like these. The room is for the memory. Each step looks at a mark
+//! anywhere in the program, so it takes longer the less of them a cache holds, and
+//! that is so between any two sizes, not only where one level is full. The runs of
+//! the two alternate, the best of each counts, and a factor that is too large is
 //! measured again before it fails the bench.
 //!
 //! The figures are *local*: they say something about the machine that is printed

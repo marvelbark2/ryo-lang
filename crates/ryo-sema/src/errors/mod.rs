@@ -35,7 +35,9 @@
 //! from them alike. From the later ones it takes the same if nobody can still
 //! read the stream when the `catch` is over, and nothing if somebody can. `scopes`
 //! has the five ways in which a stream leaves an operand. In doubt the errors
-//! pass, so a set may have one that no run throws, and lacks none (§9.8(4)).
+//! pass, so a set may have one that no run throws (§9.8(4)). It lacks what has no act
+//! in `calls`, what a stream throws to who was only given it, and what the two
+//! leniencies below take.
 //!
 //! # How the sets are found
 //!
@@ -51,8 +53,13 @@
 //! there, so each use and each `catch` is passed at most once for each error and
 //! set: with N nodes, U uses, C `catch`es and E errors this takes O(N + (U + C)·E)
 //! steps, and O(N + U) memory beside the sets. Rings need no care, since what
-//! arrives again is dropped. That the sets start empty is what makes them the
-//! least ones.
+//! arrives again is dropped. That the sets start empty is what makes them the least
+//! ones.
+//!
+//! The tests count the steps of large programs. They allow five for each part of
+//! the bound, and N has the definitions and the columns of tables too, which are
+//! gone through once. One thing is not within it: each parameter of a route is
+//! looked for in the whole path, here as in `calls`.
 //!
 //! The marks of an error are taken back by a list of what was marked. An error
 //! that few functions throw costs little, however large the program is.
@@ -68,6 +75,9 @@
 //!   it, calls or names what makes it. Who only reads one that it was given adds
 //!   nothing. Where a call of the library or of a `client` function yields a
 //!   stream, `Overflow` and `Upstream` are the errors of reading.
+//! - A response is as open as what it was made of, and one of several branches as
+//!   the most open of them. Taken by its type alone, it would keep the errors of a
+//!   stream that has been read, and only once the results of routes are converted.
 //! - What an entry throws that runs every job of the program is *any*.
 //! - Of an `sql` literal only `one` throws, `NotFound`.
 //! - What the server refuses before it binds a parameter is in no set, and
@@ -79,10 +89,17 @@
 //!   what counts of them where policies are off, is said in `requires`.
 //! - What [`written()`] follows is less than what [`infer`] does.
 //!
-//! One leniency is known and left as it is: if a function of the program built the
-//! query of a stream of rows, a `catch` around the call takes what the policies of
-//! that function throw, though the statements are sent later. `calls` has a
-//! second act for such a function, but at [`Place::Kept`], which throws nothing.
+//! Two leniencies are known and left as they are:
+//!
+//! - If a function of the program built the query of a stream of rows, a `catch`
+//!   around the call takes what the policies of that function throw, though the
+//!   statements are sent later. `calls` has a second act for such a function, but
+//!   at [`Place::Kept`], which throws nothing.
+//! - `Overflow` and `Upstream` come later where a node runs the entry or the
+//!   `client` function that makes the stream. Where one is given by its name to
+//!   somebody who runs it and hands the stream on, all its errors are thrown at
+//!   once, and a `catch` around that takes these two with the others. In a lambda
+//!   that calls it they come later.
 //!
 //! # Who builds on this
 //!

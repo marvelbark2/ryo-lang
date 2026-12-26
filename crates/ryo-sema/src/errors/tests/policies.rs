@@ -3,7 +3,7 @@
 //! into them.
 
 use super::world::{Draw, Has, P, Tabled, World, col};
-use crate::hir::{Conversion, ExprId, Over};
+use crate::hir::{Conversion, ExprId, ExprKind, Over};
 use crate::ty::{DefId, PolicyAction, Ty};
 
 /// A program with a table whose policy for reading throws `P`, and functions
@@ -230,6 +230,35 @@ fn a_condition_that_reads_a_stream_is_switched_off() {
         .have(&[(count, "A B"), (in_sudo, "- | -"), (in_catch, "-")]);
 }
 
+/// The same of what no `sudo` in the condition could switch off: a function that
+/// meets policies and is only named there. For the statement it is what the
+/// policy throws.
+#[test]
+fn a_condition_that_names_a_function_is_switched_off() {
+    let mut g = Guarded::new();
+    let has = Has {
+        policies: &[PolicyAction::Read],
+        ..Has::default()
+    };
+    let other = g.w.table("Other", &[col("n", Ty::INT)], has);
+    let load = g.load;
+    g.w.policy(&other, 0, |d| {
+        let load = d.named(load);
+        let (load, yes) = (d.stmt(load), d.yes());
+        d.then(vec![load], yes)
+    });
+    let count = g.case("count", "A P", |d, _| d.count(&other));
+    g.case("in_sudo", "- | -", |d, _| {
+        let count = d.count(&other);
+        d.sudo(count)
+    });
+    g.case("called_in_sudo", "- | -", |d, _| {
+        let count = d.call(count, vec![]);
+        d.sudo(count)
+    });
+    g.check();
+}
+
 // ── `sudo` ─────────────────────────────────────────────────────────────────
 
 /// It switches off what policies do in what it runs, and nothing else.
@@ -311,6 +340,21 @@ fn a_sudo_does_not_reach_what_may_run_later() {
         let run = d.sudo_of(f);
         d.then(vec![stmt], run)
     });
+    // One place may call a function and name it, and has it in both ways then,
+    // whichever comes first.
+    g.case("called_and_named", "A P | A P", |d, names| {
+        let (called, named) = (names.load(d), d.named(names.load));
+        let (called, named) = (d.stmt(called), d.stmt(named));
+        let one = d.int();
+        let block = d.then(vec![called, named], one);
+        d.sudo(block)
+    });
+    g.case("named_and_called", "A P | A P", |d, names| {
+        let (named, called) = (d.named(names.load), names.load(d));
+        let named = d.stmt(named);
+        let block = d.then(vec![named], called);
+        d.sudo(block)
+    });
     // The caller of this has all of it, with nothing left to switch off.
     let named = g.case("names", "A P", |d, names| {
         let load = d.named(names.load);
@@ -319,6 +363,12 @@ fn a_sudo_does_not_reach_what_may_run_later() {
     g.case("around_who_names", "A P | A P", |d, _| {
         let named = d.call(named, vec![]);
         d.sudo(named)
+    });
+    // However far away that is.
+    let calls = g.case("calls_who_names", "A P", |d, _| d.call(named, vec![]));
+    g.case("around_who_calls_who_names", "A P | A P", |d, _| {
+        let called = d.call(calls, vec![]);
+        d.sudo(called)
     });
     g.check();
 }
@@ -432,6 +482,14 @@ fn a_producer_leaves_a_sudo_with_its_policies() {
         let all = and_one(d, all);
         d.sudo(all)
     });
+    // Also those of a function that it only names.
+    g.case("names_in_a_producer", "A P | A P | A P", |d, names| {
+        let load = d.named(names.load);
+        let load = and_one(d, load);
+        let all = d.stream(|_, _| load);
+        let all = and_one(d, all);
+        d.sudo(all)
+    });
     g.check();
 }
 
@@ -514,6 +572,55 @@ fn a_stream_of_rows_throws_when_it_is_read() {
         d.then(vec![stmt], later)
     });
     g.all.push((test, "P | -"));
+    g.check();
+}
+
+/// A relation in the condition of the query is followed when the rows are read.
+/// Where it has to lead to a row, a policy that hides that one refuses, and the
+/// `Forbidden` is for whoever reads, like what the policy throws.
+#[test]
+fn a_relation_of_a_stream_of_rows_refuses_when_it_is_read() {
+    let mut g = Guarded::new();
+    let owner = g.table.row;
+    let notes = g.w.table("Note", &[col("issue", owner)], Has::default());
+    let rows = g.w.types().list(notes.row);
+    let stream = g.w.types().stream(rows);
+    let given = g.w.function("given", &[], stream, |d| {
+        let nothing = d.wrong(vec![]);
+        d.throw(nothing)
+    });
+    let row = notes.row;
+    let made = |d: &mut Draw<'_>| {
+        let condition = d.lambda(&[("note", row)], |d, params| {
+            let subject = d.local(params[0]);
+            let name = d.w.p.name("issue");
+            let issue = d.expr(owner, ExprKind::Relation { subject, name });
+            let (n, one) = (d.field(issue, "n", Ty::INT), d.int());
+            d.equal(n, one)
+        });
+        let query = d.where_(&notes, condition);
+        d.batches(query)
+    };
+    let both = "Forbidden P | Forbidden P";
+    g.of_type("made", stream, both, |d, _| made(d));
+    g.of_type("bound", stream, both, |d, _| {
+        let (all, other) = (made(d), d.call(given, vec![]));
+        d.catch(all, other)
+    });
+    g.of_type(
+        "in_a_sudo",
+        stream,
+        "Forbidden P | Forbidden P | Forbidden P",
+        |d, _| {
+            let all = made(d);
+            d.sudo(all)
+        },
+    );
+    g.case("read_up", "- | Forbidden P", |d, _| {
+        let all = made(d);
+        let read = read_up(d, all);
+        caught(d, read)
+    });
     g.check();
 }
 

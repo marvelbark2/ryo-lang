@@ -1,5 +1,6 @@
 //! What a node throws by itself, apart from what it calls (§9.8(2)).
 
+use super::flow::step;
 use super::known::{ErrorTypes, LibraryErrors, Written};
 use crate::calls::acts::is_library_type;
 use crate::calls::{Calls, Holds};
@@ -23,9 +24,10 @@ pub(super) struct Leaves<'c, 'p> {
     holds_text: Box<dyn FnMut(Ty) -> bool + 'p>,
     /// Whether a table has something that must be unique.
     unique: FxHashMap<DefId, bool>,
-    /// Whether a value of this type may be refused when it is written, by
-    /// whether it is a change of a row that is there.
-    refused: FxHashMap<(DefId, Option<Ty>, bool), bool>,
+    /// What of the values of a table may be refused.
+    refusals: FxHashMap<DefId, Refusals>,
+    /// Whether a value of this type gives the table one that may be refused.
+    refused: FxHashMap<(DefId, Ty), bool>,
 }
 
 impl<'c, 'p> Leaves<'c, 'p> {
@@ -46,6 +48,7 @@ impl<'c, 'p> Leaves<'c, 'p> {
             library,
             holds_text: Box::new(move |ty| holds.ask(ty)),
             unique: FxHashMap::default(),
+            refusals: FxHashMap::default(),
             refused: FxHashMap::default(),
         }
     }
@@ -107,6 +110,8 @@ impl<'c, 'p> Leaves<'c, 'p> {
         };
         let library = self.library;
         for n in 0..route.params.len() {
+            // The path may be gone through as a whole.
+            step(1 + route.path.segments.len());
             // Asked of the header, since the slot for it may not be filled yet.
             let more = match origin::of_param(program, route, n) {
                 Origin::Connection => continue,
@@ -227,34 +232,62 @@ impl<'c, 'p> Leaves<'c, 'p> {
     /// that an operation makes of its first argument.
     fn can_refuse(&mut self, table: DefId, body: &Body, args: &[Arg], is_change: bool) -> bool {
         let types = self.types();
-        let given = args.first().and_then(|arg| match arg.value {
-            ArgValue::Expr(value) => {
-                let ty = types.base(body.expr(value).ty);
-                Some(match types.kind(ty) {
-                    TyKind::List(element) => element,
-                    _ => ty,
-                })
-            }
-            ArgValue::Type(_) | ArgValue::Job { .. } => None,
-        });
-        let key = (table, given, is_change);
-        if let Some(&known) = self.refused.get(&key) {
-            return known;
-        }
-        let decl = types.table(table);
-        let fields = given.and_then(|ty| types.fields(ty)).unwrap_or_default();
-        let given: FxHashSet<Symbol> = fields.iter().map(|field| field.name).collect();
-        let answer = decl.is_some_and(|decl| {
-            !decl.invariants.is_empty()
-                || decl.columns.iter().any(|column| {
-                    let has_value =
-                        given.contains(&column.name) || (!is_change && column.default.is_some());
-                    has_value
-                        && (matches!(column.kind, ColumnKind::ToOne { .. })
-                            || (self.holds_text)(column.ty))
-                })
-        });
-        self.refused.insert(key, answer);
-        answer
+        self.note_refusals(table);
+        let refusals = &self.refusals[&table];
+        let always = match is_change {
+            true => refusals.of_a_change,
+            false => refusals.of_a_new_row,
+        };
+        let Some(&Arg {
+            value: ArgValue::Expr(value),
+            ..
+        }) = args.first()
+        else {
+            return always;
+        };
+        let ty = types.base(body.expr(value).ty);
+        let row = match types.kind(ty) {
+            TyKind::List(element) => element,
+            _ => ty,
+        };
+        always
+            || *self.refused.entry((table, row)).or_insert_with(|| {
+                let fields = types.fields(row).unwrap_or_default();
+                step(fields.len());
+                let mut names = fields.iter().map(|field| field.name);
+                names.any(|name| refusals.of_columns.contains(&name))
+            })
     }
+
+    /// Finds out once for each table what about it may be refused, so that a write
+    /// costs what it gives and not what the table has.
+    fn note_refusals(&mut self, table: DefId) {
+        if self.refusals.contains_key(&table) {
+            return;
+        }
+        let mut found = Refusals::default();
+        if let Some(decl) = self.types().table(table) {
+            found.of_a_change = !decl.invariants.is_empty();
+            found.of_a_new_row = found.of_a_change;
+            step(decl.columns.len());
+            for column in &decl.columns {
+                if matches!(column.kind, ColumnKind::ToOne { .. }) || (self.holds_text)(column.ty) {
+                    found.of_columns.insert(column.name);
+                    found.of_a_new_row |= column.default.is_some();
+                }
+            }
+        }
+        self.refusals.insert(table, found);
+    }
+}
+
+/// What of the values that a table takes may be refused.
+#[derive(Default)]
+struct Refusals {
+    /// Whether a change of a row may be, whatever it gives.
+    of_a_change: bool,
+    /// Whether a new row may be, for what it leaves out has its default.
+    of_a_new_row: bool,
+    /// The columns whose value may be.
+    of_columns: FxHashSet<Symbol>,
 }

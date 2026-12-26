@@ -4,7 +4,7 @@
 use super::by_hand::shown;
 use super::world::{Draw, Has, Made, P, World, col, positional};
 use crate::errors::written;
-use crate::hir::{ArgParam, ArgValue, Callee, ExprId, Otherwise, Segment, Verb};
+use crate::hir::{ArgParam, ArgValue, Callee, ExprId, Otherwise, Parent, Segment, Verb};
 use crate::ty::{DefId, ParamForm, PolicyAction, Ty, TypeRef};
 
 /// Functions with what is written in each, and with its set, which has more.
@@ -149,9 +149,10 @@ fn what_is_given_is_followed_by_its_place() {
     let field = w.field("f", thunk);
     let keeper = w.record("Keeper", &[field]);
     let holds = w.error_with("Holds", &[field]);
+    let choice = w.choice("Choice", &[field]);
     type Gives<'a> = &'a dyn Fn(&mut Draw<'_>, ExprId) -> ExprId;
     // By name, by a lambda, and what is thrown.
-    let places: [(&str, Gives<'_>, [&str; 3]); 6] = [
+    let places: [(&str, Gives<'_>, [&str; 3]); 7] = [
         ("library", &|d, f| d.run(retry, f), ["A", "A", "A"]),
         ("sudo", &|d, f| d.sudo_of(f), ["A", "A", "A"]),
         ("handed", &|d, f| d.call(apply, vec![f]), ["-", "A", "A"]),
@@ -169,6 +170,14 @@ fn what_is_given_is_followed_by_its_place() {
             ["-", "-", "A"],
         ),
         ("error", &|d, f| d.made(holds, vec![f]), ["-", "-", "A"]),
+        (
+            "case",
+            &|d, f| {
+                let args = positional(vec![f], ArgParam::Param);
+                d.called(choice, Callee::Case(0), args)
+            },
+            ["-", "-", "A"],
+        ),
     ];
     let mut cases = Cases::new();
     for (name, gives, [by_name, by_lambda, whole]) in places {
@@ -290,10 +299,22 @@ fn the_library_is_not_followed() {
         let odd = d.stmt(odd);
         d.then(vec![odd], thrown)
     });
+    // The default of a parameter is written there, too.
+    let pick = w.entry_with_default("std.odd", "pick", |d| d.throws(unauthorized));
+    let leaves_out = w.function("leaves_out", &[], Ty::INT, |d| {
+        let callee = Callee::Library {
+            entry: pick,
+            type_args: Vec::new(),
+            job: None,
+            choices: Vec::new(),
+        };
+        d.called_without(Ty::INT, callee, Vec::new(), vec![0])
+    });
     // The program may throw an error of the library.
     let throws = w.thrower("throws", unauthorized);
     let cases = vec![
         (calls, "A", "Unauthorized A"),
+        (leaves_out, "-", "Unauthorized"),
         (throws, "Unauthorized", "Unauthorized"),
     ];
     check(&w.finish(), &cases);
@@ -324,6 +345,41 @@ fn neither_policies_nor_parameters_are_followed() {
     });
     let cases = vec![(count, "-", "A"), (route, "B", "NotFound Invalid B")];
     check(&w.finish(), &cases);
+}
+
+/// What the runtime does around a route is in its set and is not written in its
+/// body: the function that an option names, a lambda in one, and the defaults of a
+/// record that a parameter reads. Who asks about a route asks about these, too.
+#[test]
+fn the_header_of_a_route_is_not_followed() {
+    let mut w = World::new();
+    let [a, b, c] = w.errors(["A", "B", "C"]);
+    let risky = w.thrower("risky", a);
+    let (note, _) = w.record_with_default("Note", |d| d.throws(c));
+    let parent = Parent::Module(crate::ty::Id::new(0));
+    let options = ["rate_limit", "cache"];
+    let params = [("note", note)];
+    let route = w.route_in(parent, Verb::Post, &[], &params, &options, |d| {
+        let (yes, error) = (d.yes(), d.made(b, vec![]));
+        let (require, one) = (d.require(yes, Otherwise::Error(error)), d.int());
+        d.then(vec![require], one)
+    });
+    let thunk = w.types().function(&[], Ty::INT);
+    let named = w.option(route, 0, thunk, |d| d.named(risky));
+    let block = w.option(route, 1, thunk, |d| {
+        let thrown = d.throws(a);
+        d.thunk(thrown)
+    });
+    let made = w.finish();
+    let whole = "BadRequest NotFound UnsupportedMediaType Invalid A B C";
+    check(&made, &vec![(route, "B", whole)]);
+    // An option is a body like others. In it a function is only named, and nobody
+    // runs the lambda.
+    let calls = made.calls();
+    for site in [named, block] {
+        let found = written(&calls, made.site(site));
+        assert_eq!(shown(&made.program, &found), "-");
+    }
 }
 
 /// `catch` and `defer` work as they do in a set.
@@ -366,6 +422,17 @@ fn a_catch_takes_what_is_written() {
         let block = d.then(vec![defer], one);
         d.catch(block, other)
     });
+    // Two bodies with a `catch` each, one around the call of the other.
+    let through = w.function("through", &[], Ty::INT, |d| {
+        let named = d.call(named, vec![]);
+        d.takes(named, b)
+    });
+    let beside = w.function("beside", &[], Ty::INT, |d| {
+        let (named, other) = (d.call(named, vec![]), d.throws(a));
+        let named = d.takes(named, a);
+        let named = d.stmt(named);
+        d.then(vec![named], other)
+    });
     let retry = w.runner("app", "retry");
     let of_a_lambda = w.function("of_a_lambda", &[], Ty::INT, |d| {
         let risky = d.call(risky, vec![]);
@@ -384,6 +451,8 @@ fn a_catch_takes_what_is_written() {
         (rethrows, "-", "any"),
         (deferred, "A B", "A B"),
         (of_a_lambda, "A", "A"),
+        (through, "-", "-"),
+        (beside, "A B", "A B"),
     ]);
     check(&w.finish(), &cases);
 }

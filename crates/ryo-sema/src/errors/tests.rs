@@ -3,11 +3,14 @@
 mod acts;
 mod by_hand;
 mod catches;
+mod fold;
 mod limits;
 mod nodes;
 mod policies;
 mod random;
+mod refused;
 mod requires;
+mod wide;
 mod world;
 mod written;
 
