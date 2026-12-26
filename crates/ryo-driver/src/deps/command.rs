@@ -14,9 +14,9 @@ use super::git::Git;
 use super::graph::{Node, walk};
 use super::lock::{Entry, LOCK_FILE, Lock};
 use super::resolve::{Resolver, Trouble};
-use super::store;
+use super::store::{self, At};
 use super::verify::{Locked, read_lock};
-use crate::check::{About, DiskLayer, FileLayer, read_package_file};
+use crate::check::{About, DiskLayer, read_package_file};
 use crate::command::{Console, Exit, count};
 use ryo_base::render::{TerminalOptions, terminal_string};
 use ryo_base::{Diagnostic, SourceDb, sort_diagnostics};
@@ -105,9 +105,11 @@ fn resolve(
     if missing || !outline.dependencies_complete || outline.name.is_none() {
         return refuse(diagnostics, &sources, console).map_err(Trouble::Console);
     }
-    let lock = match read_lock(&package, &mut sources)? {
-        Locked::None => None,
-        Locked::Read(lock) => Some(lock),
+    // Of the old lock the bytes are what counts in the end. They are those that
+    // were read here: whoever changes the file from now on is not overwritten.
+    let (lock, old) = match read_lock(&package, &mut sources)? {
+        Locked::None => (None, None),
+        Locked::Read(lock, bytes) => (Some(lock), Some(bytes)),
         Locked::Wrong(report) => {
             return refuse(vec![report], &sources, console).map_err(Trouble::Console);
         }
@@ -118,15 +120,6 @@ fn resolve(
         console.say(&sentence).map_err(Trouble::Console)?;
         return Ok(Exit::Failed);
     }
-    let old = match &lock {
-        // The bytes are what counts: the sources may have changed the text.
-        Some(_) => Some(
-            package
-                .read(LOCK_FILE)
-                .map_err(crate::check::CheckError::Lock)?,
-        ),
-        None => None,
-    };
 
     let mut resolver = Resolver {
         root,
@@ -160,13 +153,21 @@ fn resolve(
         None => !new.entries().is_empty(),
         Some(old) => old != text.as_bytes(),
     };
-    if is_new && !options.frozen {
+    let lock = if !is_new {
+        "`ryo.lock` is as it was"
+    } else if options.frozen {
+        "`ryo.lock` would change"
+    } else {
         let path = root.join(LOCK_FILE);
-        store::replace(&path, old.as_deref(), text.as_bytes())
-            .map_err(|error| Trouble::Disk(store::DiskError { path, error }))?;
-    }
+        let written = store::replace(&path, old.as_deref(), text.as_bytes());
+        match written.at(&path).map_err(Trouble::Disk)? {
+            true => "`ryo.lock` was written",
+            false => "another run has written `ryo.lock` in the meantime",
+        }
+    };
     let say = |sentence: &str| console.say(sentence);
-    let done = report(&changes, new.entries().len(), is_new, options.frozen, say);
+    let is_refused = is_new && options.frozen;
+    let done = report(&changes, new.entries().len(), lock, is_refused, say);
     done.map_err(Trouble::Console)
 }
 
@@ -174,24 +175,19 @@ fn resolve(
 fn report(
     changes: &[String],
     packages: usize,
-    is_new: bool,
-    frozen: bool,
+    lock: &str,
+    is_refused: bool,
     mut say: impl FnMut(&str) -> io::Result<()>,
 ) -> io::Result<Exit> {
     changes.iter().try_for_each(|change| say(change))?;
     let packages = count(packages, "package");
-    if is_new && frozen {
+    if is_refused {
         say(&format!(
-            "ryo deps: `{LOCK_FILE}` would change, and `--frozen` does not allow it: run \
-             `ryo deps`, and commit the file"
+            "ryo deps: {lock}, and `--frozen` does not allow it: run `ryo deps`, and commit the \
+             file"
         ))?;
         return Ok(Exit::Refused);
     }
-    let lock = if is_new {
-        "`ryo.lock` was written"
-    } else {
-        "`ryo.lock` is as it was"
-    };
     say(&format!("{packages}: {lock}"))?;
     Ok(Exit::Good)
 }

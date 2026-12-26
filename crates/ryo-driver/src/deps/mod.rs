@@ -79,6 +79,7 @@ mod library;
 mod listing;
 mod lock;
 mod resolve;
+mod said;
 pub mod sha256;
 mod source;
 mod store;

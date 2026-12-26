@@ -1,12 +1,13 @@
 //! `ryo deps` with repositories made by git, and with programs that only call
-//! themselves so (§25.5). Nothing here leaves the machine: every address
-//! begins with `file://`.
+//! themselves so (§25.5). Nothing here leaves the machine: an address begins
+//! with `file://`, or the configuration leads it to a port of this machine
+//! where nobody listens, or no true git is asked for it.
 
 use ryo_driver::check::{DiskLayer, FileLayer, check_at};
 use ryo_driver::command::{Console, Exit};
 use ryo_driver::deps::command::{Options, run_with};
-use ryo_driver::deps::contents_hash;
 use ryo_driver::deps::git::Git;
+use ryo_driver::deps::{MAX_PACKAGES, contents_hash};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -498,6 +499,36 @@ fn what_is_no_file_is_refused_by_its_path() {
     );
 }
 
+/// A system that cannot hold both directories would mix them up, though git
+/// has no trouble with them.
+#[test]
+fn directories_that_differ_only_in_case_are_refused() {
+    let place = Place::new();
+    place.library("icons");
+    let at = place.at("icons");
+    let blob = git(&at, &["rev-parse", "HEAD:main.ryo"]);
+    let add = |path: &str| {
+        let what = format!("100644,{blob},{path}");
+        git(&at, &["update-index", "--add", "--cacheinfo", &what]);
+        git(&at, &["commit", "--quiet", "--message=x"]);
+        git(&at, &["tag", "--force", "v2"]);
+    };
+    place.depend_on(&place.by_tag("icons", "v2"));
+    add("set/A/x");
+    add("set/A/y");
+    place.resolved();
+    let lock = place.lock();
+    add("set/a/z");
+    let (exit, said) = place.update(&["icons"]);
+    assert_eq!(exit, Exit::Refused, "{said}");
+    assert!(said.contains("DEP0014"), "{said}");
+    assert!(
+        said.contains("`set/a/z`") && said.contains("`set/A`"),
+        "{said}"
+    );
+    assert_eq!(place.lock(), lock);
+}
+
 /// The files are those of the commit, whatever the attributes would make of
 /// them.
 #[test]
@@ -633,11 +664,20 @@ fn a_package_that_is_none_is_refused() {
 // ---------------------------------------------------------------------------
 // The user's machine.
 
+/// A program for the shell.
+///
+/// Another process writes it. If this one did, a program that another test
+/// starts at that moment would inherit the open file for an instant, and the
+/// system runs no program that somebody has open for writing.
 #[cfg(unix)]
 fn script(path: &Path, text: &str) -> OsString {
-    use std::os::unix::fs::PermissionsExt;
-    write(path, format!("#!/bin/sh\n{text}"));
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let written = Command::new("sh")
+        .args(["-c", "printf %s \"$2\" > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .arg(format!("#!/bin/sh\n{text}"))
+        .status();
+    assert!(written.unwrap().success());
     path.into()
 }
 
@@ -835,15 +875,22 @@ fn a_git_that_does_not_end_is_stopped() {
         format!("case \"$*\" in *\"{call}\"*) {what};; esac\nexec git \"$@\"\n")
     };
     for (text, expected) in [
-        ("exec sleep 30\n".to_owned(), "stopped after"),
-        ("sleep 30 &\nwait\n".to_owned(), "stopped after"),
-        (instead_of(" fetch ", "exec sleep 30"), "stopped after"),
-        (instead_of("cat-file", "exec sleep 30"), "stopped after"),
+        ("exec sleep 60\n".to_owned(), "stopped after"),
+        ("sleep 60 &\nwait\n".to_owned(), "stopped after"),
+        (instead_of(" fetch ", "exec sleep 60"), "stopped after"),
+        (instead_of("cat-file", "exec sleep 60"), "stopped after"),
         (instead_of("cat-file", "exec cat"), "it has no file"),
         (instead_of("cat-file", "exit 3"), "exit status: 3"),
+        (
+            instead_of(
+                "cat-file",
+                "read id; echo \"$id blob 26\"; printf '%027d\\n' 0; exec cat",
+            ),
+            "is longer than it said",
+        ),
         (instead_of("cat-file", "exec yes >&2"), "bytes of errors"),
         (
-            instead_of(" fetch ", "yes 'last words' >&2"),
+            instead_of(" fetch ", "yes 'error: last words' >&2"),
             "bytes of errors",
         ),
         (instead_of("ls-tree", "exec yes"), "more than is taken"),
@@ -855,13 +902,19 @@ fn a_git_that_does_not_end_is_stopped() {
             "something else",
         ),
         (
-            instead_of(" fetch ", "echo nothing to say; echo why >&2; exit 7"),
-            "why",
+            instead_of(
+                " fetch ",
+                "echo nothing to say; echo 'fatal: why' >&2; exit 7",
+            ),
+            "fatal: why",
         ),
     ] {
         let mut git = alone();
         git.program = script(&place.at("git"), &text);
-        git.limits.call = Duration::from_millis(1500);
+        // The others end by themselves, however slow this machine is.
+        if expected == "stopped after" {
+            git.limits.call = Duration::from_millis(1500);
+        }
         git.limits.listing = 64 << 10;
         let started = Instant::now();
         let (exit, said) = place.deps_with(&git, &Options::default());
@@ -872,13 +925,74 @@ fn a_git_that_does_not_end_is_stopped() {
         };
         assert_eq!(exit, expected_exit, "{text}: {said}");
         assert!(said.contains(expected), "{text}: {said}");
-        assert!(started.elapsed() < Duration::from_secs(10), "{text}");
+        assert!(started.elapsed() < Duration::from_secs(30), "{text}");
         assert_eq!(place.lock(), None);
     }
     // And one that is not there at all.
     let (exit, said) = place.deps_with(&no_git(), &Options::default());
     assert_eq!(exit, Exit::Failed);
     assert!(said.contains("there-is-no-such-git"), "{said}");
+}
+
+/// A server that sends for ever is stopped by what is on the disk by then, and
+/// long before its time is over.
+#[cfg(unix)]
+#[test]
+fn what_is_fetched_is_weighed_while_it_comes() {
+    let place = Place::new();
+    place.depend_on(&place.by_tag("icons", "v1"));
+    let mut git = alone();
+    let text = "for last; do :; done\n\
+                case \"$*\" in *\" fetch \"*) ;; *) mkdir -p \"$last\"; exit;; esac\n\
+                head -c 300000 /dev/zero > \"${1#--git-dir=}/pack\"\nexec sleep 60\n";
+    git.program = script(&place.at("git"), text);
+    git.limits.fetched = 200_000;
+    git.limits.call = Duration::from_secs(20);
+    let (exit, said) = place.deps_with(&git, &Options::default());
+    assert_eq!(exit, Exit::Failed, "{said}");
+    assert!(said.contains("more than 200000 bytes"), "{said}");
+}
+
+/// Where nobody answers in time, there is no use in asking for the tag too.
+#[cfg(unix)]
+#[test]
+fn a_server_that_does_not_answer_is_asked_once() {
+    let place = Place::new();
+    place.library("icons");
+    place.depend_on(&place.by_tag("icons", "v1"));
+    place.resolved();
+    let lock = place.lock();
+    fs::remove_dir_all(place.root().join(".ryo")).unwrap();
+    let asked = |what: &str, time: Duration| {
+        let log = place.at("log");
+        let _ = fs::remove_file(&log);
+        let mut git = alone();
+        let text = format!(
+            "case \"$*\" in *\" fetch \"*) echo >> '{}';; *) exit;; esac\n\
+             case \"$*\" in {what};; esac\n",
+            log.display()
+        );
+        git.program = script(&place.at("git"), &text);
+        git.limits.call = time;
+        let (exit, said) = place.deps_with(&git, &Options::default());
+        assert_eq!(exit, Exit::Failed, "{said}");
+        assert_eq!(place.lock(), lock);
+        (fs::read_to_string(&log).unwrap().lines().count(), said)
+    };
+    // The time is enough for the calls before this one on a slow machine too.
+    let short = Duration::from_secs(4);
+    let (times, said) = asked("*) exec sleep 60", short);
+    assert_eq!(times, 1, "{said}");
+    assert!(said.contains("stopped after"), "{said}");
+    // One that says no may still give the tag, or not answer that time.
+    let no = "*) echo 'fatal: no' >&2; exit 128";
+    let (times, said) = asked(&format!("*refs/tags*) exec sleep 60;; {no}"), short);
+    assert_eq!(times, 2, "{said}");
+    assert!(said.contains("stopped after"), "{said}");
+    assert!(!said.contains("the tag `v1` cannot"), "{said}");
+    let (times, said) = asked(no, Duration::from_secs(120));
+    assert_eq!(times, 2, "{said}");
+    assert!(said.contains("the tag `v1` cannot be fetched"), "{said}");
 }
 
 #[test]
@@ -903,6 +1017,31 @@ fn a_repository_that_is_too_large_is_not_fetched() {
     place.resolved();
 }
 
+/// A package that is refused has cost as much as one that is taken, so that
+/// nobody can keep this going with ever more of them.
+#[cfg(unix)]
+#[test]
+fn what_is_refused_counts_as_fetched() {
+    let place = Place::new();
+    let many = MAX_PACKAGES + 3;
+    let many =
+        (0..many).map(|nth| format!("a{nth} = {{ git = \"file:///a/{nth}\", tag = \"v\" }}\n"));
+    place.depend_on(&many.collect::<String>());
+    // Each has one commit without a file, so that there is no package in it.
+    let text = format!(
+        "case \"$*\" in *rev-parse*) echo {};; esac\n",
+        "0".repeat(40)
+    );
+    let mut git = alone();
+    git.program = script(&place.at("git"), &text);
+    let (exit, said) = place.deps_with(&git, &Options::default());
+    assert_eq!(exit, Exit::Refused, "{said}");
+    let count = |what: &str| said.matches(what).count();
+    assert_eq!(count("fetching `file:///a/"), MAX_PACKAGES);
+    assert_eq!(count("[CFG0009]"), MAX_PACKAGES);
+    assert_eq!(count("[DEP0016]"), 3);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_link_in_place_of_the_store_stops_it() {
@@ -920,6 +1059,168 @@ fn a_link_in_place_of_the_store_stops_it() {
             .next()
             .is_none()
     );
+}
+
+/// The same if the link comes while git is at work, whatever git makes of it.
+#[cfg(unix)]
+#[test]
+fn a_link_that_comes_in_between_stops_it() {
+    let at_the_files = |moved: &str| {
+        format!(
+            "case \"$*\" in *cat-file*) swap; shift; \
+             exec git --git-dir=$(echo {moved}/new-*/git) \"$@\";; esac\nexec git \"$@\"\n"
+        )
+    };
+    let behind = |call: &str| {
+        format!("git \"$@\"; code=$?; case \"$*\" in *\"{call}\"*) swap;; esac; exit $code\n")
+    };
+    let while_it_writes = "case \"$*\" in *cat-file*) swap;; esac\nexec git \"$@\"\n";
+    for (what, text) in [
+        (".ryo", at_the_files("\"$root/moved\"")),
+        (".ryo", behind("init ")),
+        (".ryo", behind(" fetch ")),
+        (".ryo", behind(" rev-parse ")),
+        (".ryo", behind(" ls-tree ")),
+        (".ryo/deps", behind(" fetch ")),
+        (".ryo/deps", while_it_writes.to_owned()),
+    ] {
+        let place = Place::new();
+        place.library("icons");
+        place.depend_on(&place.by_tag("icons", "v1"));
+        fs::create_dir(place.at("elsewhere")).unwrap();
+        let text = format!(
+            "root='{}'\nlog='{}'\nswap() {{ mv \"$root/{what}\" \"$root/moved\"; \
+             ln -s '{}' \"$root/{what}\"; }}\n\
+             if [ -e \"$root/moved\" ]; then echo \"$*\" >> \"$log\"; fi\n{text}",
+            place.root().display(),
+            place.at("log").display(),
+            place.at("elsewhere").display(),
+        );
+        let mut git = alone();
+        git.program = script(&place.at("git"), &text);
+        let (exit, said) = place.deps_with(&git, &Options::default());
+        assert_eq!(exit, Exit::Failed, "{text}: {said}");
+        assert!(
+            said.contains(&format!("{what}`: it is a link")),
+            "{text}: {said}"
+        );
+        assert!(snapshot(&place.at("elsewhere")).is_empty(), "{text}");
+        assert!(!place.at("log").exists(), "git was asked again: {text}");
+        assert_eq!(place.lock(), None);
+    }
+}
+
+/// No message shows what the configuration of the user puts in the place of
+/// an address.
+#[cfg(unix)]
+#[test]
+fn what_git_says_hides_the_addresses_of_the_user() {
+    let place = Place::new();
+    place.depend_on("a = { git = \"https://git.example/team/a.git\", tag = \"v1\" }");
+    let with = |change: &dyn Fn(&mut Git)| {
+        let mut git = alone();
+        change(&mut git);
+        let (exit, said) = place.deps_with(&git, &Options::default());
+        assert_eq!(exit, Exit::Failed, "{said}");
+        assert!(!said.contains("S3CRET"), "{said}");
+        assert!(said.contains("`https://git.example/team/a.git`"), "{said}");
+        said
+    };
+    // Nobody listens at such an address, so that nothing is ever sent.
+    for instead in [
+        "https://me:S3CRET@localhost:1/",
+        "https://S3CRET@localhost:1/",
+        "https://me:a/S3CRET@localhost:1/",
+        "https://me:a@S3CRET@localhost:1/",
+        "https://me:S3CRET%0a@localhost:1/",
+        "https://localhost:1/S3CRET/",
+        "https://localhost:1/me@S3CRET/",
+        "https://localhost:1/it's/S3CRET/",
+        "https://localhost:1/a?name=my key&token=S3CRET&p=",
+        "https://S3CRET/more@localhost:1/",
+        "https://localhost:1/a?key=S3CRET&of=",
+    ] {
+        let configuration = place.at("configuration");
+        let text = format!(
+            "[url \"{instead}\"]\n\tinsteadOf = https://git.example/\n\
+             [http]\n\tproxy =\n"
+        );
+        write(&configuration, text);
+        with(&|git| {
+            let global = ("GIT_CONFIG_GLOBAL".into(), configuration.clone().into());
+            git.environment.push(global);
+        });
+    }
+    // What was cut off may be a password without its end.
+    let text = "printf 'fatal: why\\nfatal: at ' >&2; while :; do printf S3CRET >&2; done\n";
+    let said = with(&|git| git.program = script(&place.at("git"), text));
+    assert!(said.contains("bytes of errors\n  fatal: why\n"), "{said}");
+    // Others can say anything: a server that knows a token, a shell that names
+    // the whole command of a helper.
+    let text = "cat >&2 <<END\nremote: no https://localhost/S3CRET/a here\n\
+                f() { echo password=S3CRET; }; f get: not found\nfatal: no\nEND\nexit 128\n";
+    let said = with(&|git| git.program = script(&place.at("git"), text));
+    let shown = "\n  remote: no https://localhost/… here\n  fatal: no\n  (lines ";
+    assert!(said.contains(shown), "{said}");
+}
+
+/// What counts is what is on the disk in the end, and not what git said.
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_not_kept_as_it_is_is_no_copy() {
+    let place = Place::new();
+    place.library("icons");
+    place.depend_on(&place.by_tag("icons", "v1"));
+    let mut git = alone();
+    let text = "case \"$*\" in *cat-file*) git \"$@\"; echo >> \"${1#--git-dir=}/../files/main.ryo\";; \
+                *) exec git \"$@\";; esac\n";
+    git.program = script(&place.at("git"), text);
+    let (exit, said) = place.deps_with(&git, &Options::default());
+    assert_eq!(exit, Exit::Failed, "{said}");
+    assert!(said.contains("does not keep the files"), "{said}");
+    assert_eq!(place.lock(), None);
+    let copies = fs::read_dir(place.root().join(".ryo/deps")).unwrap();
+    assert_eq!(copies.count(), 0);
+}
+
+/// Two runs at once in one application: the one that ends last finds what it
+/// was about to write.
+#[cfg(unix)]
+#[test]
+fn another_run_can_be_faster() {
+    let place = Place::new();
+    place.library("icons");
+    place.depend_on(&place.by_tag("icons", "v1"));
+    place.resolved();
+    let lock = place.lock().unwrap();
+    let (theirs, ours) = (place.at("theirs"), place.root().join("ryo.lock"));
+    let text = format!(
+        "case \"$*\" in *ls-tree*) cp '{}' '{}';; esac\nexec git \"$@\"\n",
+        theirs.display(),
+        ours.display()
+    );
+    let mut git = alone();
+    git.program = script(&place.at("git"), &text);
+    let old = [None, Some(format!("{HEAD}# old\n"))];
+    for old in &old {
+        for (written, expected) in [
+            (&lock, Exit::Good),
+            // This one has resolved something else, and is not overwritten.
+            (&format!("{HEAD}# theirs\n"), Exit::Failed),
+        ] {
+            fs::remove_dir_all(place.root().join(".ryo")).unwrap();
+            fs::remove_file(&ours).unwrap();
+            if let Some(old) = old {
+                write(&ours, old);
+            }
+            write(&theirs, written);
+            let (exit, said) = place.deps_with(&git, &Options::default());
+            assert_eq!(exit, expected, "{said}");
+            let is_told = said.contains("another run has written `ryo.lock`");
+            assert_eq!(is_told, expected == Exit::Good, "{said}");
+            assert_eq!(place.lock().unwrap(), *written);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -982,6 +1283,38 @@ fn a_revision_with_another_hash_is_refused_with_both() {
     let (exit, _) = place.update(&["icons"]);
     assert_eq!(exit, Exit::Good);
     assert_eq!(place.locked("icons", "hash"), right);
+}
+
+/// An entry with the name of another package is no entry of this one.
+#[test]
+fn a_package_with_another_name_than_its_entry_is_refused() {
+    let place = Place::new();
+    place.library("icons");
+    write(&place.at("ui/ryo.toml"), library("ui", ""));
+    let icons = place.by_tag("icons", "v1");
+    place.depend_on(&(icons + "ui = { path = \"../ui\" }\n"));
+    place.resolved();
+    let right = place.lock().unwrap();
+    let of_icons = right.replace("name = \"icons\"", "name = \"signs\"");
+    let of_ui = right.replace("name = \"ui\"", "name = \"view\"");
+    for (lock, run) in [
+        (&of_icons, &Place::deps as &dyn Fn(&Place) -> _),
+        (&of_icons, &Place::frozen),
+        (&of_ui, &Place::frozen),
+    ] {
+        write(&place.root().join("ryo.lock"), lock);
+        assert_eq!(place.check(), ["R-25.5-2"]);
+        let (exit, said) = run(&place);
+        assert_eq!(exit, Exit::Refused, "{said}");
+        assert_eq!(said.matches("[DEP0018]").count(), 1, "{said}");
+        assert_eq!(place.lock().as_ref(), Some(lock));
+    }
+    // A directory is what it is by now, and a repository if somebody asks.
+    assert_eq!(place.deps().0, Exit::Good);
+    assert_eq!(place.lock().as_ref(), Some(&right));
+    write(&place.root().join("ryo.lock"), &of_icons);
+    assert_eq!(place.update(&["signs"]).0, Exit::Good);
+    assert_eq!(place.lock(), Some(right));
 }
 
 /// A run that is stopped at the second package keeps the first one, and the
@@ -1228,6 +1561,30 @@ fn two_sources_of_one_package_are_refused() {
     let first = said.find("../ui/ryo.toml").expect(&said);
     assert!(said[first..].contains("this is `icons` already"), "{said}");
     assert_eq!(place.lock(), None);
+}
+
+/// Of two sources of one name, the one that is nearer to the application has
+/// it, whichever way comes first by name.
+#[test]
+fn the_nearer_source_has_the_name() {
+    let far = |name: &str| format!("{name} = {{ path = \"../{name}\" }}\n");
+    for (near, way) in [("a", "b"), ("b", "a")] {
+        let place = Place::new();
+        for (at, name) in [("one", "icons"), ("two", "icons")] {
+            write(&place.at(&format!("{at}/ryo.toml")), library(name, ""));
+        }
+        for (package, dependencies) in [(near, far("one")), (way, far("c")), ("c", far("two"))] {
+            let toml = library(package, &dependencies);
+            write(&place.at(&format!("{package}/ryo.toml")), toml);
+        }
+        place.depend_on(&[far("a"), far("b")].concat());
+        let (exit, said) = place.deps();
+        assert_eq!(exit, Exit::Refused, "{said}");
+        assert_eq!(said.matches("[DEP0020]").count(), 1, "{said}");
+        let refused = said.find("../c/ryo.toml:7:1").expect(&said);
+        let related = said.find(&format!("../{near}/ryo.toml:7:1")).expect(&said);
+        assert!(refused < related, "{said}");
+    }
 }
 
 #[test]

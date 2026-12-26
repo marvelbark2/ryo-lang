@@ -529,6 +529,19 @@ fn a_path_that_not_every_system_holds_is_refused() {
             "{message}"
         );
     }
+    // Neither does every system hold two directories that differ only in case,
+    // though no two files of them do.
+    let two = |path: &str| {
+        World::of(here)
+            .directory("ui", "vendor/ui", &ui())
+            .file("vendor/ui/Forms/x", "")
+            .file(path, "")
+    };
+    let message = two("vendor/ui/forms/y").refused("R-25.5-2", "ryo.toml", "ui");
+    assert!(
+        message.contains("`forms/y`") && message.contains("`Forms`"),
+        "{message}"
+    );
     // What does not count is not judged.
     World::of(here)
         .directory("ui", "vendor/ui", &ui())
@@ -718,6 +731,15 @@ fn a_circle_is_refused_where_it_is_closed() {
         .map(|one| one.package)
         .collect();
     assert_eq!(places, [Some(2), Some(3), Some(4), None, Some(4)]);
+
+    // What only leads to a circle is no part of it.
+    let world = World::of("a = { path = \"v/a\" }")
+        .directory("a", "v/a", &toml("a", &["b"]))
+        .directory("b", "v/b", &toml("b", &["c"]))
+        .directory("c", "v/c", &toml("c", &["d"]))
+        .directory("d", "v/d", &toml("d", &["c"]));
+    let message = world.refused("R-25.5-1", "./v/d/ryo.toml", "c");
+    assert!(message.ends_with("circle: `c`, `d`, `c`"), "{message}");
 }
 
 /// A chain that would take a deep stack.

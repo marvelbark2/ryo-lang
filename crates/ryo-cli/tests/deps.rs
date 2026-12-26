@@ -143,6 +143,55 @@ fn what_is_fetched_can_be_checked() {
     assert_eq!(place.lock(), lock);
 }
 
+/// The directory beside the application is there for both commands, and what is
+/// changed in it is seen by the check.
+#[test]
+fn a_directory_beside_the_application_is_reached() {
+    let place = Place::with_two();
+    place.depend_on("icons = { path = \"../icons\" }");
+    write(
+        &place.root().join("main.ryo"),
+        "fn f() -> int { icons.one() }\n",
+    );
+    assert_eq!(place.told(&["deps"]).0, 0);
+    let (code, err) = place.told(&["check"]);
+    assert_eq!(code, 0, "{err}");
+    write(&place.0.path().join("icons/more.ryo"), "");
+    let (code, err) = place.told(&["check"]);
+    assert_eq!(code, 1, "{err}");
+    assert!(err.contains("the contents of `../icons`"), "{err}");
+    assert_eq!(err.matches("sha256:").count(), 2, "{err}");
+}
+
+/// Runs at once in one application do not hinder each other: whoever ends last
+/// finds in `ryo.lock` what it was about to write.
+#[test]
+fn runs_at_once_all_end_well() {
+    let place = Place::with_two();
+    let runs = std::iter::repeat_with(|| {
+        let mut command = place.command(&["deps"]);
+        command.stdout(Stdio::null()).stderr(Stdio::piped());
+        command.spawn().expect("the program starts")
+    });
+    let runs: Vec<_> = runs.take(4).collect();
+    for run in runs {
+        let output = run.wait_with_output().expect("it ends");
+        let (code, err) = ended(&output);
+        assert_eq!(code, 0, "{err}");
+    }
+    // Nobody leaves anything behind.
+    for (directory, expected) in [
+        ("", &[".ryo", "main.ryo", "ryo.lock", "ryo.toml"][..]),
+        (".ryo", &[".gitignore", "deps"]),
+    ] {
+        let left = fs::read_dir(place.root().join(directory)).expect("a directory");
+        let mut left: Vec<_> = left.map(|one| one.expect("an entry").file_name()).collect();
+        left.sort();
+        assert_eq!(left, expected);
+    }
+    assert_eq!(place.told(&["check"]).0, 0);
+}
+
 #[test]
 fn update_can_be_given_twice() {
     let place = Place::with_two();

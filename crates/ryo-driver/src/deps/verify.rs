@@ -18,12 +18,13 @@ use std::{fs, io};
 pub(super) enum Locked {
     /// There is no such file.
     None,
-    Read(Lock),
+    /// What it says, and the bytes that say so.
+    Read(Lock, Vec<u8>),
     /// It cannot be used, and this is the report about it.
     Wrong(Diagnostic),
 }
 
-/// Reads the lock of the application that `package` holds.
+/// Reads the lock of the application that `package` holds, and that once.
 pub(super) fn read_lock(
     package: &dyn FileLayer,
     sources: &mut SourceDb,
@@ -36,7 +37,7 @@ pub(super) fn read_lock(
     let is_text = str::from_utf8(&bytes).is_ok();
     // What the sources say of bytes that are no text is about source files.
     let file = sources
-        .load(LOCK_FILE, bytes)
+        .load(LOCK_FILE, bytes.clone())
         .map_err(CheckError::Source)?
         .file;
     if !is_text {
@@ -44,7 +45,7 @@ pub(super) fn read_lock(
         return Ok(Locked::Wrong(unusable(at, "it is no UTF-8")));
     }
     Ok(match Lock::read(sources.file(file).text(), file) {
-        Ok(lock) => Locked::Read(lock),
+        Ok(lock) => Locked::Read(lock, bytes),
         Err(report) => Locked::Wrong(report),
     })
 }
@@ -113,7 +114,7 @@ impl Supply for Verified<'_> {
         let lock = match &self.lock {
             Locked::Wrong(_) => return Ok(Supplied::Silent),
             Locked::None => None,
-            Locked::Read(lock) => Some(lock),
+            Locked::Read(lock, _) => Some(lock),
         };
         let entry = match entry_of(lock, source) {
             Ok(entry) => entry,
@@ -280,5 +281,36 @@ pub(super) fn trouble(source: &Source, (path, error): Unreadable) -> CheckError 
         source: source.to_string(),
         path,
         error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    /// What is compared with the file later is what was read here, not what
+    /// the file held a moment after.
+    #[test]
+    fn the_lock_comes_with_its_own_bytes() {
+        /// A file that somebody changes all the time.
+        struct Changing(Cell<u8>);
+        impl FileLayer for Changing {
+            fn list(&self, _: &mut dyn FnMut(&str) -> bool) -> io::Result<Vec<String>> {
+                Ok(vec![LOCK_FILE.to_owned()])
+            }
+            fn read(&self, _: &str) -> io::Result<Vec<u8>> {
+                self.0.set(self.0.get() + 1);
+                Ok(format!("version = 1\r\n# {}\r\n", self.0.get()).into_bytes())
+            }
+        }
+        let mut sources = SourceDb::new();
+        match read_lock(&Changing(Cell::new(0)), &mut sources).unwrap() {
+            Locked::Read(lock, bytes) => {
+                assert!(lock.entries().is_empty());
+                assert_eq!(bytes, b"version = 1\r\n# 1\r\n");
+            }
+            _ => panic!("it can be used"),
+        }
     }
 }

@@ -12,6 +12,9 @@
 //! it once git has been stopped, for a helper that git has started may keep
 //! the pipe open.
 //!
+//! What git says of a mistake is shown, but not all of it: it can hold what
+//! the user's configuration says (`said.rs`).
+//!
 //! Rejected: *a crate that speaks the protocol*, which would have to learn
 //! about the credentials, keys and proxies that git knows already; *a
 //! checkout* or *`git archive`*, which run filters and heed attributes, so
@@ -20,6 +23,7 @@
 //! need not agree with the first; *a clone with its history*, which is large
 //! and says nothing more.
 
+use super::said::{SSH, shown};
 use super::source::Reach;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -97,7 +101,7 @@ const SETTINGS: [&str; 10] = [
 const SET: [(&str, &str); 5] = [
     ("GIT_TERMINAL_PROMPT", "0"),
     ("GIT_ASKPASS", ""),
-    ("GIT_SSH_COMMAND", "ssh -oBatchMode=yes -oConnectTimeout=20"),
+    ("GIT_SSH_COMMAND", SSH),
     ("GIT_NO_REPLACE_OBJECTS", "1"),
     ("LC_ALL", "C"),
 ];
@@ -118,6 +122,10 @@ const SHORT_GRACE: Duration = Duration::from_millis(200);
 /// How many of the last lines of the errors are shown.
 const LINES: usize = 12;
 
+/// Is shown in place of lines that are not.
+const LEFT_OUT: &str = "(lines that are not known to be of git are left out: they can hold a \
+     password)";
+
 /// Why git did not do what it was asked to.
 #[derive(Debug, Clone)]
 pub struct GitError {
@@ -128,7 +136,9 @@ pub struct GitError {
 }
 
 impl GitError {
-    /// The last lines that git wrote to its errors.
+    /// The last lines that git wrote to its errors, as far as they can be
+    /// shown: without lines that are not known to be its own, and without what
+    /// an address holds besides its host.
     #[must_use]
     pub fn lines(&self) -> &[String] {
         &self.lines
@@ -470,14 +480,21 @@ impl Running {
         let heard = self.errors.heard();
         let text = String::from_utf8_lossy(&heard.bytes);
         // A line that is written over and over ends in a carriage return.
-        let lines = text
-            .split(['\n', '\r'])
-            .filter(|line| !line.trim().is_empty());
-        let lines: Vec<&str> = lines.collect();
+        let lines = text.split(['\n', '\r']);
+        let mut lines: Vec<&str> = lines.map(str::trim_end).collect();
+        if heard.too_much {
+            // It was cut somewhere, and maybe in the middle of a password.
+            lines.pop();
+        }
+        lines.retain(|line| !line.is_empty());
         let last = &lines[lines.len().saturating_sub(LINES)..];
+        let mut lines: Vec<String> = last.iter().filter_map(|line| shown(line)).collect();
+        if lines.len() < last.len() {
+            lines.push(LEFT_OUT.to_owned());
+        }
         GitError {
             what,
-            lines: last.iter().map(|line| line.trim_end().to_owned()).collect(),
+            lines,
             status: None,
         }
     }

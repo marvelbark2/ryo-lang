@@ -5,9 +5,13 @@
 //! - **All files count but those of a few tools** ([`LEFT_OUT`]). So the hash
 //!   says something of the assets and the migrations too, and nobody has to
 //!   know what `ryo.toml` says to compute it.
-//! - **A path is taken if every system can hold it** as it is, and next to the
-//!   others: a hash that is right on one machine and cannot be on another
-//!   would be no use in a file that is shared.
+//! - **A path is refused if some system is known to change it**, to mix it up
+//!   with another one or to lead elsewhere with it ([`judge`]): a hash that is
+//!   right on one machine and cannot be on another would be no use in a file
+//!   that is shared. The list is not whole. Windows has names that it takes for
+//!   devices, and some disks take two ways to write `é` for one name. A fetched
+//!   package with such files fails there when it is stored, for what was
+//!   written is read back and hashed.
 //! - **The files are read once** ([`read`]). What is hashed is what
 //!   everybody gets who asks for one of them later, whatever happens on the
 //!   disk by then.
@@ -147,7 +151,8 @@ pub(super) fn judge(paths: &[String]) -> Result<(), ContentsError> {
     }
     // Two that differ only in case are one text here. `/` is the first of all
     // characters here, so that what is below a directory follows right behind
-    // the file that has its name.
+    // the file that has its name, and so that all that is below it stands
+    // together, however each path writes the name.
     let fold = |one: char| match one {
         '/' => "\0".to_owned(),
         // Upper case first: `ſ` and `s` have one, and so have `ς` and `σ`.
@@ -162,21 +167,45 @@ pub(super) fn judge(paths: &[String]) -> Result<(), ContentsError> {
         let [(first, a), (second, b)] = two else {
             continue;
         };
-        if let Some(rest) = second.strip_prefix(first.as_str())
-            && (rest.is_empty() || rest.starts_with('\0'))
-        {
-            let why = if rest.is_empty() {
-                format!("differs only in case from `{}`", a.escape_debug())
-            } else {
-                format!(
-                    "is in a directory whose name is that of the file `{}`",
-                    a.escape_debug()
-                )
-            };
-            return Err(refused(b, &why));
-        }
+        let why = match second.strip_prefix(first.as_str()) {
+            Some("") if a == b => "is listed twice".to_owned(),
+            Some("") => format!("differs only in case from `{}`", a.escape_debug()),
+            Some(rest) if rest.starts_with('\0') => format!(
+                "is in a directory whose name is that of the file `{}`",
+                a.escape_debug()
+            ),
+            _ => match other_case((first, a), (second, b)) {
+                Some(directory) => format!(
+                    "is in a directory whose name differs only in case from `{}`",
+                    directory.escape_debug()
+                ),
+                None => continue,
+            },
+        };
+        return Err(refused(b, &why));
     }
     Ok(())
+}
+
+/// The first directory on the way to `a` that `b` writes in another case, if
+/// there is one. Each path comes with what it is as one text whatever its
+/// case. The two are not one path, and neither is a directory of the other.
+fn other_case<'a>((first, a): (&str, &'a str), (second, b): (&str, &str)) -> Option<&'a str> {
+    let mut end = 0;
+    let same = first.split('\0').zip(second.split('\0'));
+    let written = a.split('/').zip(b.split('/'));
+    for ((first, second), (in_a, in_b)) in same.zip(written) {
+        if first != second {
+            return None;
+        }
+        end += in_a.len();
+        if in_a != in_b {
+            return Some(&a[..end]);
+        }
+        // The `/` behind it.
+        end += 1;
+    }
+    None
 }
 
 fn judge_one(path: &str) -> Result<(), &'static str> {
@@ -468,9 +497,15 @@ mod tests {
             ["ſ", "s"],
             // No directory holds both.
             ["a", "a/b"],
+            // Neither do two directories with names that differ only so.
+            ["A/x", "a/y"],
+            ["a/x", "A/y/z"],
+            ["q/A/x", "q/a/y"],
+            ["q/a/b/x", "q/a/B/y/z"],
+            ["ß/x", "SS/y"],
         ] {
             // Something that sorts between them as text.
-            for more in [&[][..], &["a-", "a!", "a!/z", "x/a-b"]] {
+            for more in [&[][..], &["a-", "a!", "a!/z", "x/a-b", "q-", "q/a-/x"]] {
                 let mut package = layer(&[(two[0], ""), (two[1], "")]);
                 more.iter().for_each(|path| package.insert(*path, ""));
                 let refused = list(&package);
@@ -486,9 +521,39 @@ mod tests {
             ["a/b", "ab"],
             ["a/b", "b/A"],
             ["a", "ä"],
+            ["a/x", "a/y"],
+            ["a/X", "a/y"],
+            ["A/x", "Ab/x"],
+            ["q/A/x", "p/a/y"],
+            ["q/A", "q/ab/A"],
         ] {
             list(&layer(&[(two[0], ""), (two[1], "")])).unwrap();
         }
+    }
+
+    /// Every directory of every path is looked at, whatever stands between
+    /// the two that clash.
+    #[test]
+    fn a_directory_has_one_way_to_be_written() {
+        let of = |paths: &[&str]| {
+            let mut paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
+            paths.sort_unstable();
+            match judge(&paths) {
+                Ok(()) => None,
+                Err(ContentsError::Path { path, why }) => Some(format!("{path} {why}")),
+                Err(other) => panic!("{other}"),
+            }
+        };
+        let why = "is in a directory whose name differs only in case from";
+        assert_eq!(of(&["A/x", "a/y"]), Some(format!("a/y {why} `A`")));
+        assert_eq!(of(&["Q/x/m", "Q/X/n"]), Some(format!("Q/X/n {why} `Q/x`")));
+        // What lies between them agrees with the one or with the other.
+        let many = ["a/b/1", "a/b/2", "a/b/c/3", "a/B/c/4", "a/b/d/5", "a/e"];
+        assert_eq!(of(&many), Some(format!("a/B/c/4 {why} `a/b`")));
+        // A character can become two, and the place in the path stays right.
+        assert_eq!(of(&["ß/Ü/x", "ß/ü/y"]), Some(format!("ß/ü/y {why} `ß/Ü`")));
+        assert_eq!(of(&["a/b/1", "a/b/2", "a/c/1", "b/b/1"]), None);
+        assert_eq!(of(&["a", "a"]), Some("a is listed twice".to_owned()));
     }
 
     #[test]

@@ -235,13 +235,16 @@ impl Resolver<'_, '_> {
         let store = self.store.as_ref().expect("it was opened for this source");
         let workplace = store.workplace()?;
         let reach = source::address(address).unwrap_or(Reach::Network);
-        let repository = self.git.init(workplace.repository(), reach)?;
+        let at_work = AtWork {
+            repository: self.git.init(workplace.repository(), reach)?,
+            workplace: &workplace,
+        };
         let locked = entry.and_then(|entry| entry.revision.as_deref());
-        let revision = match commit(&repository, source, address, pin, locked)? {
+        let revision = match commit(&at_work, source, address, pin, locked)? {
             Ok(revision) => revision,
             Err(fault) => return Ok(Err(fault)),
         };
-        let listed = repository.list(&revision)?;
+        let listed = at_work.repository()?.list(&revision)?;
         let items = match listing::read(&listed, true) {
             Ok(items) => items,
             Err(Bad::Form) => {
@@ -257,7 +260,7 @@ impl Resolver<'_, '_> {
                 return Ok(Err(Box::new(fault)));
             }
         };
-        let hash = write(&repository, &workplace, &items)?;
+        let hash = write(&at_work, &items)?;
         if let Some(entry) = entry
             && entry.hash != hash
         {
@@ -298,9 +301,24 @@ impl Resolver<'_, '_> {
     }
 }
 
+/// A repository in its workplace.
+struct AtWork<'a> {
+    workplace: &'a Workplace<'a>,
+    repository: Repository<'a>,
+}
+
+impl AtWork<'_> {
+    /// The repository, if it is still where it was made. If not, git would
+    /// find the settings of somebody else there.
+    fn repository(&self) -> Result<&Repository<'_>, Trouble> {
+        self.workplace.look().map_err(Trouble::Disk)?;
+        Ok(&self.repository)
+    }
+}
+
 /// Fetches the commit that is meant, and gives its id.
 fn commit(
-    repository: &Repository<'_>,
+    at_work: &AtWork<'_>,
     source: &Source,
     address: &str,
     pin: &Pin,
@@ -311,15 +329,15 @@ fn commit(
         (Some(revision), _) => revision,
         (None, Pin::Rev(revision)) => revision.as_str(),
         (None, Pin::Tag(name)) => {
-            repository.fetch(address, &tag(name))?;
-            return Ok(repository.revision()?.ok_or_else(|| {
+            at_work.repository()?.fetch(address, &tag(name))?;
+            return Ok(at_work.repository()?.revision()?.ok_or_else(|| {
                 let message = format!("{source} is no tag of a commit");
                 let hint = "name a tag that has a commit behind it";
                 Box::new(Fault::new(codes::DEP0007, message, hint))
             }));
         }
     };
-    if let Err(refused) = repository.fetch(address, wanted) {
+    if let Err(refused) = at_work.repository()?.fetch(address, wanted) {
         // Not every server gives a commit by its id. If the tag still leads to
         // it, there is another way.
         let Pin::Tag(name) = pin else {
@@ -328,8 +346,8 @@ fn commit(
         if !refused.has_answered() {
             return Err(refused.into());
         }
-        let why = match repository.fetch(address, &tag(name)) {
-            Ok(()) if repository.revision()?.as_deref() == Some(wanted) => {
+        let why = match at_work.repository()?.fetch(address, &tag(name)) {
+            Ok(()) if at_work.repository()?.revision()?.as_deref() == Some(wanted) => {
                 return Ok(Ok(wanted.to_owned()));
             }
             Ok(()) => format!("the tag `{name}` leads to another one by now"),
@@ -341,7 +359,7 @@ fn commit(
         );
         return Err(refused.because(&why).into());
     }
-    if repository.revision()?.as_deref() == Some(wanted) {
+    if at_work.repository()?.revision()?.as_deref() == Some(wanted) {
         return Ok(Ok(wanted.to_owned()));
     }
     let message = format!("`{wanted}` is not the id of a commit in {source}");
@@ -351,18 +369,16 @@ fn commit(
 }
 
 /// Writes the files of a commit, and gives the hash of what git said of them.
-fn write(
-    repository: &Repository<'_>,
-    workplace: &Workplace,
-    items: &[listing::Item],
-) -> Result<Digest, Trouble> {
+fn write(at_work: &AtWork<'_>, items: &[listing::Item]) -> Result<Digest, Trouble> {
     let wanted = items.iter().map(|one| (one.id.clone(), one.size)).collect();
     let mut lines = Lines::default();
-    repository.blobs(wanted, |nth, bytes| -> Result<(), Trouble> {
-        let path = &items[nth].path;
-        lines.add(path, &bytes);
-        workplace.write(path, &bytes).map_err(Trouble::Disk)
-    })?;
+    at_work
+        .repository()?
+        .blobs(wanted, |nth, bytes| -> Result<(), Trouble> {
+            let path = &items[nth].path;
+            lines.add(path, &bytes);
+            at_work.workplace.write(path, &bytes).map_err(Trouble::Disk)
+        })?;
     Ok(lines.finish())
 }
 
