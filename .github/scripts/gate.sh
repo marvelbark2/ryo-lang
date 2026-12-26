@@ -25,7 +25,9 @@
 #   miri [PART...]   cargo miri test for ryo-rt and ryo-vm, in the parts of
 #                    MIRI_PARTS (default: all; needs a nightly with miri); says
 #                    so plainly when no Miri test of a part ran, and fails when
-#                    none ran while its crate contains `unsafe` code
+#                    none ran while its crate contains `unsafe` code. When a
+#                    test ends its test program, the tests after it run by
+#                    themselves, so that one finding does not hide the next
 #   modes [MODE...]  the mode matrix over vm, vm-shadow, jit, built
 #   postgres         the test suite against a fresh PostgreSQL database; red
 #                    unless a test opened a connection to that database
@@ -165,7 +167,8 @@ test_totals() {
 }
 
 # Runs `cargo test` with the given extra arguments and reports the totals,
-# which it also leaves in TEST_PASSED, TEST_FAILED and TEST_IGNORED.
+# which it also leaves in TEST_PASSED, TEST_FAILED and TEST_IGNORED. The log
+# stays in the file TEST_LOG.
 cargo_test_reported() {
   local label=$1
   shift
@@ -174,7 +177,7 @@ cargo_test_reported() {
   log="$TMP_DIR/test.log"
   if run_logged "$log" "$@"; then status=0; else status=$?; fi
   read -r passed failed ignored < <(test_totals "$log")
-  TEST_PASSED=$passed TEST_FAILED=$failed TEST_IGNORED=$ignored
+  TEST_PASSED=$passed TEST_FAILED=$failed TEST_IGNORED=$ignored TEST_LOG=$log
   note "$label: $passed passed, $failed failed, $ignored ignored (cargo exit status $status)"
   return "$status"
 }
@@ -330,8 +333,66 @@ MIRI_LONG=(
   updates::an_update_changes_all_or_nothing
 )
 
+# The test programs of the cargo test log $1 that ended in the middle, one in a
+# line of three fields with a tab between them: what cargo says runs that
+# program again, the test that ended it, and those that had passed or were
+# ignored before. One that had failed is not among them: its message is
+# printed at the end of a program, so it has to run once more.
+cut_off_tests() {
+  awk '{ gsub(/\033\[[0-9;]*m/, "") }
+       /^ *(Running|Doc-tests) / { last = ""; done = ""; whole = 0 }
+       /^test result:/ { whole = 1; next }
+       /^test .* \.\.\. / {
+         at = index($0, " ... ")
+         last = substr($0, 6, at - 6)
+         sub(/ - should panic$/, "", last)
+         if (substr($0, at + 5) ~ /^(ok|ignored)/) done = done " " last
+       }
+       /^error: (doc)?test failed, to rerun pass `/ {
+         if (!whole && last != "") {
+           split($0, part, "`")
+           printf "%s\t%s\t%s\n", part[2], last, substr(done, 2)
+         }
+       }' "$1"
+}
+
+# Miri ends the whole test program at the first undefined behaviour, and no
+# test after that one runs. So that one finding does not hide the next, this
+# runs the others, for each program that ended so in log $2, with toolchain $1
+# and the same further arguments. It changes nothing about the job: that has
+# failed already. The tests in the documentation have names that cargo cannot
+# be given, so for them it only says what is missing.
+miri_after_the_end() {
+  local tc=$1 log=$2 line rest ended past name program skipped
+  shift 2
+  while IFS= read -r line; do
+    past=""
+    while [ -n "$line" ]; do
+      read -ra program <<<"${line%%$'\t'*}"
+      rest=${line#*$'\t'}
+      ended=${rest%%$'\t'*}
+      case " ${program[*]} " in
+        *" --doc "*)
+          note "miri (${program[*]}): FAILED in $ended, which ended the program; the tests after it did not run"
+          break
+          ;;
+      esac
+      note "miri (${program[*]}): FAILED in $ended, which ended the program; the tests after it follow"
+      past="$past ${rest#*$'\t'} $ended"
+      skipped=()
+      for name in $past; do skipped+=(--skip "$name"); done
+      if cargo_test_reported "miri (${program[*]}, the others)" rustup run "$tc" \
+        cargo miri test "${program[@]}" --locked --no-fail-fast -- "$@" "${skipped[@]}" --exact </dev/null; then
+        break
+      fi
+      line=$(cut_off_tests "$TEST_LOG")
+    done
+  done < <(cut_off_tests "$log")
+}
+
 # Runs the tests of crate $2 under Miri with toolchain $1, with the further
-# arguments for the tests themselves.
+# arguments for the tests themselves: names of tests, whole, or `--skip` and
+# such a name.
 #
 # A run in which no test ran under Miri checked nothing. It says so in plain
 # words, and it fails when that happens while the crate contains `unsafe` code
@@ -340,8 +401,10 @@ MIRI_LONG=(
 miri_crate() {
   local tc=$1 crate=$2 why
   shift 2
-  cargo_test_reported "miri ($crate)" rustup run "$tc" cargo miri test -p "$crate" --locked --no-fail-fast -- "$@" ||
-    return "$?"
+  if ! cargo_test_reported "miri ($crate)" rustup run "$tc" cargo miri test -p "$crate" --locked --no-fail-fast -- "$@"; then
+    miri_after_the_end "$tc" "$TEST_LOG" "$@"
+    return 1
+  fi
   [ $((TEST_PASSED + TEST_FAILED)) -eq 0 ] || return 0
   if [ "$TEST_IGNORED" -gt 0 ]; then
     why="every one of $crate's $TEST_IGNORED test(s) is ignored under Miri"
