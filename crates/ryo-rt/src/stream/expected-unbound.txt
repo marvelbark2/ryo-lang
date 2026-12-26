@@ -1,8 +1,0 @@
-std_stream_sink
-std_stream_stream
-std_streams_collect
-std_streams_filter
-std_streams_map
-std_streams_merge
-std_streams_send
-std_streams_take
