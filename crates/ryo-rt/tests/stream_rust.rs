@@ -6,9 +6,9 @@ mod stream_support;
 mod task_support;
 
 use std::any::{Any, TypeId};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::future::{Future, ready};
+use std::future::{Future, poll_fn, ready};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -16,19 +16,19 @@ use std::task::{Context, Poll};
 
 use ryo_rt::abi::testing::TestHost;
 use ryo_rt::abi::{
-    CallArg, CallTypes, Called, Due, Effect, Failure, Fault, FaultKind, FormType, HeldEffects,
-    HeldFuture, HeldStep, Mark, Message, NativeCx, Owned, ParamForm, PlainEffects, Recorded,
-    ResultForm, SignalKind, TypeArg, Value, check_forms,
+    CallArg, CallTypes, Called, Completion, Due, Effect, Failure, Fault, FaultKind, FormType,
+    HeldEffects, HeldFuture, HeldStep, Mark, Message, NativeCx, Owned, ParamForm, PlainEffects,
+    Recorded, ResultForm, SignalKind, TypeArg, Value, check_forms,
 };
 use ryo_rt::desc::{DescId, DescTable, Ret, TyRef};
 use ryo_rt::layout::{ScalarKind, Slot};
 use ryo_rt::stream::{
-    FUNCTIONS, Producer, ProducerTurns, Producers, Read, Reader, Sender, Source, TYPES,
-    from_producer, from_source, natives,
+    FUNCTIONS, Next, Producer, ProducerTurns, Producers, Read, Reader, Sender, Source, TYPES,
+    from_producer, from_source, natives, run_after_commit,
 };
-use ryo_rt::task::{ContinuationBuilder, Nap, Task, TurnEnd};
+use ryo_rt::task::{ContinuationBuilder, Nap, Task, TurnEnd, TurnKind};
 use stream_support::*;
-use task_support::ms;
+use task_support::{ms, nothing_is_left};
 
 // ── What there is ──────────────────────────────────────────────────────────
 
@@ -69,8 +69,8 @@ fn only_a_stream_can_be_made() {
             assert_eq!(made.unwrap_err().kind, FaultKind::Internal);
         }
         // Nor of another image.
-        static OTHER: LazyLock<(DescTable, Ids)> = LazyLock::new(table);
-        let (descs, ids) = &*OTHER;
+        static OTHER: LazyLock<(DescTable, Ids, ())> = LazyLock::new(|| table(|_, _| ()));
+        let (descs, ids, ()) = &*OTHER;
         let made = task.with_cx(|cx| from_source(cx, &descs[ids.ints], Counts(1)));
         assert_eq!(made.unwrap_err().kind, FaultKind::Internal);
         Ok(())
@@ -224,6 +224,92 @@ fn a_source_is_dropped_with_its_reader() {
     });
 }
 
+/// Gives 1 and then the end, and panics as it goes.
+struct Breaks(bool);
+
+impl Drop for Breaks {
+    fn drop(&mut self) {
+        panic!("a source that breaks")
+    }
+}
+
+impl Source for Breaks {
+    fn poll_next<'r>(&mut self, _: &Task<'r>, _: &mut Context<'_>) -> Poll<Read<'r>>
+    where
+        Self: 'r,
+    {
+        let item = std::mem::take(&mut self.0).then(|| number(1));
+        Poll::Ready(Ok(item))
+    }
+}
+
+/// One that panics when it is dropped is a line in the log. The reader goes on,
+/// also the one that reads something else beside it.
+#[test]
+fn a_source_that_panics_as_it_goes_is_logged() {
+    let w = World::new();
+    let logged = || {
+        let lines = w.lines.take();
+        assert_eq!(lines, ["logged fault internal: a source that breaks"]);
+    };
+    w.done(async |task| {
+        // Its reader has gone.
+        let mut reader = Reader::open(w.source(task, Breaks(true)));
+        assert_eq!(seen(&reader.read(task).await), "1");
+        drop(reader);
+        logged();
+        // It has ended.
+        let mut reader = Reader::open(w.source(task, Breaks(true)));
+        assert_eq!(seen(&reader.read(task).await), "1");
+        assert_eq!(seen(&reader.read(task).await), "end");
+        logged();
+        // Nobody wants more of it.
+        let s = w.take(task, &w.source(task, Breaks(true)), 1)?;
+        assert_eq!(read_all(task, s).await, ["1", "end"]);
+        logged();
+        let s = w.merge(
+            task,
+            &w.source(task, Breaks(true)),
+            &w.source(task, Counts(5)),
+        )?;
+        let s = w.take(task, &s, 4)?;
+        assert_eq!(read_all(task, s).await, ["1", "5", "6", "7", "end"]);
+        logged();
+        Ok(())
+    });
+}
+
+/// A source may drop its own reader while it is asked. It goes when it has
+/// answered, and not only with the wait.
+#[test]
+fn a_source_can_drop_its_reader() {
+    struct Drops<'t>(Rc<RefCell<Option<Reader<'t>>>>, Told);
+    impl Source for Drops<'_> {
+        fn poll_next<'r>(&mut self, _: &Task<'r>, _: &mut Context<'_>) -> Poll<Read<'r>>
+        where
+            Self: 'r,
+        {
+            assert!(self.0.take().is_some());
+            self.1.0.say("asked");
+            Poll::Pending
+        }
+    }
+    let w = World::new();
+    w.done(async |task| {
+        let place = Rc::new(RefCell::new(None));
+        let source = Drops(place.clone(), Told(w.lines.clone(), "the source"));
+        place.replace(Some(Reader::open(w.source(task, source))));
+        let step = task.with_cx(|cx| place.borrow_mut().as_mut().unwrap().next(cx));
+        let Next::Wait(mut wait) = step else {
+            panic!("{step:?}")
+        };
+        let polled = poll_fn(|cx| Poll::Ready(wait.as_mut().poll(cx).is_pending()));
+        assert!(polled.await);
+        assert_eq!(w.lines.take(), ["asked", "the source is dropped"]);
+        Ok(())
+    });
+}
+
 /// A loop over what is always there hears a signal all the same, and lets
 /// others run: the read after so many suspends (*interim*).
 #[test]
@@ -267,6 +353,85 @@ fn the_yield_of_a_long_loop_loses_nothing() {
         for n in 1..=if cfg!(miri) { 1_100 } else { 3_500 } {
             assert_eq!(seen(&reader.read(task).await), n.to_string());
         }
+        Ok(())
+    });
+}
+
+/// Reads the numbers from 1 to `items`, and says how often that had to wait.
+async fn waits_of<'r>(task: &Task<'r>, mut reader: Reader<'r>, items: i64) -> u32 {
+    let mut waits = 0;
+    for n in 1..=items {
+        let read = poll_fn(|cx| {
+            let polled = reader.poll_next(task, cx);
+            waits += u32::from(polled.is_pending());
+            polled
+        });
+        assert_eq!(seen(&read.await), n.to_string());
+    }
+    waits
+}
+
+/// One rest after 1,000 reads that did not wait, and none on account of those
+/// that did: from a source, and from senders who all wait already.
+#[test]
+fn a_long_loop_rests_as_often_as_it_has_to() {
+    struct EveryOther(i64, bool);
+    impl Source for EveryOther {
+        fn poll_next<'r>(&mut self, _: &Task<'r>, cx: &mut Context<'_>) -> Poll<Read<'r>>
+        where
+            Self: 'r,
+        {
+            self.1 = !self.1;
+            if self.1 {
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            self.0 += 1;
+            Poll::Ready(Ok(Some(number(self.0))))
+        }
+    }
+    // Miri does the least that has a rest in it.
+    let (many, rests) = if cfg!(miri) { (1_001, 1) } else { (3_500, 3) };
+    let w = World::new();
+    w.done(async |task| {
+        let ready = Reader::open(w.source(task, Counts(1)));
+        assert_eq!(waits_of(task, ready, many).await, rests);
+        let other = Reader::open(w.source(task, EveryOther(0, false)));
+        assert_eq!(waits_of(task, other, 1_200).await, 1_200);
+
+        // The first is waited for. After that one waits at each read.
+        let s = rust_stream(&w, task, move |task, out| {
+            Box::pin(async move {
+                let mut sends: Vec<_> = (1..=many)
+                    .map(|n| Box::pin(out.send(&task, number(n))))
+                    .collect();
+                poll_fn(|cx| {
+                    sends.retain_mut(|sent| sent.as_mut().poll(cx).is_pending());
+                    match sends.is_empty() {
+                        true => Poll::Ready(Ok(())),
+                        false => Poll::Pending,
+                    }
+                })
+                .await
+            })
+        });
+        let mut reader = Reader::open(s);
+        assert_eq!(seen(&reader.read(task).await), "1");
+        nap(task, 1).await?;
+        let mut waits = 0;
+        for n in 2..=many {
+            let item = match task.with_cx(|cx| reader.next(cx)) {
+                Next::Item(item) => item,
+                Next::Wait(wait) => {
+                    waits += 1;
+                    assert!(matches!(task.wait(wait).await, Completion::Ready(_)));
+                    next(task, &mut reader).await?.unwrap()
+                }
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(seen(&Ok(Some(item))), n.to_string());
+        }
+        assert_eq!(waits, rests);
         Ok(())
     });
 }
@@ -366,6 +531,40 @@ fn an_item_has_the_type_of_its_stream() {
         Ok(())
     });
     assert_eq!(w.lines.take(), ["internal", "internal", "internal"]);
+
+    // Where the items are objects, one of another type is as odd.
+    struct Odd<'t>(Owned<'t>);
+    impl Source for Odd<'_> {
+        fn poll_next<'r>(&mut self, _: &Task<'r>, _: &mut Context<'_>) -> Poll<Read<'r>>
+        where
+            Self: 'r,
+        {
+            let object: Owned<'r> = self.0.clone();
+            Poll::Ready(Ok(Some(Value::Obj(object))))
+        }
+    }
+    w.done(async |task| {
+        let ty = &task.descs()[w.ids.texts];
+        let odd = Odd(w.source(task, Counts(1)));
+        let s = task.with_cx(|cx| from_source(cx, ty, odd)).unwrap();
+        assert_eq!(read_all(task, s).await, ["internal"]);
+
+        let block = w.code(move |task, given| {
+            Box::pin(async move { send(&task, &sink_of(&given), number(1)).await })
+        });
+        let s = w.texts(task, block);
+        assert_eq!(read_all(task, s).await, ["internal"]);
+        let v = w.clone();
+        let does = Does::new(move |task, out| {
+            Box::pin(async move {
+                let odd = v.source(&task, Counts(1));
+                out.send(&task, Value::Obj(odd)).await
+            })
+        });
+        let s = task.with_cx(|cx| from_producer(cx, ty, does)).unwrap();
+        assert_eq!(read_all(task, s).await, ["internal"]);
+        Ok(())
+    });
 }
 
 /// Sender and producer are of use in a body of Rust as the natives are in a
@@ -401,6 +600,34 @@ fn a_producer_in_rust_is_stopped_with_its_reader() {
         assert_eq!(w.lines.take(), ["2: Cancel", "the producer is dropped"]);
         Ok(())
     });
+}
+
+/// A producer can end with a signal that it was only told of, say by another
+/// stream, and that never reached its turn. What it has started is stopped then
+/// as well, the reader is told, and nothing is logged.
+#[test]
+fn a_producer_that_ends_with_a_signal_stops_what_it_started() {
+    let w = World::new();
+    let lines = w.lines.clone();
+    let sim = w.sim();
+    let end = w.turn(&sim, async |task| {
+        let s = rust_stream(&w, task, move |task, _| {
+            Box::pin(async move {
+                let _runs_on = task.continuation().start(|other| async move {
+                    let slept = nap(&other, 1_000).await;
+                    lines.say(format!("the other: {}", seen(&slept.map(|()| None))));
+                    Ok(())
+                });
+                task.sleep(ms(5)).await;
+                Err(Failure::Signal(SignalKind::Cancel))
+            })
+        });
+        assert_eq!(read_all(task, s).await, ["Cancel"]);
+        Ok(())
+    });
+    assert_eq!(end, TurnEnd::Value(()));
+    assert_eq!(w.lines.take(), ["the other: Cancel"]);
+    assert!(sim.elapsed() < ms(20));
 }
 
 // ── The hook ───────────────────────────────────────────────────────────────
@@ -545,6 +772,7 @@ enum How {
     Fails,
     Waits,
     Panics,
+    PanicsLate,
 }
 
 impl Message for Says {
@@ -564,6 +792,13 @@ impl Message for Says {
                 }))
             }
             How::Panics => panic!("a message that panics"),
+            How::PanicsLate => {
+                let nap = cx.task().unwrap().sleep(ms(5));
+                HeldStep::Waiting(Box::pin(async move {
+                    nap.await;
+                    panic!("a message that panics later")
+                }))
+            }
         }
     }
 }
@@ -662,8 +897,13 @@ fn what_a_producer_has_recorded_runs_after_it() {
                 record(Effect::AfterCommit(unit(after)));
                 record(Effect::AfterResponse(unit(never)));
                 if messages {
-                    let how = [How::Fails, How::Waits, How::Panics, How::Done];
-                    for (name, how) in ["one", "two", "three", "four"].into_iter().zip(how) {
+                    for (name, how) in [
+                        ("one", How::Fails),
+                        ("two", How::Waits),
+                        ("three", How::Panics),
+                        ("four", How::PanicsLate),
+                        ("five", How::Done),
+                    ] {
                         let says = Says(v.lines.clone(), name, how);
                         record(Effect::AtCommit(Box::new(says)));
                     }
@@ -711,6 +951,8 @@ fn what_a_producer_has_recorded_runs_after_it() {
         "three",
         internal,
         "four",
+        internal,
+        "five",
     ];
     assert_eq!(run("end", true), [&messages[..], &blocks].concat());
     // What one that fails or is stopped has recorded is dropped.
@@ -720,11 +962,83 @@ fn what_a_producer_has_recorded_runs_after_it() {
     }
 }
 
+/// A hook with work of its own can have the provided one done in the middle of
+/// it, and keep the blocks for after the response, which that would only log.
+#[test]
+fn a_hook_can_do_what_is_provided() {
+    struct Around(Lines);
+    impl ProducerTurns for Around {
+        fn finish<'r>(&self, task: Task<'r>) -> HeldFuture<'r, ()> {
+            let lines = self.0.clone();
+            Box::pin(async move {
+                let next = || task.with_cx(|cx| cx.next_after_response());
+                let kept: Vec<_> = std::iter::from_fn(next).collect();
+                lines.say(format!("before, with {}", kept.len()));
+                run_after_commit(task.clone()).await?;
+                lines.say("behind");
+                Ok(())
+            })
+        }
+    }
+    let w = World::new();
+    let says = |line: &'static str, time| {
+        let v = w.clone();
+        w.code(move |task, _| {
+            let v = v.clone();
+            Box::pin(async move {
+                nap(&task, time).await?;
+                v.say(line);
+                Ok(())
+            })
+        })
+    };
+    let (slow, quick) = (says("slow", 10), says("quick", 0));
+    let v = w.clone();
+    let block = w.code(move |task, given| {
+        let v = v.clone();
+        Box::pin(async move {
+            for (f, after_response) in [(slow, false), (quick, true), (quick, false)] {
+                let f = v.closure(&task, v.ids.unit, f, vec![]);
+                let effect = match after_response {
+                    true => Effect::AfterResponse(f),
+                    false => Effect::AfterCommit(f),
+                };
+                let recorded = task.with_cx(|cx| cx.record_effect(effect));
+                assert!(matches!(recorded, Ok(Recorded::Kept)));
+            }
+            send(&task, &sink_of(&given), number(1)).await
+        })
+    });
+    for stops in [false, true] {
+        let hook = Producers(Rc::new(Around(w.lines.clone())));
+        let sim = w.builder().runtime(|r| r.service(hook)).build();
+        let turn = sim.runtime().turn(TurnKind::Test);
+        let turn = turn.run([], async |task: Task<'_>, []| {
+            let all = read_all(&task, w.stream(&task, block)).await;
+            assert_eq!(all, ["1", "end"]);
+            // While the first block sleeps.
+            task.sleep(ms(5)).await;
+            if stops {
+                task.signals().raise(SignalKind::Cancel);
+            }
+            Ok(())
+        });
+        let _ = sim.block_on(turn);
+        nothing_is_left(&sim);
+        let expected: &[&str] = match stops {
+            false => &["before, with 1", "slow", "quick", "behind"],
+            // The rest is dropped, and a signal is no failure to log.
+            true => &["before, with 1"],
+        };
+        assert_eq!(w.lines.take(), expected);
+    }
+}
+
 /// A hook that panics is a fault of the read, or a line in the log.
 #[test]
 fn a_hook_that_panics_leaves_no_reader_waiting() {
-    struct Breaks(bool);
-    impl ProducerTurns for Breaks {
+    struct Broken(bool);
+    impl ProducerTurns for Broken {
         fn prepare<'r>(
             &self,
             _: &Task<'r>,
@@ -740,11 +1054,16 @@ fn a_hook_that_panics_leaves_no_reader_waiting() {
     }
     let w = World::new();
     let block = w.sends("p", [1]);
-    for (before, expected) in [(true, &["internal"][..]), (false, &["1", "end"])] {
-        let hook = Producers(Rc::new(Breaks(before)));
+    for (before, expected) in [(true, &["internal", "end"][..]), (false, &["1", "end"])] {
+        let hook = Producers(Rc::new(Broken(before)));
         let sim = w.builder().runtime(|r| r.service(hook)).build();
         let end = w.turn(&sim, async |task| {
-            Ok(read_all(task, w.stream(task, block)).await)
+            let mut reader = Reader::open(w.stream(task, block));
+            let mut read = async || {
+                // Without the wait of a task, which would catch a panic too.
+                seen(&poll_fn(|cx| reader.poll_next(task, cx)).await)
+            };
+            Ok(vec![read().await, read().await])
         });
         assert_eq!(
             end,

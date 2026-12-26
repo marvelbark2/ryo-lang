@@ -4,8 +4,8 @@
 mod stream_support;
 mod task_support;
 
-use ryo_rt::abi::{Completion, Failure, Fault, FaultKind, Owned, SignalKind, Status};
-use ryo_rt::stream::{MAX_DEPTH, Reader};
+use ryo_rt::abi::{CallArg, Completion, Failure, Fault, FaultKind, Owned, SignalKind, Status};
+use ryo_rt::stream::{MAX_DEPTH, Reader, natives};
 use ryo_rt::task::{Task, TurnEnd};
 use stream_support::*;
 use task_support::{ended, ms};
@@ -54,7 +54,7 @@ fn map_starts_with_its_reader() {
 fn a_function_of_map_can_wait() {
     let w = World::new();
     let block = w.sends("p", [1, 2]);
-    let slow = w.program.function(|cx, given, _| {
+    let slow = w.program().function(|cx, given, _| {
         let (n, nap) = (given.int(0), cx.task().unwrap().sleep(ms(10)));
         cx.wait(Box::pin(async move {
             nap.await;
@@ -81,7 +81,7 @@ fn a_function_that_fails_ends_the_stream() {
     let w = World::new();
     let block = w.sends("p", 1..);
     let fails = |at: i64| {
-        w.program.function(move |cx, given, out| {
+        w.program().function(move |cx, given, out| {
             if given.int(0) == at {
                 let fault = Fault::new(FaultKind::DivisionByZero, "by zero");
                 return cx.fail(Failure::Fault(fault));
@@ -105,6 +105,22 @@ fn a_function_that_fails_ends_the_stream() {
             let last = w.lines.take().pop().unwrap();
             assert!(last.ends_with("fails, Cancel"), "{last}");
         }
+        Ok(())
+    });
+}
+
+/// A `filter` takes a `bool`, and not whatever a function yields.
+#[test]
+fn a_function_of_filter_that_yields_no_bool_is_a_fault() {
+    let w = World::new();
+    let block = w.sends("p", [1, 2]);
+    let same = w.each(|n| n);
+    w.done(async |task| {
+        let f = w.closure(task, w.ids.each, same, vec![]);
+        let s = w.stream(task, block);
+        let args = [CallArg::owned(&s), CallArg::owned(&f)];
+        let s = made(op::<natives::Filter>(task, &args, w.ids.ints))?;
+        assert_eq!(read_all(task, s).await, ["internal"]);
         Ok(())
     });
 }
@@ -342,6 +358,12 @@ fn merge_starts_both_with_its_first_read() {
         assert_eq!(seen(&reader.read(task).await), "0");
         nap(task, 5).await?;
         assert_eq!(w.lines.take(), ["b"]);
+        // The same of one that it starts and has not asked yet.
+        let both = w.merge(task, &w.stream(task, a), &w.stream(task, b))?;
+        let mut reader = Reader::open(w.merge(task, &w.source(task, Counts(0)), &both)?);
+        assert_eq!(seen(&reader.read(task).await), "0");
+        nap(task, 5).await?;
+        assert_eq!(w.lines.take(), ["a", "b"]);
         Ok(())
     });
 }
@@ -481,20 +503,25 @@ fn the_deepest_chain_fits_on_a_small_stack() {
 /// The same of `map`, where each stream has a turn.
 #[test]
 fn a_deep_chain_of_turns_can_be_read_and_stopped() {
-    let deep = if cfg!(miri) { 10 } else { 200 };
-    let w = World::new();
-    let add = w.each(|n| n + 1);
-    w.done(async |task| {
-        let mut s = w.source(task, Counts(0));
-        for _ in 0..deep {
-            s = w.map(task, &s, add)?;
-        }
-        let mut reader = Reader::open(s);
-        assert_eq!(seen(&reader.read(task).await), deep.to_string());
-        assert_eq!(seen(&reader.read(task).await), (deep + 1).to_string());
-        assert_eq!(task.runtime().live_tasks(), deep + 1);
-        Ok(())
-    });
+    let deep = if cfg!(miri) { 10 } else { MAX_DEPTH };
+    let on_small_stack = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || {
+            let w = World::new();
+            let add = w.each(|n| n + 1);
+            w.done(async |task| {
+                let mut s = w.source(task, Counts(0));
+                for _ in 0..deep {
+                    s = w.map(task, &s, add)?;
+                }
+                let mut reader = Reader::open(s);
+                assert_eq!(seen(&reader.read(task).await), deep.to_string());
+                assert_eq!(seen(&reader.read(task).await), (deep + 1).to_string());
+                assert_eq!(task.runtime().live_tasks(), deep as usize + 1);
+                Ok(())
+            });
+        });
+    on_small_stack.unwrap().join().unwrap();
 }
 
 /// Unread it is one state in the other, and goes as such.

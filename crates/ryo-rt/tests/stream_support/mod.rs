@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::future::{Future, poll_fn, ready};
 use std::pin::Pin;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
@@ -22,7 +22,7 @@ use ryo_rt::abi::{
     Value,
 };
 use ryo_rt::coll::list_get;
-use ryo_rt::desc::{DescId, DescTable, FieldDecl, Kind, OpaqueClass, Ret, TyRef};
+use ryo_rt::desc::{DescBuilder, DescId, DescTable, FieldDecl, Kind, OpaqueClass, Ret, TyRef};
 use ryo_rt::layout::Scalar;
 use ryo_rt::stream::{
     Next, Producer, Read, Reader, Sender, Source, from_producer, from_source, natives,
@@ -49,17 +49,24 @@ pub struct Ids {
     /// `(int) -> int`, `(int) -> bool`.
     pub each: DescId,
     pub test: DescId,
+    /// `(str) -> str`, `(str) -> bool`.
+    pub each_text: DescId,
+    pub test_text: DescId,
     /// `() -> void`, capturing nothing, a stream or a sink.
     pub unit: DescId,
     pub unit_over: DescId,
+    pub unit_over_texts: DescId,
     pub unit_with_sink: DescId,
     /// `[int]`.
     pub list: DescId,
+    /// `[str]`.
+    pub text_list: DescId,
     /// The error `Bad`, with an `int`.
     pub bad: DescId,
 }
 
-pub fn table() -> (DescTable, Ids) {
+/// The types of these tests, and what `more` adds.
+pub fn table<T>(more: impl FnOnce(&mut DescBuilder, &Ids) -> T) -> (DescTable, Ids, T) {
     let mut b = DescTable::builder();
     let int = TyRef::of(DescId::INT);
     let ints = b.add("stream<int>", Kind::Stream { item: int });
@@ -83,10 +90,17 @@ pub fn table() -> (DescTable, Ids) {
     let block_with_sink = closure("block with a sink", &out, Ret::Void, &out);
     let each = closure("each", &[int], Ret::Value(int), &[]);
     let test = closure("test", &[int], Ret::Value(TyRef::of(DescId::BOOL)), &[]);
+    let text = TyRef::of(DescId::STR);
+    let each_text = closure("each text", &[text], Ret::Value(text), &[]);
+    let holds = Ret::Value(TyRef::of(DescId::BOOL));
+    let test_text = closure("test of a text", &[text], holds, &[]);
     let unit = closure("unit", &[], Ret::Void, &[]);
     let unit_over = closure("unit over a stream", &[], Ret::Void, &[TyRef::of(ints)]);
+    let of_texts = [TyRef::of(texts)];
+    let unit_over_texts = closure("unit over texts", &[], Ret::Void, &of_texts);
     let unit_with_sink = closure("unit with a sink", &[], Ret::Void, &out);
     let list = b.add("[int]", Kind::List { elem: int });
+    let text_list = b.add("[str]", Kind::List { elem: text });
     let error = Kind::Error {
         status: 400,
         fields: Box::new([FieldDecl::new("code", int)]),
@@ -104,13 +118,18 @@ pub fn table() -> (DescTable, Ids) {
         block_with_sink,
         each,
         test,
+        each_text,
+        test_text,
         unit,
         unit_over,
+        unit_over_texts,
         unit_with_sink,
         list,
+        text_list,
         bad,
     };
-    (b.build().unwrap(), ids)
+    let more = more(&mut b, &ids);
+    (b.build().unwrap(), ids, more)
 }
 
 /// How a block of a test ends.
@@ -141,21 +160,48 @@ impl Recorder for Lines {
 }
 
 /// The image, its code, and what was written down.
-#[derive(Clone)]
+///
+/// The code of a program may capture a clone: that names the program, and only
+/// what [`World::new`] gave keeps it. So a program never keeps itself, which
+/// would be a leak.
 pub struct World {
-    pub program: Rc<Program>,
+    kept: Option<Rc<Program>>,
+    program: Weak<Program>,
     pub ids: Ids,
     pub lines: Lines,
 }
 
+impl Clone for World {
+    fn clone(&self) -> World {
+        World {
+            kept: None,
+            program: self.program.clone(),
+            ids: self.ids,
+            lines: self.lines.clone(),
+        }
+    }
+}
+
 impl World {
     pub fn new() -> World {
-        let (descs, ids) = table();
-        World {
-            program: Rc::new(Program::new(Arc::new(descs))),
+        World::with(|_, _| ()).0
+    }
+
+    /// One whose image has more types.
+    pub fn with<T>(more: impl FnOnce(&mut DescBuilder, &Ids) -> T) -> (World, T) {
+        let (descs, ids, more) = table(more);
+        let program = Rc::new(Program::new(Arc::new(descs)));
+        let w = World {
+            program: Rc::downgrade(&program),
+            kept: Some(program),
             ids,
             lines: Lines::default(),
-        }
+        };
+        (w, more)
+    }
+
+    pub fn program(&self) -> Rc<Program> {
+        self.program.upgrade().expect("the first world is alive")
     }
 
     pub fn say(&self, line: impl Into<String>) {
@@ -164,7 +210,7 @@ impl World {
 
     pub fn builder(&self) -> SimBuilder {
         let lines = Rc::new(self.lines.clone());
-        Sim::of_program(self.program.clone()).runtime(|r| r.recorder(lines))
+        Sim::of_program(self.program()).runtime(|r| r.recorder(lines))
     }
 
     pub fn sim(&self) -> Sim {
@@ -228,7 +274,7 @@ impl World {
 
     /// Adds a block, or another function without a result.
     pub fn code(&self, f: impl for<'r> Fn(Task<'r>, Given<'r>) -> Body<'r> + 'static) -> u32 {
-        self.program.function(move |cx, given, _| {
+        self.program().function(move |cx, given, _| {
             let task = cx.task().expect("a task calls it").clone();
             // Made before the wait of the frame, so it is the innermost one.
             let first = task.wait(Box::pin(ready(Completion::Ready(Value::Void))));
@@ -247,7 +293,7 @@ impl World {
 
     /// Adds an `(int) -> int`.
     pub fn each(&self, f: impl Fn(i64) -> i64 + 'static) -> u32 {
-        self.program.function(move |_, given, out| {
+        self.program().function(move |_, given, out| {
             out.put_int(f(given.int(0))).unwrap();
             Status::Done
         })
@@ -255,7 +301,7 @@ impl World {
 
     /// Adds an `(int) -> bool`.
     pub fn test(&self, f: impl Fn(i64) -> bool + 'static) -> u32 {
-        self.program.function(move |_, given, out| {
+        self.program().function(move |_, given, out| {
             out.put_value(Value::Scalar(Scalar::Bool(f(given.int(0)))))
                 .unwrap();
             Status::Done
@@ -294,7 +340,7 @@ impl World {
         function: u32,
         captured: Vec<Owned<'r>>,
     ) -> Owned<'r> {
-        task.with_cx(|cx| self.program.capturing(cx, ty, function, captured))
+        task.with_cx(|cx| self.program().capturing(cx, ty, function, captured))
     }
 
     /// `stream(int) { … }` with the block `function`.

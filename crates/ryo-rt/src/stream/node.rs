@@ -4,7 +4,7 @@
 use core::task::{Context, Poll};
 
 use super::turn::{Running, Work};
-use super::{ItemType, Read, Source, Task, caught, drop_logged, internal};
+use super::{DropsAll, ItemType, Read, Source, Task, caught, drop_logged, internal};
 use crate::abi::{Failure, Fault, FaultKind};
 
 /// How many streams deep one may be made of others: `map`, `filter`, `take`
@@ -203,6 +203,18 @@ impl<'r> Node<'r> {
             *self = Node::Over;
         }
         read
+    }
+}
+
+impl Drop for Merge<'_> {
+    /// A source that panics as it goes is on its own: what the other side has
+    /// goes too, and may do the same.
+    fn drop(&mut self) {
+        let mut drops = DropsAll::default();
+        for side in &mut self.sides {
+            drops.drop(core::mem::replace(side, Node::Over));
+        }
+        drops.end();
     }
 }
 

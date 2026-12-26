@@ -157,7 +157,7 @@ impl Source for Scripted {
 /// The function of a `map` or a `filter`.
 fn function(w: &World, book: &Book, who: u32, f: Function, keeps: bool) -> u32 {
     let book = book.clone();
-    w.program.function(move |cx, given, out| {
+    w.program().function(move |cx, given, out| {
         let n = given.int(0);
         book.says(cx.task().unwrap(), Who::Part(who), format_args!("f({n})"));
         if f.fails(n) {

@@ -17,6 +17,53 @@ fn is_internal(failure: &Failure<'_>) -> bool {
 
 // ── §16.1 ──────────────────────────────────────────────────────────────────
 
+/// §16.1(4): what a producer has started is stopped with it. That goes for one
+/// that its reader leaves, and for one that a signal of another's ends.
+#[test]
+fn what_a_producer_has_started_stops_with_it() {
+    let w = World::new();
+    let stopped = w.code(|task, given| {
+        Box::pin(async move {
+            send(&task, &sink_of(&given), number(1)).await?;
+            task.signals().raise(SignalKind::Cancel);
+            send(&task, &sink_of(&given), number(2)).await
+        })
+    });
+    let endless = w.sends("endless", 1..);
+    let v = w.clone();
+    let passes_on = w.code(move |task, given| {
+        let v = v.clone();
+        Box::pin(async move {
+            let _runs_on = task.continuation().start(|other| async move {
+                let slept = nap(&other, 1_000).await;
+                v.say(format!("the other: {}", seen(&slept.map(|()| None))));
+                Ok(())
+            });
+            let mut reader = Reader::open(given.captured(0));
+            while let Some(item) = reader.read(&task).await? {
+                send(&task, &sink_of(&given), item).await?;
+            }
+            Ok(())
+        })
+    });
+    for (block, reads) in [(endless, &["1"][..]), (stopped, &["1", "Cancel"])] {
+        let sim = w.sim();
+        let end = w.turn(&sim, async |task| {
+            let s = w.stream(task, block);
+            let over = w.closure(task, w.ids.block_over, passes_on, vec![s]);
+            let mut reader = Reader::open(w.stream_of(task, &over));
+            for expected in reads {
+                assert_eq!(seen(&reader.read(task).await), *expected);
+            }
+            Ok(())
+        });
+        assert_eq!(end, TurnEnd::Value(()));
+        let lines = w.lines.take();
+        assert!(lines.contains(&"the other: Cancel".to_owned()), "{lines:?}");
+        assert!(sim.elapsed() < ms(20));
+    }
+}
+
 /// §16.1(1), §16.2(1), §16.2(4).
 #[test]
 fn a_reader_gets_every_item_in_order_and_then_the_end() {
@@ -595,7 +642,7 @@ fn a_producer_that_is_cancelled_before_its_first_step_never_runs() {
     let w = World::new();
     // It says so at once, and not after a wait that a signal would end.
     let lines = w.lines.clone();
-    let block = w.program.function(move |_, _, _| {
+    let block = w.program().function(move |_, _, _| {
         lines.say("the block is called");
         Status::Done
     });
@@ -792,7 +839,7 @@ fn a_failure_that_nobody_reads_is_logged_once() {
 #[test]
 fn a_reader_is_told_of_a_producer_that_was_stopped() {
     let w = World::new();
-    for hears_it in [true, false] {
+    for (hears_it, by_next) in [(true, true), (false, true), (true, false), (false, false)] {
         let v = w.clone();
         let block = w.code(move |task, given| {
             let told = Told(v.lines.clone(), "the block");
@@ -812,7 +859,11 @@ fn a_reader_is_told_of_a_producer_that_was_stopped() {
             let mut reader = Reader::open(w.stream(task, block));
             assert_eq!(seen(&reader.read(task).await), "1");
             // This one finds it, or waits until then.
-            assert_eq!(seen(&next(task, &mut reader).await), "Cancel");
+            let read = match by_next {
+                true => next(task, &mut reader).await,
+                false => reader.read(task).await,
+            };
+            assert_eq!(seen(&read), "Cancel");
             assert_eq!(task.signals().unwinding(), Some(SignalKind::Cancel));
             assert_eq!(sim.elapsed(), ms(if hears_it { 0 } else { 20 }));
             assert_eq!(seen(&reader.read(task).await), "end");

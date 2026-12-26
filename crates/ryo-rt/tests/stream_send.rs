@@ -7,10 +7,10 @@ mod task_support;
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
-use std::task::Poll;
+use std::task::{Context, Poll, Waker};
 
 use ryo_rt::abi::{CallArg, Completion, Failure, FaultKind, HeldFuture, Owned, SignalKind, Value};
-use ryo_rt::stream::{Reader, Sender, from_producer, natives};
+use ryo_rt::stream::{Producer, Reader, Sender, from_producer, natives};
 use ryo_rt::task::{Task, TurnEnd, TurnKind};
 use stream_support::*;
 use task_support::ms;
@@ -22,6 +22,90 @@ async fn begin(future: &mut (impl Future + Unpin)) -> bool {
 
 fn came_of(sent: &Result<(), Failure<'_>>) -> String {
     sent.as_ref().map_or_else(shown, |()| "sent".to_owned())
+}
+
+/// Lets `future` begin with a waker that wakes nobody, as in a task that is
+/// done with it before it goes on in another.
+fn begin_elsewhere(future: &mut (impl Future + Unpin)) {
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(std::pin::Pin::new(future).poll(&mut cx).is_pending());
+}
+
+// ── One item ───────────────────────────────────────────────────────────────
+
+/// The reader gets the object itself, and no copy: whether it has waited for it
+/// or has found it waiting.
+#[test]
+fn an_item_is_handed_over_as_it_is() {
+    let w = World::new();
+    w.done(async |task| {
+        let Value::Obj(object) = text(task, "one") else {
+            unreachable!()
+        };
+        let sends = SendsTwice(object.clone());
+        let ty = &task.descs()[w.ids.texts];
+        let s = task.with_cx(|cx| from_producer(cx, ty, sends)).unwrap();
+        let mut reader = Reader::open(s);
+        for _ in 0..2 {
+            let read = reader.read(task).await?;
+            let Some(Value::Obj(item)) = read else {
+                panic!("{read:?}")
+            };
+            assert!(item.val().ptr_eq(object.val()));
+        }
+        Ok(())
+    });
+}
+
+/// Whoever waits last is woken, on either side.
+#[test]
+fn a_wait_can_go_on_in_another_task() {
+    let w = World::new();
+    w.done(async |task| {
+        let s = rust_stream(&w, task, |task, out| {
+            Box::pin(async move {
+                task.sleep(ms(5)).await;
+                out.send(&task, number(1)).await?;
+                let mut sent = Box::pin(out.send(&task, number(2)));
+                begin_elsewhere(&mut sent);
+                sent.await?;
+                out.send(&task, number(3)).await
+            })
+        });
+        let mut reader = Reader::open(s);
+        begin_elsewhere(&mut poll_fn(|cx| reader.poll_next(task, cx)));
+        assert_eq!(seen(&reader.read(task).await), "1");
+        nap(task, 5).await?;
+        assert_eq!(seen(&reader.read(task).await), "2");
+        assert_eq!(seen(&reader.read(task).await), "3");
+        Ok(())
+    });
+}
+
+/// What was handed over to a read that was given up is freed when the reader
+/// goes, however long its producer takes to end.
+#[test]
+fn an_item_that_nobody_reads_goes_with_the_reader() {
+    let w = World::new();
+    let block = w.code(|task, given| {
+        Box::pin(async move {
+            let item = text(&task, "one");
+            send(&task, &sink_of(&given), item).await?;
+            // Not a wait of the task, so it goes on when the reader has gone.
+            task.sleep(ms(20)).await;
+            Ok(())
+        })
+    });
+    w.done(async |task| {
+        let mut reader = Reader::open(w.texts(task, block));
+        poll_once(task, &mut reader).await;
+        nap(task, 5).await?;
+        let before = held(task);
+        drop(reader);
+        assert_eq!(held(task), (before.0 - 1, before.1));
+        assert_eq!(task.runtime().live_tasks(), 2);
+        Ok(())
+    });
 }
 
 // ── Several senders ────────────────────────────────────────────────────────
@@ -449,6 +533,32 @@ fn a_sender_that_goes_on_without_a_reader_has_a_fault() {
     assert_eq!(lines, expected);
 }
 
+/// A producer that does not hear of its reader's end where it waits is told by
+/// the next `send`, and unwinds from then on. That is no failure to log.
+#[test]
+fn a_send_tells_of_a_reader_that_has_gone() {
+    let w = World::new();
+    let lines = w.lines.clone();
+    w.done(async |task| {
+        let s = rust_stream(&w, task, move |task, out| {
+            Box::pin(async move {
+                out.send(&task, number(1)).await?;
+                // Not a wait of the task, so no signal ends it.
+                task.sleep(ms(5)).await;
+                assert_eq!(task.signals().unwinding(), None);
+                let sent = out.send(&task, number(2)).await;
+                assert_eq!(task.signals().unwinding(), Some(SignalKind::Cancel));
+                lines.say(came_of(&sent));
+                sent
+            })
+        });
+        let mut reader = Reader::open(s);
+        assert_eq!(seen(&reader.read(task).await), "1");
+        Ok(())
+    });
+    assert_eq!(w.lines.take(), ["Cancel"]);
+}
+
 /// The block has ended, and a turn that it started still has its sink: the item
 /// that waits and the one after that have a fault, and the reader gets neither
 /// (*interim*).
@@ -464,6 +574,8 @@ fn a_sink_ends_with_its_block() {
                     let sent = send(&other, &sink_of(&given), number(n)).await;
                     v.say(format!("{n}: {}", came_of(&sent)));
                 }
+                // And it keeps nothing alive.
+                assert!(!ryo_rt::handle::is_open(sink_of(&given).val()));
                 Ok(())
             });
             nap(&task, 5).await
@@ -537,6 +649,37 @@ fn deferred_code_that_sends_does_not_hang() {
     assert_eq!(w.lines.take(), ["2: Cancel", "3: Cancel"]);
 }
 
+/// The same of a [`Sender`], also for a turn that is being stopped: its reader
+/// may still be there, so the send came too late all the same (*interim*).
+#[test]
+fn a_sender_ends_with_its_producer_for_one_that_is_stopped() {
+    let w = World::new();
+    let lines = w.lines.clone();
+    w.done(async |task| {
+        let s = rust_stream(&w, task, move |task, out| {
+            Box::pin(async move {
+                let other = task.continuation().start(|other| async move {
+                    let slept = nap(&other, 50).await;
+                    // Its deferred code.
+                    assert!(other.signals().unwinding().is_some());
+                    let sent = out.send(&other, number(1)).await;
+                    lines.say(came_of(&sent));
+                    slept
+                });
+                nap(&task, 5).await?;
+                other.cancel();
+                Ok(())
+            })
+        });
+        let mut reader = Reader::open(s);
+        poll_once(task, &mut reader).await;
+        nap(task, 10).await?;
+        assert_eq!(seen(&reader.read(task).await), "end");
+        Ok(())
+    });
+    assert_eq!(w.lines.take(), ["internal"]);
+}
+
 /// The reader goes while two branches of the producer wait: both are stopped.
 #[test]
 fn branches_that_wait_are_stopped_with_their_producer() {
@@ -573,4 +716,20 @@ fn branches_that_wait_are_stopped_with_their_producer() {
         nap(task, 5).await
     });
     assert_eq!(w.lines.take(), ["Cancel", "Cancel"]);
+}
+
+/// Sends the object that it has twice.
+struct SendsTwice<'t>(Owned<'t>);
+
+impl Producer for SendsTwice<'_> {
+    fn run<'r>(self: Box<Self>, task: Task<'r>, out: Sender<'r>) -> HeldFuture<'r, ()>
+    where
+        Self: 'r,
+    {
+        let object: Owned<'r> = self.0;
+        Box::pin(async move {
+            out.send(&task, Value::Obj(object.clone())).await?;
+            out.send(&task, Value::Obj(object)).await
+        })
+    }
 }

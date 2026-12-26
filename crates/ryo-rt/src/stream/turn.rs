@@ -48,13 +48,9 @@ pub trait ProducerTurns {
     /// It is not called for one that has failed or was stopped, and what that
     /// has recorded is dropped. A failure of the future is logged.
     ///
-    /// As provided, it runs what the turn has recorded for after the commit, in
-    /// that order. One that fails is logged, and does not keep the next from
-    /// running (§19.6(1)). A block for after the response has no transaction to
-    /// go with here (§19.6(2)), so none runs, and each is logged as the fault
-    /// `internal` (*interim*).
+    /// As provided, it is [`run_after_commit`].
     fn finish<'r>(&self, task: Task<'r>) -> HeldFuture<'r, ()> {
-        Box::pin(after_commit(task))
+        run_after_commit(task)
     }
 }
 
@@ -74,6 +70,22 @@ impl fmt::Debug for Producers {
 struct Plain;
 
 impl ProducerTurns for Plain {}
+
+/// Runs what the turn of `task` has recorded for after the commit, in that
+/// order: what [`ProducerTurns::finish`] does as provided, for one that has more
+/// to do before it or behind it.
+///
+/// One that fails or panics is logged, and does not keep the next from running
+/// (§19.6(1)). A signal does: the future fails with it, and what is left goes
+/// with the turn. A block for after the response has no transaction to go with
+/// here (§19.6(2)), so none runs, and each is logged as the fault `internal`
+/// (*interim*). Whoever has a use for them takes them out before
+/// ([`NativeCx::next_after_response`](crate::abi::NativeCx::next_after_response));
+/// one that is recorded while this runs, by a block for after the commit, is
+/// logged all the same.
+pub fn run_after_commit<'r>(task: Task<'r>) -> HeldFuture<'r, ()> {
+    Box::pin(after_commit(task))
+}
 
 async fn after_commit(task: Task<'_>) -> Result<(), Failure<'_>> {
     while let Some(due) = task.with_cx(|cx| cx.next_after_commit()) {

@@ -24,15 +24,17 @@
 //! that they were given; for a [`Reader`] it is the first read that fails.
 //!
 //! What was never read has never run. It is dropped with its last count, or at
-//! the end of the region.
+//! the end of the region, before that gives anything back. Streams that are
+//! captured by the blocks of others, however many one behind the other, are
+//! dropped in a loop, not one inside the other.
 //!
 //! # From the first read to the end
 //!
 //! The first read of a stream starts its producers. Each is a continuation turn
 //! ([`Task::continuation`]) of the task that reads, whichever that is: a branch,
 //! or a turn inside the one that has made the stream. The task that reads has to
-//! be one that lives; what is read for the first time in the deferred code of a
-//! turn that is being stopped starts under the same signal, and gives nothing.
+//! be one that lives; when a signal is ending its turn, what its deferred code
+//! reads for the first time starts under the same signal, and gives nothing.
 //!
 //! A reader and a producer meet at a pipe without a buffer. A `send` that finds a
 //! read waiting gives it the item and goes on; any other waits in a queue, with
@@ -81,9 +83,11 @@
 //!
 //! A read from a producer allocates nothing if an item is there. A read or a
 //! `send` that has to wait allocates the one box of its wait, and through a
-//! native a second one for the future; both ends keep the waker of the other
-//! side from one wait to the next. A source that is always ready costs no
-//! allocation. Starting a producer takes several, for the turn, the pipe and the
+//! native or [`Reader::next`] a second one for the future; both ends keep the
+//! waker of the other side from one wait to the next. A [`Source`], a `take` and
+//! a `merge` are asked in a wait and nowhere else, so each read of these has that
+//! cost, also of a source that is always ready; [`Reader::poll_next`] has none.
+//! Starting a producer takes several allocations, for the turn, the pipe and the
 //! sink. `benches/stream.rs` measures an item.
 //!
 //! # Alternatives rejected
@@ -122,14 +126,16 @@ mod reader;
 mod tests;
 mod turn;
 
+use core::any::Any;
 use core::future::Future;
 use core::task::{Context, Poll};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 pub use natives::{FUNCTIONS, TYPES};
 pub use node::MAX_DEPTH;
 pub use pipe::Sender;
 pub use reader::{Next, Reader};
-pub use turn::{ProducerTurns, Producers};
+pub use turn::{ProducerTurns, Producers, run_after_commit};
 
 use crate::abi::{Failure, Fault, HeldFuture, NativeCx, Owned, Value};
 use crate::desc::{DescTable, Kind, TyRef, TypeDesc};
@@ -155,10 +161,11 @@ pub type Read<'r> = Result<Option<Value<'r>>, Failure<'r>>;
 ///
 /// It runs no Ryo code. What waits for another thread may be woken from there.
 ///
-/// A stream that nobody reads can be left to the end of its region, and is
-/// dropped as that closes. So neither the source nor its `Drop` holds on to a
-/// [`Task`] or to the region itself; the task that a poll is given is good for
-/// that poll.
+/// A stream that nobody reads can be left to the end of its turn. It is dropped
+/// then while the region is still whole, so a source that has a [`Task`] of the
+/// turn in which it was made can use that in its `Drop` too, to make a value or
+/// to look at the region. No task runs any more by then, and none is to be
+/// started. The task that a poll is given is good for that poll.
 pub trait Source {
     /// The next item, which has to be of the stream's type; `None` for the end.
     ///
@@ -178,7 +185,7 @@ pub trait Source {
 /// ([`from_producer`]).
 ///
 /// What was said of [`Source`] about a stream that nobody has read goes for this
-/// as well: until it runs it holds on to no [`Task`].
+/// as well.
 pub trait Producer {
     /// Sends the items through `out`, and ends the stream when the future does:
     /// with its failure if it has one.
@@ -309,4 +316,30 @@ async fn wait<'r, T: 'r>(
 /// nothing.
 fn log(recorder: &dyn Recorder, failure: &Failure<'_>) {
     let _ = caught(|| recorder.failure_logged(&LoggedFailure::of(failure)));
+}
+
+/// Drops values one after the other, whichever of them panics, and has the first
+/// panic at the end.
+#[derive(Default)]
+struct DropsAll(Option<Box<dyn Any + Send>>);
+
+impl DropsAll {
+    fn drop<T>(&mut self, v: T) {
+        if let Err(thrown) = catch_unwind(AssertUnwindSafe(|| drop(v))) {
+            match self.0 {
+                None => self.0 = Some(thrown),
+                // What was thrown may panic as well when it goes.
+                Some(_) => {
+                    let _ = caught(|| drop(thrown));
+                }
+            }
+        }
+    }
+
+    /// Goes on with the panic, if there was one.
+    fn end(self) {
+        if let Some(thrown) = self.0 {
+            resume_unwind(thrown);
+        }
+    }
 }

@@ -6,6 +6,7 @@ use core::fmt;
 use core::future::{Future, poll_fn};
 use core::pin::Pin;
 use core::task::{Context, Poll};
+use std::panic::resume_unwind;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -15,8 +16,9 @@ use super::effects::{Boxed, EffectsCell, in_use};
 use super::host::Services;
 use super::ready::Waiting;
 use super::runtime::Runtime;
-use super::{Ending, Recorder, Task, TurnData, drop_logged};
+use super::{Ending, Recorder, Task, TurnData, caught, log_fault};
 use crate::abi::{Failure, Fault, Owned, PlainEffects, SignalKind, Value};
+use crate::handle::HandleTable;
 use crate::region::Region;
 use crate::signal::node::{Link, Node, TurnState};
 use crate::signal::{Canceller, Signals};
@@ -278,16 +280,28 @@ impl Drop for Hosted {
     }
 }
 
-/// The region of a turn. When that is over, however it ends, the handles that
-/// are left in it are closed; one that panics then is logged.
-struct Ground {
-    region: Option<Region>,
+/// Closes the handles that are left in the region of a turn when that is over,
+/// however it ends; one that panics then is logged.
+///
+/// The region ends after this, and stays where it is until then: what a handle
+/// holds can have a [`Task`], and use that and its region while it is dropped.
+struct Closed<'a> {
+    region: &'a Region,
     recorder: Rc<dyn Recorder>,
 }
 
-impl Drop for Ground {
+impl Drop for Closed<'_> {
     fn drop(&mut self) {
-        drop_logged(&*self.recorder, self.region.take());
+        let close = || {
+            if let Some(panic) = HandleTable::close_all(&self.region.inner().handles) {
+                resume_unwind(panic);
+            }
+        };
+        // Until none is left: what a handle has thrown can panic when it is
+        // dropped, and then some of the others are still open.
+        while let Err(fault) = caught(close) {
+            log_fault(&*self.recorder, fault);
+        }
     }
 }
 
@@ -310,16 +324,16 @@ where
     let descs = turn.runtime.0.descs.clone();
     // Declared before the region, so dropped after it.
     let backend = turn.runtime.0.backend.clone();
-    let mut ground = Ground {
-        region: None,
+    let region = Region::new();
+    let _closed = Closed {
+        region: &region,
         recorder: turn.recorder.clone(),
     };
-    let region = &*ground.region.insert(Region::new());
     let given: RefCell<Option<T>> = RefCell::new(None);
     let drive = Rc::new(Drive::new(
         turn.runtime,
         &*backend,
-        region,
+        &region,
         &descs,
         turn.recorder.clone(),
         turn.node.clone(),
