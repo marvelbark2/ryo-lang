@@ -331,6 +331,8 @@ MIRI_LONG=(
   cases::every_case_gives_what_it_says
   drawn::functions_do_what_their_instructions_say
   links::a_native_fits_only_what_is_said_of_it
+  model::drawn_programs_do_what_the_model_does
+  cases::programs_do_what_they_say
   updates::an_update_changes_all_or_nothing
 )
 

@@ -34,8 +34,9 @@ use crate::programs;
 /// Where the numbers of the first program begin; each other one has the next
 /// seed.
 const SEED: u64 = 20_261_226;
-/// How many programs are drawn: in a debug build, half a minute's worth.
-const CASES: u64 = 500;
+/// How many programs are drawn: in a debug build, half a minute's worth. Miri has
+/// time for a few.
+const CASES: u64 = if cfg!(miri) { 3 } else { 500 };
 /// For how many seconds a program is made smaller.
 const PATIENCE: u64 = 20;
 
@@ -216,7 +217,7 @@ fn drawn_programs_do_what_the_model_does() {
         panic!("{wrong}");
     }
     println!("ends: {ends:?}");
-    if cases >= CASES {
+    if !cfg!(miri) && cases >= CASES {
         // Enough of them come to their end, and the others fail in every way.
         assert!(u64::from(ends["a value"]) * 5 > cases * 2, "{ends:?}");
         for kind in [Index, Overflow, DivisionByZero, Refinement, Conversion] {
