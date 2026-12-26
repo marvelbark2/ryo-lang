@@ -1,0 +1,272 @@
+fn f0 "show" function src1:0:23 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: ref t14? ; "_"?
+b0:
+  r1 = text_build [r0] @ src1:0:34
+  r2 = const k0 ; null
+  call_native n0, <t14>, (r1, r2) @ src1:0:25 owned (r1) ; "t_info", "_"
+  release r1
+  return (r0)
+
+fn f1 "past_end" function src1:2:22 direct () -> ()
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own t15 ; "[int]"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+b0:
+  r0 = const k1 ; 1
+  r1 = const k2 ; 2
+  r2 = new_list (r0, r1)
+  r3 = const k3 ; 9
+  r4 = const k1 ; 1
+  r5 = call f0, (r4) @ src1:4:10 owned (r2) ; "show"
+  store r2, [r3], r5 @ src1:4:2 owned (r2)
+  release r2
+  return ()
+
+fn f2 "past_end_op" function src1:7:25 direct () -> ()
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own t15 ; "[int]"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+b0:
+  r0 = const k1 ; 1
+  r1 = const k2 ; 2
+  r2 = new_list (r0, r1)
+  r3 = const k3 ; 9
+  r4 = list_get r2, r3, proved=false @ src1:9:2 owned (r2)
+  r5 = const k1 ; 1
+  r6 = call f0, (r5) @ src1:9:11 owned (r2) ; "show"
+  r7 = int_add r4, r6 @ src1:9:2 owned (r2)
+  store r2, [r3], r7 @ src1:9:2 owned (r2)
+  release r2
+  return ()
+
+fn f3 "indexes" function src1:12:20 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own t15 ; "[int]"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: own t15 ; "[int]"
+  r6: own t16 ; "[[int]]"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: ref(r6) t15 ; "[int]"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+  r19: ref(r6) t15 ; "[int]"
+  r20: t1 ; "int"
+  r21: t1 ; "int"
+b0:
+  r0 = const k1 ; 1
+  r1 = const k2 ; 2
+  r2 = new_list (r0, r1)
+  r3 = const k4 ; 3
+  r4 = const k5 ; 4
+  r5 = new_list (r3, r4)
+  r6 = new_list (r2, r5)
+  r7 = const k1 ; 1
+  r8 = call f0, (r7) @ src1:14:5 owned (r6) ; "show"
+  r9 = const k6 ; 0
+  r10 = call f0, (r9) @ src1:14:14 owned (r6) ; "show"
+  r11 = const k7 ; 5
+  r12 = call f0, (r11) @ src1:14:25 owned (r6) ; "show"
+  r13 = const k1 ; 1
+  r14 = list_get r6, r13, proved=false @ src1:14:35 owned (r6)
+  r15 = const k6 ; 0
+  r16 = list_get r14, r15, proved=false @ src1:14:35 owned (r6)
+  r17 = int_add r12, r16 @ src1:14:25 owned (r6)
+  store r6, [r8][r10], r17 @ src1:14:2 owned (r6)
+  r18 = const k1 ; 1
+  r19 = list_get r6, r18, proved=false @ src1:15:2 owned (r6)
+  r20 = const k6 ; 0
+  r21 = list_get r19, r20, proved=false @ src1:15:2 owned (r6)
+  release r6
+  return (r21)
+
+fn f4 "from_before" function src1:18:24 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r0 = const k1 ; 1
+  r1 = copy r0
+  r2 = const k8 ; 10
+  r0 = copy r2
+  r3 = int_add r1, r0 @ src1:20:2
+  r0 = copy r3
+  return (r0)
+
+fn f5 "operand" function src1:24:20 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+b0:
+  r0 = const k1 ; 1
+  r1 = copy r0
+  r2 = const k2 ; 2
+  r0 = copy r2
+  r3 = const k8 ; 10
+  r4 = int_mul r0, r3 @ src1:26:6
+  r5 = int_add r1, r4 @ src1:26:2
+  r6 = int_add r5, r0 @ src1:26:2
+  return (r6)
+
+fn f6 "texts" function src1:29:18 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+  r2: own t4 ; "str"
+  r3: ref t4 ; "str"
+  r4: own t4 ; "str"
+  r5: own t4 ; "str"
+  r6: own t4 ; "str"
+b0:
+  r0 = const k9 ; "a"
+  r1 = retain r0
+  r2 = retain r1
+  r3 = const k10 ; "b"
+  r4 = retain r3
+  release r1
+  r1 = move r4
+  r5 = concat move r2, r1 @ src1:31:2 owned (r1)
+  r6 = concat move r5, r1 @ src1:31:2 owned (r1)
+  release r1
+  return (r6)
+
+fn f7 "elements" function src1:34:21 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: own t4 ; "str"
+  r4: own t13 ; "[str]"
+  r5: t1 ; "int"
+  r6: ref(r4) t4 ; "str"
+  r7: own t4 ; "str"
+  r8: t1 ; "int"
+  r9: ref t4 ; "str"
+  r10: own t4 ; "str"
+  r11: t1 ; "int"
+  r12: ref(r4) t4 ; "str"
+  r13: own t4 ; "str"
+  r14: t1 ; "int"
+  r15: ref(r4) t4 ; "str"
+  r16: own t4 ; "str"
+b0:
+  r0 = const k9 ; "a"
+  r1 = const k10 ; "b"
+  r2 = retain r0
+  r3 = retain r1
+  r4 = new_list (r2, r3)
+  r5 = const k6 ; 0
+  r6 = list_get r4, r5, proved=false @ src1:36:2 owned (r4)
+  r7 = retain r6
+  r8 = const k6 ; 0
+  r9 = const k11 ; "c"
+  r10 = retain r9
+  store r4, [r8], r10 @ src1:36:12 owned (r4, r7)
+  r11 = const k6 ; 0
+  r12 = list_get r4, r11, proved=false @ src1:36:24 owned (r4, r7)
+  r13 = concat move r7, r12 @ src1:36:2 owned (r4)
+  r14 = const k6 ; 0
+  r15 = list_get r4, r14, proved=false @ src1:36:34 owned (r4, r13)
+  r16 = concat move r13, r15 @ src1:36:2 owned (r4)
+  release r4
+  return (r16)
+
+fn f8 "listed" function src1:39:21 direct () -> (t13) ; "[str]"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+  r2: own t4 ; "str"
+  r3: ref t4 ; "str"
+  r4: own t4 ; "str"
+  r5: own t4 ; "str"
+  r6: own t4 ; "str"
+  r7: own t13 ; "[str]"
+b0:
+  r0 = const k9 ; "a"
+  r1 = retain r0
+  r2 = retain r1
+  r3 = const k10 ; "b"
+  r4 = retain r3
+  release r1
+  r1 = move r4
+  r5 = retain r1
+  r6 = retain r1
+  r7 = new_list (r2, r5, r6)
+  release r1
+  return (r7)
+
+fn f9 "index_changes" function src1:44:26 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: own t15 ; "[int]"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+b0:
+  r0 = const k6 ; 0
+  r1 = const k8 ; 10
+  r2 = const k12 ; 20
+  r3 = const k13 ; 30
+  r4 = new_list (r1, r2, r3)
+  r5 = copy r0
+  r6 = const k2 ; 2
+  r0 = copy r6
+  store r4, [r5], r0 @ src1:47:2 owned (r4)
+  r7 = copy r0
+  r8 = list_get r4, r7, proved=false @ src1:48:2 owned (r4)
+  r9 = const k1 ; 1
+  r0 = copy r9
+  r10 = const k7 ; 5
+  r11 = int_add r8, r10 @ src1:48:2 owned (r4)
+  store r4, [r7], r11 @ src1:48:2 owned (r4)
+  r12 = const k6 ; 0
+  r13 = list_get r4, r12, proved=false @ src1:49:2 owned (r4)
+  r14 = const k14 ; 100
+  r15 = int_mul r13, r14 @ src1:49:2 owned (r4)
+  r16 = const k2 ; 2
+  r17 = list_get r4, r16, proved=false @ src1:49:16 owned (r4)
+  r18 = int_add r15, r17 @ src1:49:2 owned (r4)
+  release r4
+  return (r18)
+
+fn f10 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t14?) ; "_"?
+  r0: ref t14? ; "_"?
+  r1: own t14? ; "_"?
+b0:
+  r0 = const k0 ; null
+  r1 = retain r0
+  return (r1)

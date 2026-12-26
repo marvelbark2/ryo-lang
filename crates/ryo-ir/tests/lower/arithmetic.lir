@@ -1,0 +1,60 @@
+fn f0 "numbers" function src1:0:53 direct (t1 borrow, t1 borrow, t2 borrow) -> (t2) ; "int", "int", "decimal", "decimal"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t2 ; "decimal"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t2 ; "decimal"
+  r9: t2 ; "decimal"
+  r10: t2 ; "decimal"
+  r11: t2 ; "decimal"
+  r12: t2 ; "decimal"
+b0:
+  r3 = const k0 ; 2
+  r4 = int_mul r1, r3 @ src1:1:16
+  r5 = int_add r0, r4 @ src1:1:12
+  r6 = int_rem r0, r1 @ src1:1:24
+  r7 = int_sub r5, r6 @ src1:1:12
+  r8 = int_div r0, r1 @ src1:2:13
+  r9 = dec_neg r8 @ src1:3:2
+  r10 = int_to_dec r7
+  r11 = dec_mul r2, r10 @ src1:3:10
+  r12 = dec_add r9, r11 @ src1:3:2
+  return (r12)
+
+fn f1 "floats" function src1:6:39 direct (t3 borrow, t3 borrow) -> (t3) ; "float", "float", "float"
+  r0: t3 ; "float"
+  r1: t3 ; "float"
+  r2: t3 ; "float"
+  r3: t3 ; "float"
+  r4: t3 ; "float"
+b0:
+  r2 = float_add r0, r1
+  r3 = float_sub r0, r1
+  r4 = float_div r2, r3
+  return (r4)
+
+fn f2 "times" function src1:8:42 direct (t8 borrow, t1 borrow) -> (t8) ; "duration", "int", "duration"
+  r0: t8 ; "duration"
+  r1: t1 ; "int"
+  r2: t8 ; "duration"
+  r3: t8 ; "duration"
+  r4: t8 ; "duration"
+b0:
+  r2 = duration_mul r0, r1 @ src1:8:44
+  r3 = const k1 ; 1000000us
+  r4 = duration_sub r2, r3 @ src1:8:44
+  return (r4)
+
+fn f3 "joined" function src1:10:33 direct (t4 borrow, t4 borrow) -> (t4) ; "str", "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: own t4 ; "str"
+b0:
+  r2 = concat r0, r1 @ src1:10:35
+  r3 = concat move r2, r0 @ src1:10:35
+  return (r3)

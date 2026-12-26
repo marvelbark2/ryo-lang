@@ -1,0 +1,196 @@
+fn f0 "twice_in_ryo<int>" function src0:50:43 suspending (t1 borrow, t13 borrow) -> (t1) ; "int", "(int) -> int", "int"
+  r0: t1 ; "int"
+  r1: ref t13 ; "(int) -> int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r2 = call_value r1, (r0) @ src0:50:47 live (r1)
+  r3 = call_value r1, (r2) @ src0:50:45
+  return (r3)
+
+fn f1 "remind" entry src1:0:48 direct (t4 borrow, t1 borrow, t4? borrow) -> () ; "str", "int", "str"?
+  r0: ref t4 ; "str"
+  r1: t1 ; "int"
+  r2: ref t4? ; "str"?
+b0:
+  return ()
+
+fn f2 "user" context src1:2:18 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k0 ; "Ann"
+  r1 = retain r0
+  return (r1)
+
+fn f3 "level" context src1:3:19 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k1 ; 3
+  return (r0)
+
+fn f4 "type_as_argument" function src1:5:29 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+b0:
+  r0 = const k1 ; 3
+  r1 = call_native n0, <t4 -> t1>, (r0) @ src1:5:31 ; "t_default_of", "str", "int"
+  r2 = const k2 ; 4
+  r3 = call_native n0, <t19 -> t1>, (r2) @ src1:5:49 ; "t_default_of", "[int]", "int"
+  r4 = int_add r1, r3 @ src1:5:31
+  return (r4)
+
+fn f5 "as_job" function src1:7:19 direct (t4 borrow) -> () ; "str"
+  r0: ref t4 ; "str"
+  r1: ref t4? ; "str"?
+  r2: ref t4 ; "str"
+  r3: t1 ; "int"
+  r4: own t4 ; "str"
+  r5: own t4? ; "str"?
+  r6: own t20 ; "{ to: str, times: int, note: str? }"
+b0:
+  r1 = const k3 ; null
+  r2 = const k4 ; "remind"
+  r3 = const k5 ; 2
+  r4 = retain r0
+  r5 = retain r1
+  r6 = new_object t20, {r4, r3, r5} ; "{ to: str, times: int, note: str? }"
+  call_native n1, <>, (r2, r6) @ src1:7:21 owned (r6) ; "t_enqueue"
+  release r6
+  return ()
+
+fn f6 "with_contexts" function src1:9:35 direct (t4 borrow) -> (t1) ; "str", "int"
+  r0: ref t4 ; "str"
+  r1: t1 ; "int"
+  r2: own t4 ; "str"
+  r3: own t14 ; "() -> int"
+  r4: own t4 ; "str"
+  r5: own t21 ; "{ user: str, level: int }"
+  r6: t1 ; "int"
+b0:
+  r1 = const k2 ; 4
+  r2 = retain r0
+  r3 = new_closure f7, t15, (r2) ; "with_contexts.lambda", "with_contexts.lambda"
+  r4 = retain r0
+  r5 = new_object t21, {r4, r1} ; "{ user: str, level: int }"
+  r6 = call_native n2, <t1 -> t1>, (r5, r3) @ src1:10:2 owned (r3, r5) ; "t_with_context", "int", "int"
+  release r5
+  release r3
+  return (r6)
+
+fn f7 "with_contexts.lambda" lambda src1:10:37 direct (t15 borrow) -> (t1) ; "with_contexts.lambda", "int"
+  r0: ref t15 ; "with_contexts.lambda"
+  r1: ref t4 ; "str"
+  r2: t1 ; "int"
+b0:
+  r1 = field_get r0, .0
+  r2 = call_native n3, < -> t1>, (r1) @ src1:10:39 ; "t_len", "int"
+  return (r2)
+
+fn f8 "choice" function src1:13:31 direct (t16 borrow) -> (t4) ; "[str]", "str"
+  r0: ref t16 ; "[str]"
+  r1: ref t4 ; "str"
+  r2: ref t4 ; "str"
+  r3: own t4 ; "str"
+  r4: ref t4 ; "str"
+  r5: own t4 ; "str"
+  r6: own t4 ; "str"
+b0:
+  r1 = const k6 ; "a"
+  r2 = const k7 ; "text"
+  r3 = call_native n4, < -> t4>, (r1, r2) @ src1:13:33 ; "t_shown", "str"
+  r4 = const k8 ; "b"
+  r5 = call_native n4, < -> t4>, (r4, r0) @ src1:13:54 owned (r3) ; "t_shown", "str"
+  r6 = concat move r3, r5 @ src1:13:33 owned (r5)
+  release r5
+  return (r6)
+
+fn f9 "by_default" function src1:15:23 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+b0:
+  r0 = const k9 ; 6
+  r1 = call f17, (r0) @ src1:15:25 ; "[lists]halved.1"
+  r2 = call_native n5, < -> t1>, (r0, r1) @ src1:15:25 ; "t_halved", "int"
+  r3 = const k9 ; 6
+  r4 = const k10 ; 1
+  r5 = call_native n5, < -> t1>, (r3, r4) @ src1:15:37 ; "t_halved", "int"
+  r6 = int_add r2, r5 @ src1:15:25
+  return (r6)
+
+fn f10 "two_widths" function src1:17:37 direct (t2 borrow) -> (t2) ; "decimal", "decimal"
+  r0: t2 ; "decimal"
+  r1: t1 ; "int"
+  r2: t2 ; "decimal"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t2 ; "decimal"
+  r6: t2 ; "decimal"
+b0:
+  r1 = const k10 ; 1
+  r2 = call_native n6, <t1, t2 -> t2>, (r1, r0) @ src1:17:39 ; "t_second", "int", "decimal", "decimal"
+  r3 = const k5 ; 2
+  r4 = call_native n6, <t2, t1 -> t1>, (r0, r3) @ src1:17:54 ; "t_second", "decimal", "int", "int"
+  r5 = int_to_dec r4
+  r6 = dec_add r2, r5 @ src1:17:39
+  return (r6)
+
+fn f11 "block" function src1:19:18 direct () -> (t1) ; "int"
+  r0: ref t14 ; "() -> int"
+  r1: t1 ; "int"
+b0:
+  r0 = const k11 ; f12 "block.lambda"
+  r1 = call_native n7, <t1 -> t1>, (r0) @ src1:19:20 ; "t_apply", "int", "int"
+  return (r1)
+
+fn f12 "block.lambda" lambda src1:19:28 direct (t17 borrow) -> (t1) ; "block.lambda", "int"
+  r0: ref t17 ; "block.lambda"
+  r1: t1 ; "int"
+b0:
+  r1 = const k2 ; 4
+  return (r1)
+
+fn f13 "in_ryo" function src1:21:19 suspending () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: ref t13 ; "(int) -> int"
+  r2: t1 ; "int"
+b0:
+  r0 = const k5 ; 2
+  r1 = const k12 ; f14 "in_ryo.lambda"
+  r2 = call_wait f0, (r0, r1) @ src1:21:21 ; "twice_in_ryo<int>"
+  return (r2)
+
+fn f14 "in_ryo.lambda" lambda src1:21:37 direct (t18 borrow, t1 borrow) -> (t1) ; "in_ryo.lambda", "int", "int"
+  r0: ref t18 ; "in_ryo.lambda"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r2 = const k13 ; 5
+  r3 = int_mul r1, r2 @ src1:21:44
+  return (r3)
+
+fn f15 "remind.param1" added src1:0:33 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k5 ; 2
+  return (r0)
+
+fn f16 "[lists]default_of.1<str>" added src0:29:39 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+b0:
+  r0 = const k1 ; 3
+  return (r0)
+
+fn f17 "[lists]halved.1" added src0:30:25 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+b0:
+  return (r0)

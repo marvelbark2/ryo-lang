@@ -1,0 +1,138 @@
+fn f0 "rest" function src1:0:33 suspending (t8 borrow) -> (t1) ; "duration", "int"
+  r0: t8 ; "duration"
+  r1: t1 ; "int"
+b0:
+  call_native_wait n0, <>, (r0) @ src1:0:35 ; "t_pause"
+  r1 = const k0 ; 1
+  return (r1)
+
+fn f1 "after_rest" function src1:2:23 suspending () -> (t1) ; "int"
+  r0: t8 ; "duration"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r0 = const k1 ; 1000us
+  r1 = call_wait f0, (r0) @ src1:2:25 ; "rest"
+  r2 = const k0 ; 1
+  r3 = int_add r1, r2 @ src1:2:25
+  return (r3)
+
+fn f2 "not_waiting" function src1:4:24 direct () -> (t1) ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+b0:
+  r0 = const k0 ; 1
+  r1 = call f3, (r0) @ src1:4:26 ; "plain"
+  r2 = const k0 ; 1
+  r3 = int_add r1, r2 @ src1:4:26
+  return (r3)
+
+fn f3 "plain" function src1:6:24 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+b0:
+  r1 = const k2 ; 2
+  r2 = int_mul r0, r1 @ src1:6:26
+  return (r2)
+
+fn f4 "by_name" function src1:8:34 suspending (t13 borrow) -> (t13) ; "[str]", "[str]"
+  r0: ref t13 ; "[str]"
+  r1: ref t14 ; "(str) -> str"
+  r2: own t13 ; "[str]"
+b0:
+  r1 = const k3 ; f13 "[tasks]fetch.value"
+  r2 = call_native_wait n2, <t4, t4 -> t13>, (r0, r1) @ src1:8:36 ; "t_map", "str", "str", "[str]"
+  return (r2)
+
+fn f5 "by_value" function src1:10:35 suspending (t13 borrow) -> (t13) ; "[str]", "[str]"
+  r0: ref t13 ; "[str]"
+  r1: ref t14 ; "(str) -> str"
+  r2: own t13 ; "[str]"
+b0:
+  r1 = const k4 ; f6 "by_value.lambda"
+  r2 = call_native_wait n2, <t4, t4 -> t13>, (r0, r1) @ src1:10:37 ; "t_map", "str", "str", "[str]"
+  return (r2)
+
+fn f6 "by_value.lambda" lambda src1:10:47 suspending (t15 borrow, t4 borrow) -> (t4) ; "by_value.lambda", "str", "str"
+  r0: ref t15 ; "by_value.lambda"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: ref t4 ; "str"
+  r4: own t4 ; "str"
+b0:
+  r2 = call_native_wait n1, < -> t4>, (r1) @ src1:10:57 ; "t_fetch", "str"
+  r3 = const k5 ; "!"
+  r4 = concat move r2, r3 @ src1:10:57
+  return (r4)
+
+fn f7 "by_pure_value" function src1:12:40 direct (t13 borrow) -> (t16) ; "[str]", "[int]"
+  r0: ref t13 ; "[str]"
+  r1: ref t17 ; "(str) -> int"
+  r2: own t16 ; "[int]"
+b0:
+  r1 = const k6 ; f8 "by_pure_value.lambda"
+  r2 = call_native n2, <t4, t1 -> t16>, (r0, r1) @ src1:12:42 ; "t_map", "str", "int", "[int]"
+  return (r2)
+
+fn f8 "by_pure_value.lambda" lambda src1:12:52 direct (t18 borrow, t4 borrow) -> (t1) ; "by_pure_value.lambda", "str", "int"
+  r0: ref t18 ; "by_pure_value.lambda"
+  r1: ref t4 ; "str"
+  r2: t1 ; "int"
+b0:
+  r2 = call_native n3, < -> t1>, (r1) @ src1:12:62 ; "t_len", "int"
+  return (r2)
+
+fn f9 "through_value" function src1:14:42 suspending (t8 borrow) -> (t1) ; "duration", "int"
+  r0: t8 ; "duration"
+  r1: own t19 ; "() -> int"
+  r2: t1 ; "int"
+b0:
+  r1 = new_closure f10, t20, (r0) ; "through_value.lambda", "through_value.lambda"
+  r2 = call_value r1, () @ src1:16:2 owned (r1) live (r1)
+  release r1
+  return (r2)
+
+fn f10 "through_value.lambda" lambda src1:15:10 suspending (t20 borrow) -> (t1) ; "through_value.lambda", "int"
+  r0: ref t20 ; "through_value.lambda"
+  r1: t8 ; "duration"
+  r2: t1 ; "int"
+b0:
+  r1 = field_get r0, .0
+  call_native_wait n0, <>, (r1) @ src1:15:18 ; "t_pause"
+  r2 = const k7 ; 3
+  return (r2)
+
+fn f11 "through_parameter" function src1:19:42 suspending (t19 borrow) -> (t1) ; "() -> int", "int"
+  r0: ref t19 ; "() -> int"
+  r1: t1 ; "int"
+b0:
+  r1 = call_value r0, () @ src1:19:44
+  return (r1)
+
+fn f12 "without_body" function src1:21:25 suspending (t4 borrow) -> () ; "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+b0:
+  r1 = const k8 ; "text"
+  call_wait f14, (r0, r1) @ src1:21:27 ; "missing"
+  return ()
+
+fn f13 "[tasks]fetch.value" added src1:8:46 suspending (t21 borrow, t4 borrow) -> (t4) ; "[tasks]fetch.value", "str", "str"
+  r0: ref t21 ; "[tasks]fetch.value"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+b0:
+  r2 = call_native_wait n1, < -> t4>, (r1) @ src1:8:46 ; "t_fetch", "str"
+  return (r2)
+
+fn f14 "missing" added src1:0:0 suspending (t4 borrow, t4 borrow) -> () ; "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t4 ; "str"
+  r2: ref t4 ; "str"
+b0:
+  r2 = const k9 ; "not lowered yet"
+  fault internal, r2 @ src1:0:0

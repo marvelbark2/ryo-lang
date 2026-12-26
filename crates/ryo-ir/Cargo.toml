@@ -32,3 +32,8 @@ harness = false
 [[bench]]
 name = "verify"
 harness = false
+
+# The time to lower a program of 50,000 lines (criterion).
+[[bench]]
+name = "lower"
+harness = false

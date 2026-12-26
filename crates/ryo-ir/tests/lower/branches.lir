@@ -1,0 +1,183 @@
+fn f0 "sign" function src1:0:23 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+  r4: ref t4 ; "str"
+  r5: t1 ; "int"
+  r6: t0 ; "bool"
+  r7: ref t4 ; "str"
+  r8: ref t4 ; "str"
+b0:
+  r2 = const k0 ; 0
+  r3 = lt r0, r2
+  branch r3, b2, b3
+b1:
+  return (r1)
+b2:
+  r4 = const k1 ; "minus"
+  r1 = retain r4
+  jump b1
+b3:
+  r5 = const k0 ; 0
+  r6 = eq r0, r5
+  branch r6, b4, b5
+b4:
+  r7 = const k2 ; "zero"
+  r1 = retain r7
+  jump b1
+b5:
+  r8 = const k3 ; "plus"
+  r1 = retain r8
+  jump b1
+
+fn f1 "half" function src1:4:24 direct (t1 borrow) -> (t1?) ; "int", "int"?
+  r0: t1 ; "int"
+  r1: t1? ; "int"?
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t0 ; "bool"
+  r6: t1 ; "int"
+  r7: t2 ; "decimal"
+  r8: t1 ; "int"
+  r9: t1? ; "int"?
+  r10: t1? ; "int"?
+b0:
+  r2 = const k4 ; 2
+  r3 = int_rem r0, r2 @ src1:4:29
+  r4 = const k0 ; 0
+  r5 = eq r3, r4
+  branch r5, b2, b3
+b1:
+  return (r1)
+b2:
+  r6 = const k4 ; 2
+  r7 = int_div r0, r6 @ src1:4:46
+  r8 = dec_to_int r7 @ src1:4:42
+  r9 = to_nullable r8
+  r1 = copy r9
+  jump b1
+b3:
+  r10 = const k5 ; null
+  r1 = copy r10
+  jump b1
+
+fn f2 "both" function src1:6:42 direct (t0 borrow, t0 borrow, t0 borrow) -> (t1) ; "bool", "bool", "bool", "int"
+  r0: t0 ; "bool"
+  r1: t0 ; "bool"
+  r2: t0 ; "bool"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+b0:
+  branch r0, b5, b4
+b1:
+  return (r3)
+b2:
+  r4 = const k6 ; 1
+  r3 = copy r4
+  jump b1
+b3:
+  r5 = const k4 ; 2
+  r3 = copy r5
+  jump b1
+b4:
+  branch r2, b6, b2
+b5:
+  branch r1, b2, b4
+b6:
+  branch r0, b3, b2
+
+fn f3 "as_value" function src1:10:47 direct (t0 borrow, t0 borrow, t0 borrow) -> (t0) ; "bool", "bool", "bool", "bool"
+  r0: t0 ; "bool"
+  r1: t0 ; "bool"
+  r2: t0 ; "bool"
+  r3: t0 ; "bool"
+  r4: t0 ; "bool"
+  r5: t0 ; "bool"
+  r6: t0 ; "bool"
+  r7: t0 ; "bool"
+b0:
+  branch r0, b4, b2
+b1:
+  r4 = const k7 ; true
+  r3 = copy r4
+  jump b3
+b2:
+  branch r2, b5, b6
+b3:
+  return (r3)
+b4:
+  branch r1, b1, b2
+b5:
+  r5 = copy r0
+  jump b7
+b6:
+  r6 = const k8 ; false
+  r5 = copy r6
+  jump b7
+b7:
+  r7 = not r5
+  r3 = copy r7
+  jump b3
+
+fn f4 "or_else" function src1:12:44 direct (t1? borrow, t1? borrow, t1 borrow) -> (t1) ; "int"?, "int"?, "int", "int"
+  r0: t1? ; "int"?
+  r1: t1? ; "int"?
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+  r5: t1 ; "int"
+  r6: t0 ; "bool"
+b0:
+  r4 = is_null r0
+  branch r4, b2, b1
+b1:
+  r3 = from_nullable r0 @ src1:12:46
+  jump b3
+b2:
+  r6 = is_null r1
+  branch r6, b5, b4
+b3:
+  return (r3)
+b4:
+  r5 = from_nullable r1 @ src1:12:51
+  jump b6
+b5:
+  r5 = copy r2
+  jump b6
+b6:
+  r3 = copy r5
+  jump b3
+
+fn f5 "unused" function src1:14:25 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: ref t4 ; "str"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+b0:
+  r1 = const k6 ; 1
+  r2 = lt r1, r0
+  branch r2, b2, b3
+b1:
+  r6 = const k6 ; 1
+  r7 = lt r6, r0
+  branch r7, b5, b6
+b2:
+  r3 = const k6 ; 1
+  r4 = int_add r0, r3 @ src1:15:13
+  jump b1
+b3:
+  r5 = const k9 ; "text"
+  jump b1
+b4:
+  return (r0)
+b5:
+  jump b4
+b6:
+  jump b4

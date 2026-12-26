@@ -80,6 +80,8 @@ pub struct Lowering<'a, 'p> {
     /// A test that prints functions may go on without one. It works on a clone of
     /// the builder and puts a `fault internal` wherever a body is missing.
     pub missing: Vec<Missing>,
+    /// What [`call`] and [`expr`] keep for the whole program.
+    pub made: call::Made,
 }
 
 /// Something that is not lowered yet.
@@ -111,6 +113,8 @@ pub struct Cx<'c, 'a, 'p> {
     pub handler: Option<HandlerId>,
     /// What [`fail`] keeps for the function.
     pub defers: fail::Defers,
+    /// What [`expr`] and [`flow`] keep for the function.
+    pub state: expr::State,
 }
 
 impl Cx<'_, '_, '_> {
