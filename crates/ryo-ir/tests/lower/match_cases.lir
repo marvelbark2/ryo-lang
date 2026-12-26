@@ -298,3 +298,27 @@ b15:
   jump b12
 b16:
   jump b5
+
+fn f4 "round" function src1:30:30 direct (t13 borrow) -> (t1) ; "Shape", "int"
+  r0: ref t13 ; "Shape"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: ref t15 ; "Shape.circle"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+b0:
+  jump b2
+b1:
+  return (r1)
+b2:
+  r2 = is_type r0, t15 ; "Shape.circle"
+  branch r2, b3, b4
+b3:
+  r3 = as_type r0, t15 @ src1:32:4 ; "Shape.circle"
+  r4 = field_get r3, .0
+  r1 = copy r4
+  jump b1
+b4:
+  r5 = const k0 ; 0
+  r1 = copy r5
+  jump b1

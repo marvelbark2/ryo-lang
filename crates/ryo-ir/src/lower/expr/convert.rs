@@ -25,7 +25,7 @@ use crate::lir::rules::Env;
 use crate::lir::ty::TyRef;
 use crate::lower::{Cx, Value, call};
 use ryo_base::Span;
-use ryo_sema::hir::{BodyOwner, Conversion, ExprId};
+use ryo_sema::hir::{Body, BodyOwner, Conversion, ExprId, ExprKind, UnaryOp};
 use ryo_sema::ty::{Condition, Contents, Number, Ty};
 
 pub(in crate::lower) async fn convert(
@@ -50,9 +50,8 @@ pub(in crate::lower) async fn convert(
     let value = value?;
     let mut cx = f.cx();
     let cx = &mut **cx;
-    let types = &cx.whole.calls.program().types;
     let from = cx.body.expr(operand).ty;
-    if types.resolve(from) == Ty::NULL {
+    if cx.is_null(operand) {
         // A name for `null`: nothing else can come of it.
         cx.settle(mark);
         return null_of(cx, ty);
@@ -68,6 +67,8 @@ pub(in crate::lower) async fn convert(
         Conversion::Refine { proved } => {
             if !proved {
                 checked(cx, value, ty, span);
+            } else if !is_measured(cx.body, operand) {
+                return cx.defect("a check that was left out and not made before");
             }
             Some(value)
         }
@@ -95,6 +96,22 @@ pub(in crate::lower) async fn convert(
             cx.finish(mark, dst)
         }
         Conversion::Discard => None,
+    }
+}
+
+/// Whether an expression is a literal, or one with a `-` before it, of which the
+/// checker knows whether it is what a refinement wants.
+fn is_measured(body: &Body, mut expr: ExprId) -> bool {
+    loop {
+        expr = match &body.expr(expr).kind {
+            ExprKind::Literal(_) => return true,
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } => return matches!(body.expr(*operand).kind, ExprKind::Literal(_)),
+            ExprKind::Convert { operand, .. } => *operand,
+            _ => return false,
+        };
     }
 }
 

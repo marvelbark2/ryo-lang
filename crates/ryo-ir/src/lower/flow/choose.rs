@@ -43,7 +43,7 @@ use crate::lir::wire::List;
 use crate::lower::expr::Mark;
 use crate::lower::expr::plain::null_test;
 use crate::lower::expr::work::Fx;
-use crate::lower::{Cx, Value, fail};
+use crate::lower::{Cx, Value};
 use ryo_base::Span;
 use ryo_sema::hir::{Arm, ExprId, LiteralKind, PatId, PatKind};
 use std::collections::HashMap;
@@ -488,14 +488,15 @@ async fn tried(
         names.finish(&mut f.cx());
         if let Some(guard) = arm.guard {
             let bound = f.cx().mark();
+            // Where it fails, only the names of the pattern are there.
+            let locals = f.cx().state.scopes.last().cloned().unwrap_or_default();
             let (yes, no) = f.blocks();
             f.condition(guard, yes, no).await;
             let mut cx = f.cx();
             let cx = &mut **cx;
             let full = cx.set_height(bound);
             cx.func.start(no);
-            let locals = cx.state.scopes.last().cloned().unwrap_or_default();
-            fail::end_scope(cx, &locals);
+            cx.end_scope(&locals);
             cx.release_down_to(held);
             let next = rows.door(cx, end, seen);
             cx.jump(next);

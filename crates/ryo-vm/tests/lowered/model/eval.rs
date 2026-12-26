@@ -3,8 +3,10 @@
 //! (§7.1, §7.4, §7.6 to §7.9), and knows nothing of the code.
 
 use super::tree::{
-    Arm, At, Block, Cmp, Expr, Kind, NOTE, Name, Op, Pat, Place, Program, S, Step, Stmt, Ty,
+    Arm, At, BY, BY_DEFAULT, Block, CONTEXTS, Cmp, Expr, Kind, NOTE, Name, Op, Pat, Place, Program,
+    S, Step, Stmt, Ty,
 };
+use crate::programs::LIBRARY;
 use ryo_ir::lir::abi::FaultKind;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -24,18 +26,56 @@ pub enum V<'p> {
     Fun(Rc<Closure<'p>>),
 }
 
+type Locals<'p> = Vec<Option<V<'p>>>;
+
 #[derive(Debug)]
-pub struct Closure<'p> {
-    param: Name,
-    body: &'p Expr,
-    locals: Vec<Option<V<'p>>>,
+pub enum Closure<'p> {
+    /// The name of its function, its parameter, its body, and what is captured:
+    /// here that is all there is. The last one says how many hold one another.
+    Lambda(String, Name, &'p Expr, Locals<'p>, usize),
+    /// A function of the program.
+    Func(usize),
+}
+
+impl Closure<'_> {
+    fn depth(&self) -> usize {
+        match self {
+            Closure::Lambda(.., depth) => *depth,
+            Closure::Func(_) => 0,
+        }
+    }
+}
+
+/// What a program ends with that gives no value.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Why {
+    Fault(FaultKind),
+    /// The error of a text that is not of the type.
+    Invalid,
+}
+
+impl Why {
+    pub fn told(self) -> String {
+        match self {
+            Why::Fault(kind) => format!("fault {}", kind.name()),
+            Why::Invalid => "error Invalid".into(),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Failed {
-    pub kind: FaultKind,
-    /// The functions in which it is, the innermost first, each with its place.
-    pub trace: Vec<(String, At)>,
+    pub why: Why,
+    /// The chains of functions in which it is, the innermost first, each
+    /// function with its place. A native that calls back begins a new chain.
+    pub traces: Vec<Vec<(String, At)>>,
+}
+
+/// Who calls a function.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum By {
+    Code,
+    Native,
 }
 
 #[derive(Debug)]
@@ -55,17 +95,24 @@ type Ends<'p, T> = Result<T, Stop<'p>>;
 pub struct Did {
     pub end: Result<String, Failed>,
     pub said: Vec<String>,
+    /// How many objects the contexts keep.
+    pub kept: u64,
 }
 
 /// How many nodes a run evaluates at most.
 const PATIENCE: u32 = 40_000;
 /// How long a list or a text becomes at most.
 const LONGEST: usize = 1_000;
+/// How many lambdas hold one another at most.
+const DEEPEST: usize = 100;
 
 struct Run<'p> {
     program: &'p Program,
     name: String,
-    locals: Vec<Option<V<'p>>>,
+    /// What the function gives.
+    result: Ty,
+    locals: Locals<'p>,
+    contexts: [Option<V<'p>>; CONTEXTS.len()],
     said: Vec<String>,
     left: u32,
 }
@@ -75,7 +122,9 @@ pub fn run(program: &Program) -> Option<Did> {
     let mut run = Run {
         program,
         name: "main".into(),
+        result: Ty::Str,
         locals: Vec::new(),
+        contexts: [None, None],
         said: Vec::new(),
         left: PATIENCE,
     };
@@ -83,29 +132,28 @@ pub fn run(program: &Program) -> Option<Did> {
     let ended = run.call(last, &program.args, (0, 0));
     let end = match ended {
         Ok(value) => Ok(told(program.funcs[last].result, &value)),
-        Err(Stop::Failed(mut failed)) => {
-            failed.trace.pop();
-            Err(failed)
-        }
+        Err(Stop::Failed(failed)) => Err(failed),
         Err(Stop::Tired) => return None,
         Err(other) => panic!("{other:?} leaves the program"),
     };
+    // The text of the first one is made, and the second one is a number.
+    let kept = u64::from(run.contexts[0].is_some());
     let said = run.said;
-    Some(Did { end, said })
+    Some(Did { end, said, kept })
 }
 
 impl<'p> Run<'p> {
     fn fail<T>(&self, kind: FaultKind, at: At) -> Ends<'p, T> {
-        let trace = vec![(self.name.clone(), at)];
-        Err(Stop::Failed(Failed { kind, trace }))
+        self.ends(Why::Fault(kind), at)
+    }
+
+    fn ends<T>(&self, why: Why, at: At) -> Ends<'p, T> {
+        let traces = vec![vec![(self.name.clone(), at)]];
+        Err(Stop::Failed(Failed { why, traces }))
     }
 
     fn set(&mut self, name: Name, value: V<'p>) {
-        let at = name as usize;
-        if self.locals.len() <= at {
-            self.locals.resize(at + 1, None);
-        }
-        self.locals[at] = Some(value);
+        put(&mut self.locals, name, value);
     }
 
     fn get(&self, name: Name) -> &V<'p> {
@@ -116,40 +164,103 @@ impl<'p> Run<'p> {
     /// Runs something in a function of its own, which is called at `at`.
     fn within<T>(
         &mut self,
-        name: String,
-        locals: Vec<Option<V<'p>>>,
-        at: At,
+        (name, result, locals): (String, Ty, Locals<'p>),
+        (by, at): (By, At),
         go: impl FnOnce(&mut Self) -> Ends<'p, T>,
     ) -> Ends<'p, T> {
         let locals = std::mem::replace(&mut self.locals, locals);
         let name = std::mem::replace(&mut self.name, name);
-        let result = go(self);
-        self.locals = locals;
-        self.name = name;
-        result.map_err(|stop| match stop {
+        let own = std::mem::replace(&mut self.result, result);
+        let ended = go(self);
+        (self.locals, self.name, self.result) = (locals, name, own);
+        ended.map_err(|stop| match stop {
             Stop::Failed(mut failed) => {
-                failed.trace.push((self.name.clone(), at));
+                if by == By::Native {
+                    failed.traces.push(Vec::new());
+                }
+                let trace = failed.traces.last_mut().expect("a chain");
+                trace.push((self.name.clone(), at));
                 Stop::Failed(failed)
             }
             other => other,
         })
     }
 
-    fn call(&mut self, func: usize, args: &'p [Expr], at: At) -> Ends<'p, V<'p>> {
-        let of = &self.program.funcs[func];
-        let mut given = Vec::new();
-        for (&(name, ty), arg) in of.params.iter().zip(args) {
-            given.push((name, self.expr(arg, ty)?));
+    /// The arguments in the order written, and then the defaults of the
+    /// parameters that have none, each of which sees those before it.
+    fn call(&mut self, func: usize, args: &'p [(usize, Expr)], at: At) -> Ends<'p, V<'p>> {
+        let params = &self.program.funcs[func].params;
+        let mut given: Vec<Option<V<'p>>> = params.iter().map(|_| None).collect();
+        for (n, arg) in args {
+            given[*n] = Some(self.expr(arg, params[*n].ty)?);
         }
-        self.within(format!("f{func}"), Vec::new(), at, |run| {
-            given
-                .into_iter()
-                .for_each(|(name, value)| run.set(name, value));
-            match run.block(&of.body, of.result) {
-                Err(Stop::Return(value)) => Ok(value),
-                other => other,
+        let mut locals = Vec::new();
+        for (n, param) in params.iter().enumerate() {
+            let value = match given[n].take() {
+                Some(value) => value,
+                None => {
+                    let default = param.default.as_ref().expect("an argument or a default");
+                    let own = (format!("f{func}.param{n}"), param.ty, locals.clone());
+                    self.within(own, (By::Code, at), |run| run.expr(default, param.ty))?
+                }
+            };
+            put(&mut locals, param.name, value);
+        }
+        self.enter(func, locals, (By::Code, at))
+    }
+
+    fn enter(&mut self, func: usize, locals: Locals<'p>, from: (By, At)) -> Ends<'p, V<'p>> {
+        let of = &self.program.funcs[func];
+        let own = (format!("f{func}"), of.result, locals);
+        self.within(own, from, |run| returned(run.block(&of.body, of.result)))
+    }
+
+    fn call_value(&mut self, f: &V<'p>, arg: V<'p>, from: (By, At)) -> Ends<'p, V<'p>> {
+        let V::Fun(of) = f else {
+            panic!("{f:?} is no function");
+        };
+        match &**of {
+            Closure::Func(func) => {
+                let mut locals = Vec::new();
+                put(&mut locals, self.program.funcs[*func].params[0].name, arg);
+                self.enter(*func, locals, from)
             }
-        })
+            Closure::Lambda(name, param, body, captured, _) => {
+                let mut locals = captured.clone();
+                put(&mut locals, *param, arg);
+                self.within((name.clone(), Ty::Int, locals), from, |run| {
+                    returned(run.expr(body, Ty::Int))
+                })
+            }
+        }
+    }
+
+    /// The name of a lambda of the function that runs. They have numbers, which
+    /// are not told here.
+    fn lambda(&self) -> String {
+        self.name.trim_end_matches(".lambda").to_owned() + ".lambda"
+    }
+
+    fn context(&mut self, n: usize) -> V<'p> {
+        if let Some(value) = &self.contexts[n] {
+            return value.clone();
+        }
+        self.said.push(CONTEXTS[n].0.into());
+        let value = match n {
+            0 => V::Str("Ann".into()),
+            _ => match self.context(0) {
+                V::Str(text) => V::Int(text.len() as i64),
+                other => panic!("{other:?} is no str"),
+            },
+        };
+        self.contexts[n] = Some(value.clone());
+        value
+    }
+
+    /// The default of the field that has one.
+    fn by(&mut self) -> V<'p> {
+        self.said.push(format!("default {BY_DEFAULT}"));
+        V::Int(BY_DEFAULT)
     }
 
     /// The value of a block; `null` for one without, whose value nobody wants.
@@ -200,7 +311,7 @@ impl<'p> Run<'p> {
     /// arms becomes that in each of them; all else at its end.
     fn expr(&mut self, expr: &'p Expr, want: Ty) -> Ends<'p, V<'p>> {
         self.left = self.left.checked_sub(1).ok_or(Stop::Tired)?;
-        let value = match &expr.kind {
+        let mut value = match &expr.kind {
             Kind::If(cond, then, otherwise) => {
                 let taken = if self.flag(cond)? { then } else { otherwise };
                 return self.block(taken, want);
@@ -209,6 +320,9 @@ impl<'p> Run<'p> {
             Kind::Match(subject, arms) => return self.arms(subject, arms, want),
             _ => self.whole(expr)?,
         };
+        if let (Ty::Span, Ty::Wide, V::Record(fields)) = (expr.ty, want, &mut value) {
+            fields.extend([self.by(), V::Null]);
+        }
         if expr.ty != want {
             self.holds(want, &value, expr.at.get())?;
         }
@@ -228,6 +342,7 @@ impl<'p> Run<'p> {
                 [V::Int(low), V::Int(high)] => low <= high,
                 _ => panic!("{fields:?} is no Span"),
             },
+            (Ty::Wide, V::Record(fields)) => matches!(fields[2], V::Int(by) if by < 50),
             (Ty::Crate, V::Record(fields)) => match &fields[2] {
                 V::Record(span) => matches!(span[1], V::Int(high) if high < 50),
                 other => panic!("{other:?} is no Span"),
@@ -346,20 +461,28 @@ impl<'p> Run<'p> {
             }
             Kind::Record(from, given) => {
                 let decls = expr.ty.fields();
-                let mut fields = vec![V::Null; decls.len()];
+                let place = |name: &str| decls.iter().position(|(field, _)| *field == name);
+                let mut fields: Vec<Option<V<'p>>> = decls.iter().map(|_| None).collect();
                 if let Some(from) = from {
-                    match self.expr(from, expr.ty)? {
-                        V::Record(before) => fields = before,
-                        other => panic!("{other:?} is no record"),
+                    let V::Record(before) = self.expr(from, from.ty)? else {
+                        panic!("no record");
+                    };
+                    for ((name, _), value) in from.ty.fields().iter().zip(before) {
+                        fields[place(name).expect("a field")] = Some(value);
                     }
                 }
                 for (name, value) in given {
-                    let own = decls.iter().position(|(field, _)| field == name);
-                    let own = own.expect("a field");
+                    let own = place(name).expect("a field");
                     let want = if *name == NOTE { Ty::Str } else { decls[own].1 };
-                    fields[own] = self.expr(value, want)?;
+                    fields[own] = Some(self.expr(value, want)?);
                 }
-                let value = V::Record(fields);
+                let fields = fields.into_iter().zip(decls);
+                let fields = fields.map(|(value, (name, _))| match value {
+                    Some(value) => value,
+                    None if *name == BY => self.by(),
+                    None => V::Null,
+                });
+                let value = V::Record(fields.collect());
                 self.holds(expr.ty, &value, at)?;
                 value
             }
@@ -385,21 +508,56 @@ impl<'p> Run<'p> {
             }
             Kind::Call(func, args) => self.call(*func, args, at)?,
             Kind::CallLocal(name, arg) => {
-                let V::Fun(of) = self.get(*name).clone() else {
-                    panic!("no function");
-                };
+                let f = self.get(*name).clone();
                 let arg = self.expr(arg, Ty::Int)?;
-                let name = self.name.trim_end_matches(".lambda").to_owned() + ".lambda";
-                self.within(name, of.locals.clone(), at, |run| {
-                    run.set(of.param, arg);
-                    run.expr(of.body, Ty::Int)
+                self.call_value(&f, arg, (By::Code, at))?
+            }
+            Kind::Lambda(param, body) => {
+                let locals = self.locals.clone();
+                let held = locals.iter().flatten().filter_map(|value| match value {
+                    V::Fun(of) => Some(of.depth()),
+                    _ => None,
+                });
+                let depth = 1 + held.max().unwrap_or(0);
+                if depth > DEEPEST {
+                    return Err(Stop::Tired);
+                }
+                let name = self.lambda();
+                V::Fun(Rc::new(Closure::Lambda(name, *param, body, locals, depth)))
+            }
+            Kind::Func(func) => V::Fun(Rc::new(Closure::Func(*func))),
+            Kind::Apply(block) => {
+                let own = (self.lambda(), expr.ty, self.locals.clone());
+                self.within(own, (By::Native, at), |run| {
+                    returned(run.block(block, expr.ty))
                 })?
             }
-            Kind::Lambda(param, body) => V::Fun(Rc::new(Closure {
-                param: *param,
-                body,
-                locals: self.locals.clone(),
-            })),
+            Kind::Twice(both) => {
+                let (x, f) = self.both(both)?;
+                let (inner, outer) = in_twice();
+                let own = ("twice_in_ryo<int>".to_owned(), Ty::Int, Vec::new());
+                self.within(own, (By::Code, at), |run| {
+                    let x = run.call_value(&f, x, (By::Code, inner))?;
+                    run.call_value(&f, x, (By::Code, outer))
+                })?
+            }
+            Kind::Mapped(both) => {
+                let (V::List(items), f) = self.both(both)? else {
+                    panic!("no list");
+                };
+                let items = items.into_iter();
+                let items = items.map(|item| self.call_value(&f, item, (By::Native, at)));
+                V::List(items.collect::<Result<_, _>>()?)
+            }
+            Kind::Fetch(inner) => V::Str(self.text(inner)?),
+            Kind::Parse(ty, inner) => {
+                let text = self.text(inner)?;
+                match text.parse::<i64>() {
+                    Ok(n) if *ty != Ty::Small || (0..=99).contains(&n) => V::Int(n),
+                    _ => return self.ends(Why::Invalid, at),
+                }
+            }
+            Kind::Context(n) => self.context(*n),
             Kind::Len(inner) => V::Int(match self.expr(inner, inner.ty)? {
                 V::List(items) => items.len() as i64,
                 V::Map(entries) => entries.len() as i64,
@@ -484,13 +642,8 @@ impl<'p> Run<'p> {
             (Pat::Case(case, fields), V::Case(own, values)) => {
                 case == own && self.all(super::tree::CASES[*case].1, fields, values, false)
             }
-            (Pat::Record(fields), V::Record(values)) => {
-                let decls = if values.len() == 2 {
-                    Ty::Span
-                } else {
-                    Ty::Item
-                };
-                self.all(decls.fields(), fields, values, true)
+            (Pat::Record(ty, fields), V::Record(values)) => {
+                self.all(ty.fields(), fields, values, true)
             }
             (Pat::List(items, rest), V::List(values)) => {
                 let fits = match rest {
@@ -629,6 +782,19 @@ impl<'p> Run<'p> {
                 self.holds(ty, &new, at)?;
                 self.write(place, &keys, new, at)?;
             }
+            S::Defer(..) => {}
+            S::Parallel(branches) => {
+                // None of them waits, so each comes to its end in its turn.
+                let mut values = Vec::new();
+                for (name, value) in branches {
+                    let own = (self.lambda(), value.ty, self.locals.clone());
+                    let of = |run: &mut Self| run.expr(value, value.ty);
+                    values.push((*name, self.within(own, (By::Native, at), of)?));
+                }
+                for (name, value) in values {
+                    self.set(name, value);
+                }
+            }
             S::Log(ty, value) => {
                 let value = self.expr(value, *ty)?;
                 self.said.push(told(*ty, &value));
@@ -691,11 +857,7 @@ impl<'p> Run<'p> {
                     }
                 }
             }
-            S::Return(value) => {
-                let func = self.name[1..].parse::<usize>().expect("a function");
-                let result = self.program.funcs[func].result;
-                return Err(Stop::Return(self.expr(value, result)?));
-            }
+            S::Return(value) => return Err(Stop::Return(self.expr(value, self.result)?)),
             S::Break => return Err(Stop::Break),
             S::Continue => return Err(Stop::Continue),
         }
@@ -716,12 +878,7 @@ impl<'p> Run<'p> {
     /// optional field that is absent is `null`.
     fn take(&mut self, pat: &'p Pat, value: &V<'p>, at: At) -> Ends<'p, ()> {
         match (pat, value) {
-            (Pat::Record(fields), V::Record(values)) => {
-                let ty = if values.len() == 2 {
-                    Ty::Span
-                } else {
-                    Ty::Item
-                };
+            (Pat::Record(ty, fields), V::Record(values)) => {
                 for (name, pat) in fields {
                     let own = ty.fields().iter().position(|(field, _)| field == name);
                     assert!(self.matches(pat, &values[own.expect("a field")]));
@@ -735,6 +892,33 @@ impl<'p> Run<'p> {
             other => panic!("{other:?} is not taken apart"),
         }
     }
+}
+
+fn put<'p>(locals: &mut Locals<'p>, name: Name, value: V<'p>) {
+    let at = name as usize;
+    if locals.len() <= at {
+        locals.resize(at + 1, None);
+    }
+    locals[at] = Some(value);
+}
+
+/// The end of a function: that of its body, or of a `return` in it.
+fn returned<'p>(end: Ends<'p, V<'p>>) -> Ends<'p, V<'p>> {
+    match end {
+        Err(Stop::Return(value)) => Ok(value),
+        other => other,
+    }
+}
+
+/// Where the function of the library calls what it is given: the call that is
+/// the argument of the other one, and that.
+fn in_twice() -> (At, At) {
+    let calls = "f(f(x))";
+    let mut lines = (0..).zip(LIBRARY.lines());
+    let (line, column) = lines
+        .find_map(|(n, line)| Some((n, line.find(calls)? as u32)))
+        .expect("it is in the library");
+    ((line, column + 2), (line, column))
 }
 
 fn place(items: &[V<'_>], n: i64) -> Option<usize> {

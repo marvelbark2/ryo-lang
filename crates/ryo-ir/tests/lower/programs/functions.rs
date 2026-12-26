@@ -44,6 +44,17 @@ fn kept_in_record(limit: int, n: int) -> bool {
 }
 
 fn argument_first(f: (int) -> int) -> int { f({ return 1 }) }
+
+fn begun(n: int, name: str) -> str {
+  let made = () => {
+    var next = n
+    next += 1
+    var other = name
+    other += "!"
+    "{n}{next}{name}{other}"
+  }
+  made()
+}
 "#,
         &[
             run("adder(3)(4)", "int", "7"),
@@ -56,6 +67,7 @@ fn argument_first(f: (int) -> int) -> int { f({ return 1 }) }
             run("kept_in_record(3, 2)", "bool", "true"),
             run("kept_in_record(3, 3)", "bool", "false"),
             run("argument_first(double)", "int", "1"),
+            run("begun(1, \"a\")", "str", "12aa!"),
         ],
     ),
     case(
@@ -127,12 +139,32 @@ fn failing(n: int) -> int {
   }
   x + y
 }
+
+fn unused(name: str) -> str {
+  parallel {
+    fetch(name)
+    let text = fetch(name + "!")
+  }
+  text
+}
+
+fn uneven(xs: [int], ys: [int]) -> int {
+  parallel {
+    let [x] = xs
+    let [y] = ys
+  }
+  x + y
+}
 "#,
         &[
             run("pure(3, 4)", "int", "712"),
             run("apart(\"x\")", "str", "12x").says(&["x"]),
             run("failing(3)", "int", "2"),
             fails("failing(0)", "int", "fault division_by_zero", &[]),
+            run("unused(\"x\")", "str", "x!"),
+            run("uneven([1], [2])", "int", "3"),
+            // The first that does not fit, though none of the others does.
+            fails("uneven([], [])", "int", "fault index", &["uneven:42:8"]),
         ],
     ),
     case(
@@ -210,8 +242,54 @@ fn crossed_unseen() -> int {
   span.low = 3
   span.low
 }
+
+fn given_back(n: int, name: str) -> str {
+  var count = n
+  var told = name
+  let next = () => { count }
+  defer { log.info("{count}{told}") }
+  told += "b"
+  told
+}
+
+fn counted(n: int) -> int {
+  var count = n
+  defer { log.info("{count}") }
+  count += 1
+  count
+}
+
+fn first_of_two(names: [str]) -> str {
+  if names is [first, ...] && names is [_, second] {
+    defer { log.info(first) }
+    second
+  } else { "none" }
+}
+
+fn told_in_turn(s: str) -> str {
+  if (s + "x") is x && (x + "y") is y && y != "xy" && (y + "z") is z && z != "axyz" {
+    defer { log.info(x + y + z) }
+    z
+  } else { "none" }
+}
+
+fn told_in_a_guard(s: str) -> str {
+  match s {
+    m if (m + "x") is y && y == "ax" => { defer { log.info(y) } y }
+    _ => "no"
+  }
+}
 "#,
         &[
+            run("given_back(1, \"a\")", "str", "ab"),
+            run("counted(1)", "int", "2"),
+            run("first_of_two([\"a\", \"b\"])", "str", "b"),
+            run("first_of_two([\"a\"])", "str", "none"),
+            run("told_in_turn(\"b\")", "str", "bxyz"),
+            run("told_in_turn(\"a\")", "str", "none"),
+            run("told_in_turn(\"\")", "str", "none"),
+            run("told_in_a_guard(\"a\")", "str", "ax"),
+            run("told_in_a_guard(\"b\")", "str", "no"),
             fails("crossed()", "int", "fault refinement", &["crossed:27:2"]),
             fails(
                 "crossed_unseen()",
@@ -228,5 +306,80 @@ fn crossed_unseen() -> int {
             fails("not_seen()", "int", "fault refinement", &["not_seen:13:2"]),
         ],
     )
-    .without(&["defer", "require", "defer"]),
+    .without(&[
+        "defer", "require", "defer", "defer", "defer", "defer", "defer", "defer",
+    ]),
+    case(
+        "defaults_of_receivers",
+        r#"type Pile { cards: [str] }
+
+fn told(text: str) -> str { log.info(text) text }
+
+fn of_a_variable(place: int?) -> int {
+  var xs = [7, 8]
+  let at = if place is null { xs.put(9) } else { xs.put(9, place!) }
+  at * 10 + xs.len()
+}
+
+fn of_a_field() -> int {
+  var pile: Pile = { cards: ["a"] }
+  pile.cards.put("b") * 10 + pile.cards.len()
+}
+
+fn of_an_element() -> int {
+  var xs = [[1], [1, 2, 3]]
+  xs[1].put(4) * 10 + xs[1].len()
+}
+
+fn after_the_arguments() -> int {
+  var xs = [told("a")]
+  xs.put({ xs = [] told("b") }) * 10 + xs.len()
+}
+"#,
+        &[
+            run("of_a_variable(null)", "int", "23"),
+            run("of_a_variable(5)", "int", "53"),
+            run("of_a_field()", "int", "12"),
+            run("of_an_element()", "int", "34"),
+            run("after_the_arguments()", "int", "12").says(&["a", "b"]),
+        ],
+    ),
+    case(
+        "lambdas_in_invariants",
+        r#"type Shelf {
+  room: int,
+  books: [int],
+  require apply(() => room) > 0 else "no room"
+  require books.map((pages) => apply(() => pages + room)).len() <= room else "too many"
+  require apply(() => 1) == 1 else "never"
+}
+
+fn shelf(room: int, books: [int]) -> Shelf { { room: room, books: books } }
+
+fn filled(room: int) -> int {
+  var shelf = shelf(room, [10])
+  shelf.books.push(20)
+  shelf.room -= 1
+  shelf.room
+}
+"#,
+        &[
+            run("shelf(2, [10, 20]).room", "int", "2"),
+            fails(
+                "shelf(0, []).room",
+                "int",
+                "fault refinement",
+                &["shelf:8:45"],
+            ),
+            fails(
+                "shelf(1, [10, 20]).room",
+                "int",
+                "fault refinement",
+                &["shelf:8:45"],
+            ),
+            run("filled(3)", "int", "2"),
+            fails("filled(1)", "int", "fault refinement", &["filled:12:2"]),
+            fails("filled(2)", "int", "fault refinement", &["filled:13:2"]),
+        ],
+    ),
 ];

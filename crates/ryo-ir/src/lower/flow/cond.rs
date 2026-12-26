@@ -28,9 +28,26 @@ use crate::lower::expr::Mark;
 use crate::lower::expr::convert::{as_looked_for, unwrap_into, unwrapped, wrap};
 use crate::lower::expr::plain::{equal, null_test, operands};
 use crate::lower::expr::work::Fx;
-use crate::lower::{Cx, Value, fail};
+use crate::lower::{Cx, Value};
 use ryo_sema::hir::{ExprId, ExprKind, LiteralKind, LocalId, LogicOp, UnaryOp, Within};
 use ryo_sema::ty::{Ty, TyKind};
+
+/// Where an `&&` goes on whose left side holds and whose right side does not.
+/// There the names of the left side end. If it is itself the left side of
+/// another, that one ends only what came after it, and then goes this way.
+#[derive(Debug, Clone, Copy)]
+pub struct Failed {
+    /// The `&&`.
+    of: ExprId,
+    /// Its right side, whose names are not ended here.
+    right: ExprId,
+    /// The first block of the way.
+    first: BlockId,
+    /// What is full there.
+    full: Mark,
+    /// How many names the scope has there.
+    names: usize,
+}
 
 impl Cx<'_, '_, '_> {
     /// How many names the innermost scope has.
@@ -44,18 +61,10 @@ impl Cx<'_, '_, '_> {
         if let Some(scope) = self.state.scopes.last_mut() {
             let gone = scope.split_off(from.min(scope.len()));
             if !gone.is_empty() {
-                fail::end_scope(self, &gone);
+                self.end_scope(&gone);
             }
         }
         self.settle(mark);
-    }
-
-    /// Whether deferred code names one of the names from one on.
-    fn is_kept(&self, from: usize) -> bool {
-        let scope = self.state.scopes.last();
-        let names = scope.and_then(|scope| scope.get(from..));
-        let facts = &self.state.facts;
-        names.is_some_and(|names| names.iter().any(|&name| facts.is_deferred(name)))
     }
 }
 
@@ -92,29 +101,37 @@ pub(in crate::lower) async fn condition(
             let from = f.cx().names();
             let on = f.cx().func.block();
             f.condition(*left, on, no).await;
-            let (is_kept, full) = {
-                let cx = f.cx();
-                (cx.is_kept(from), cx.mark())
-            };
-            if is_kept {
-                let out = f.cx().func.block();
-                f.cx().func.start(on);
-                f.condition(*right, yes, out).await;
+            let failed = {
                 let mut cx = f.cx();
                 let cx = &mut **cx;
-                let above = cx.set_height(full);
-                cx.func.start(out);
-                let names = cx.state.scopes.last().map(|scope| scope[from..].to_vec());
-                fail::end_scope(cx, &names.unwrap_or_default());
-                cx.release_down_to(mark);
-                cx.jump(no);
-                cx.set_height(above);
-            } else {
-                let way = Way::failed(&mut f.cx(), mark, no);
-                way.write(&mut f.cx());
-                f.cx().func.start(on);
-                f.condition(*right, yes, way.first()).await;
-            }
+                // What is new since the last of a chain, and where that goes on.
+                let last = cx.state.failed.take().filter(|last| last.of == *left);
+                let (new, names, base, next) = match last {
+                    Some(last) => (last.right, last.names, last.full, last.first),
+                    None => (*left, from, mark, no),
+                };
+                let way = Way::failed(cx, base, next);
+                way.write(cx);
+                let mut failed = Failed {
+                    of: expr,
+                    right: *right,
+                    first: way.first(),
+                    full: cx.mark(),
+                    names: cx.names(),
+                };
+                if cx.state.facts.has_kept_names(new) {
+                    let scope = cx.state.scopes.last();
+                    let ended = scope.map(|scope| scope[names..].to_vec());
+                    failed.first = cx.func.block();
+                    cx.func.start(failed.first);
+                    cx.end_scope(&ended.unwrap_or_default());
+                    cx.jump(way.first());
+                }
+                cx.func.start(on);
+                failed
+            };
+            f.condition(*right, yes, failed.first).await;
+            f.cx().state.failed = Some(failed);
         }
         ExprKind::Logic {
             op: LogicOp::Or,

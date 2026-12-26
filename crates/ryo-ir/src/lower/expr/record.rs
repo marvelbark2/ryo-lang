@@ -25,7 +25,8 @@ use crate::lir::wire::List;
 use crate::lower::{Cx, Value, call};
 use ryo_base::{Span, Symbol};
 use ryo_sema::hir::{ArgParam, ArgValue, BodyOwner, Call, ExprId, RecordEntry};
-use ryo_sema::ty::{Field, Presence, Ty};
+use ryo_sema::ty::{Field, Presence, Ty, Types};
+use std::collections::{HashMap, HashSet};
 
 /// What a field gets.
 #[derive(Debug, Clone, Copy)]
@@ -56,18 +57,22 @@ pub(in crate::lower) async fn literal(
     let mut cx = f.cx();
     let cx = &mut **cx;
     let node = cx.body.expr(expr);
-    let Some(fields) = cx.whole.calls.program().types.constructor_fields(node.ty) else {
+    let types = &cx.whole.calls.program().types;
+    let Some(fields) = types.constructor_fields(node.ty) else {
         return cx.defect("a record of a type without fields");
     };
-    let mut places = Places::of(fields);
+    let mut places = Places::of(types, fields);
     let mut given: Fields = vec![None; fields.len()];
     for (entry, value) in entries.iter().zip(values) {
         match entry {
-            RecordEntry::Field { name, .. } => match places.of_name(name.symbol) {
+            RecordEntry::Field { name, .. } => match places.of_name(types.text(name.symbol)) {
+                Some(place) if matches!(given[place], Some(Given::Value(_))) => {
+                    return cx.defect("a field that is given twice");
+                }
                 Some(place) => given[place] = Some(Given::Value(value)),
                 None => return cx.defect("a field that its type does not have"),
             },
-            RecordEntry::Spread(_) => spread(cx, value, fields, &mut given),
+            RecordEntry::Spread(_) => spread(cx, value, &mut places, &mut given),
         }
     }
     let ty = cx.ty(node.ty)?;
@@ -77,41 +82,56 @@ pub(in crate::lower) async fn literal(
 }
 
 /// Adds the fields of a record that is spread.
-fn spread(cx: &Cx<'_, '_, '_>, record: Reg, fields: &[Field], given: &mut Fields) {
-    let types = &cx.whole.calls.program().types;
+fn spread(cx: &Cx<'_, '_, '_>, record: Reg, places: &mut Places<'_>, given: &mut Fields) {
     let own = cx.whole.image.types().fields(cx.type_of_reg(record).ty);
-    let places: std::collections::HashMap<&str, usize> = fields
-        .iter()
-        .enumerate()
-        .map(|(n, field)| (types.text(field.name), n))
-        .collect();
     for (field, decl) in (0..).map(FieldId).zip(own) {
-        let Some(&place) = places.get(&*decl.name) else {
+        let Some(place) = places.of_name(&decl.name) else {
             continue;
         };
         // One that can be absent does not stand for one that must be there.
-        if !decl.optional || fields[place].is_optional() {
+        if !decl.optional || places.fields[place].is_optional() {
             given[place] = Some(Given::Of { record, field });
         }
     }
 }
 
-/// The places of fields by their names, in the order asked for as a rule.
+/// How many fields are looked through for a name, and not put into a map before.
+const FEW: usize = 16;
+
+/// The places of the fields of a declaration by their names. As a rule they are
+/// asked for in their order.
 struct Places<'f> {
+    types: &'f Types,
     fields: &'f [Field],
     next: usize,
+    /// All of them, once one of many was asked for out of order.
+    known: Option<HashMap<&'f str, usize>>,
 }
 
 impl<'f> Places<'f> {
-    fn of(fields: &'f [Field]) -> Places<'f> {
-        Places { fields, next: 0 }
+    fn of(types: &'f Types, fields: &'f [Field]) -> Places<'f> {
+        Places {
+            types,
+            fields,
+            next: 0,
+            known: None,
+        }
     }
 
-    fn of_name(&mut self, name: Symbol) -> Option<usize> {
-        let count = self.fields.len();
-        let place = (0..count)
-            .map(|n| (self.next + n) % count)
-            .find(|&n| self.fields[n].name == name)?;
+    fn of_name(&mut self, name: &str) -> Option<usize> {
+        let (types, fields) = (self.types, self.fields);
+        let is_it = |field: &Field| types.text(field.name) == name;
+        let place = if fields.get(self.next).is_some_and(is_it) {
+            self.next
+        } else if fields.len() <= FEW {
+            fields.iter().position(is_it)?
+        } else {
+            let known = self.known.get_or_insert_with(|| {
+                let names = fields.iter().map(|field| types.text(field.name));
+                names.zip(0..).collect()
+            });
+            *known.get(name)?
+        };
         self.next = place + 1;
         Some(place)
     }
@@ -185,7 +205,8 @@ pub(in crate::lower) fn converted(
     let types = &cx.whole.calls.program().types;
     let fields = types.fields(types.without_null(ty)).unwrap_or_default();
     let mut given: Fields = vec![None; fields.len()];
-    spread(cx, value, fields, &mut given);
+    spread(cx, value, &mut Places::of(types, fields), &mut given);
+    let filled: HashSet<Symbol> = filled.iter().copied().collect();
     let defaults: Vec<u32> = (0..)
         .zip(fields)
         .filter(|(_, field)| filled.contains(&field.name))
@@ -207,7 +228,10 @@ fn build(
 ) -> Option<()> {
     let types = &cx.whole.calls.program().types;
     for &place in defaults {
-        let field = fields.get(place as usize)?;
+        let Some(field) = fields.get(place as usize) else {
+            cx.defect("a default of a field that is not there");
+            return None;
+        };
         let Presence::Default(site) = field.presence() else {
             cx.defect("a default of a field that has none");
             return None;
@@ -223,10 +247,12 @@ fn build(
         let value = call::function::default(cx, owner, args, wanted, &mut earlier, span)?;
         given[place as usize] = Some(Given::Value(value));
     }
-    let count = cx.whole.image.types().fields(ty).len();
-    let mut inits = Vec::with_capacity(count);
-    for n in 0..count {
-        let place = place_of(cx, ty, n, fields);
+    // A record type that is written twice can have them in another order.
+    let mut places = Places::of(types, fields);
+    let own = cx.whole.image.types().fields(ty).iter();
+    let own: Vec<Option<usize>> = own.map(|field| places.of_name(&field.name)).collect();
+    let mut inits = Vec::with_capacity(own.len());
+    for place in own {
         inits.push(match place.and_then(|place| given[place]) {
             Some(Given::Value(value)) => FieldInit::Value(cx.take(value)),
             Some(Given::Of { record, field }) => FieldInit::Of { record, field },
@@ -236,16 +262,4 @@ fn build(
     let fields = List::of(&inits);
     cx.emit(Inst::NewObject { dst, ty, fields });
     Some(())
-}
-
-/// Which field of the declaration a field of the object is. They have one order,
-/// but for a record type that is written in two.
-fn place_of(cx: &Cx<'_, '_, '_>, ty: TypeId, n: usize, fields: &[Field]) -> Option<usize> {
-    let types = &cx.whole.calls.program().types;
-    let name = &*cx.whole.image.types().fields(ty)[n].name;
-    let is_it = |field: &Field| types.text(field.name) == name;
-    if fields.get(n).is_some_and(is_it) {
-        return Some(n);
-    }
-    fields.iter().position(is_it)
 }

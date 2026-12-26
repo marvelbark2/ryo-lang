@@ -89,6 +89,25 @@ native! {
 }
 
 native! {
+    /// Adds an item at the end, and gives back the place that it was told.
+    Put(&[Param::receiver(), Param::of(T), Param::new(INT)])
+        -> ResultShape::ReceiverAnd(ValueOf::Slot(INT)),
+    |cx, args, out| {
+        let mut list = args.take(0).unwrap();
+        let item = args.value(1);
+        let at = Value::Scalar(Scalar::Int(args.int(2)));
+        let pushed = ListMut::of(cx, &mut list).and_then(|mut l| l.push(cx, item));
+        match pushed {
+            Ok(()) => {
+                out.put_updated(list, at).unwrap();
+                Status::Done
+            }
+            Err(e) => cx.fail(Failure::Fault(e.fault())),
+        }
+    }
+}
+
+native! {
     Second(&[Param::of(T), Param::of(U)]) -> ResultShape::Arg(U), |_cx, args, out| {
         out.put_value(args.value(1)).unwrap();
         Status::Done
@@ -276,12 +295,13 @@ native! {
     }
 }
 
-pub static NATIVES: [Record; 16] = [
+pub static NATIVES: [Record; 17] = [
     Record::new(NativeFn::new::<LenOfText>("t_len"), false),
     Record::new(NativeFn::new::<LenOfList>("t_len_2"), false),
     Record::new(NativeFn::new::<LenOfMap>("t_len_3"), false),
     Record::new(NativeFn::new::<Push>("t_push"), false),
     Record::new(NativeFn::new::<Pop>("t_pop"), false),
+    Record::new(NativeFn::new::<Put>("t_put"), false),
     Record::new(NativeFn::new::<Second>("t_second"), false),
     Record::new(NativeFn::new::<Map>("t_map"), false),
     Record::new(NativeFn::new::<Apply>("t_apply"), false),

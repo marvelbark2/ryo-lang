@@ -17,6 +17,10 @@
 //! first of all. That is borrowed: whoever calls the function has the object as
 //! long as the call lasts.
 //!
+//! One that stands in an invariant can name the fields of the record. The object
+//! then holds the record as well, behind what is captured, and so does that of
+//! each lambda around it.
+//!
 //! ## Alternatives rejected
 //!
 //! - **One block for the end of the function too**, with the `return`s: the
@@ -28,18 +32,25 @@ use super::super::expr::facts::Facts;
 use super::super::expr::{State, value};
 use super::super::{Cx, Lowering, Value, fail};
 use super::program::LowerError;
+use crate::image::{ImageErrorKind, PartError, Section};
 use crate::lir::builder::FuncBuilder;
 use crate::lir::func::{FuncKind, Param, Signature};
-use crate::lir::id::{FieldId, FuncId, Reg};
+use crate::lir::id::{FieldId, FuncId, Reg, TypeId};
 use crate::lir::rules::Env;
 use crate::lir::ty::{FieldDecl, Kind, Ret, TyRef};
 use crate::lower::expr::Mark;
 use ryo_base::Span;
 use ryo_sema::calls::Unit;
-use ryo_sema::hir::{Body, BodyId, BodyKind, BodyOwner, ExprId, ExprKind, Id as _, LambdaId};
+use ryo_sema::hir::{
+    Body, BodyId, BodyKind, BodyOwner, ExprId, ExprKind, Id as _, Lambda, LambdaId, Node, WalkEvent,
+};
 use ryo_sema::ty::Ty;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+
+/// The field of the object of a lambda in an invariant that holds the record. No
+/// local has this name.
+const RECORD: &str = "the record";
 
 /// What a body is to the runtime. `None` for one that the statements are made
 /// from.
@@ -99,13 +110,16 @@ impl<'p> Lowering<'_, 'p> {
         let program = self.calls.program();
         let body = program.body(id);
         let mut params = Vec::with_capacity(body.params.len());
+        let mut record = None;
         if body.kind == BodyKind::Invariant {
             let BodyOwner::Site(site) = body.owner else {
                 return None;
             };
             let owner = program.sites()[site].owner;
-            params.push(self.type_of_record(owner, &body.type_args)?);
+            record = self.type_of_record(owner, &body.type_args);
+            params.push(record?);
         }
+        let readers = record.map(|_| readers_of_record(body)).unwrap_or_default();
         for n in self.params_of(body) {
             params.extend(self.value_type(body.local(body.params[n]).ty));
         }
@@ -127,6 +141,15 @@ impl<'p> Lowering<'_, 'p> {
                     optional: false,
                 });
             }
+            captures.extend(
+                record
+                    .filter(|_| readers.contains(&lambda))
+                    .map(|ty| FieldDecl {
+                        name: RECORD.into(),
+                        ty,
+                        optional: false,
+                    }),
+            );
             let name = self.name_of_unit(body, Some(lambda));
             let kind = Kind::Closure {
                 function,
@@ -176,11 +199,16 @@ impl<'p> Lowering<'_, 'p> {
                 (unit, kind, node.body, node.span, node.result)
             }
         };
-        let (Some(&func), Some(kind)) = (self.funcs.get(&unit), kind) else {
-            return Ok(());
-        };
-        let Some(signature) = self.image.signature(func).cloned() else {
-            return Ok(());
+        let func = self.funcs.get(&unit).copied();
+        let signature = func.and_then(|func| self.image.signature(func).cloned());
+        let (Some(func), Some(kind), Some(signature)) = (func, kind, signature) else {
+            // Nobody may name it, so that nobody else would miss it.
+            let what = ImageErrorKind::Structure("a body whose function was not declared");
+            return Err(LowerError::Part(PartError {
+                section: Section::Functions,
+                entry: id.index() as u32,
+                kind: what,
+            }));
         };
         let name = self.name_of_unit(body, lambda);
         let returns = self.type_of(result).value();
@@ -224,6 +252,31 @@ impl<'p> Lowering<'_, 'p> {
         }
         Ok(())
     }
+}
+
+/// The lambdas of an invariant in which a field of the record is named, be it in
+/// a lambda inside.
+fn readers_of_record(body: &Body) -> HashSet<LambdaId> {
+    let mut readers = HashSet::new();
+    let mut around = Vec::new();
+    for event in body.walk() {
+        match event {
+            WalkEvent::Enter(Node::Lambda(lambda)) => around.push(lambda),
+            WalkEvent::Leave(Node::Lambda(lambda)) => {
+                around.pop();
+                if readers.contains(&lambda) {
+                    readers.extend(around.last());
+                }
+            }
+            WalkEvent::Enter(Node::Expr(expr))
+                if matches!(body.expr(expr).kind, ExprKind::OwnField(_)) =>
+            {
+                readers.extend(around.last());
+            }
+            WalkEvent::Enter(_) | WalkEvent::Leave(_) => {}
+        }
+    }
+    readers
 }
 
 /// Declares a function that borrows its parameters.
@@ -270,7 +323,12 @@ impl Cx<'_, '_, '_> {
             place = 1;
             for (field, &local) in (0..).map(FieldId).zip(&node.captures) {
                 let reg = self.field_of(own, field);
+                // So that no `var` that begins with it takes the register over.
+                self.hold(reg);
                 self.locals.insert(local, reg);
+            }
+            if let Some(field) = self.record_in(self.type_of_reg(own).ty, node) {
+                self.state.own = Some(self.field_of(own, field));
             }
             for &param in &node.params {
                 if self.ty(body.local(param).ty).is_some() {
@@ -291,6 +349,14 @@ impl Cx<'_, '_, '_> {
                 place += 1;
             }
         }
+    }
+
+    /// The field for the record in the object of a lambda, whose type is given. Only
+    /// one that names a field of the record has it.
+    pub(super) fn record_in(&self, own: TypeId, node: &Lambda) -> Option<FieldId> {
+        let place = node.captures.len();
+        let fields = self.whole.image.types().fields(own);
+        (fields.len() > place).then_some(FieldId(place as u32))
     }
 
     /// Leaves the function at its end, with the value of its body.

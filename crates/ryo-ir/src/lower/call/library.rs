@@ -58,7 +58,7 @@ use ryo_sema::hir::{
     ArgParam, ArgValue, BodyOwner, Call, Callee, ContextRef, ExprId, ExprKind, GivenJob,
     Implementation, LibraryEntry, Node,
 };
-use ryo_sema::ty::{EntryRef, ParamDefault, ParamForm, Ty, TyKind};
+use ryo_sema::ty::{EntryRef, Param, ParamDefault, ParamForm, Ty, TyKind};
 
 /// What runs when an entry is called.
 #[derive(Debug)]
@@ -206,7 +206,7 @@ pub(super) fn called<'p>(
 ) -> Option<(Option<Reg>, Value)> {
     let span = cx.body.expr(expr).span;
     let named = named(cx, call)?;
-    let values = all_values(cx, call, &named, given, span)?;
+    let values = all_values(cx, call, &named, given, receiver, span)?;
     let types: Vec<Option<TyRef>> = values
         .iter()
         .map(|value| value.map(|value| cx.type_of_reg(value)))
@@ -282,7 +282,10 @@ fn responses(
         if !matches!(node.kind, ExprKind::ResultConversion(_)) {
             continue;
         }
-        let param = named.known.signature.params.get(n as usize)?;
+        let Some(param) = named.known.signature.params.get(n as usize) else {
+            cx.defect("a parameter that an entry does not have");
+            return None;
+        };
         if let ParamForm::Value(ty) = param.form
             && let TyKind::Param(param) = types.kind(types.resolve(ty))
             && let Some(place) = type_args.get_mut(param.index as usize)
@@ -295,12 +298,14 @@ fn responses(
 
 /// A value for each parameter: what is written, then the defaults, then what is
 /// made of the arguments of a job and of the contexts. `None` for a parameter
-/// that takes none.
+/// that takes none, and for the one that is changed: the native gets `receiver`
+/// before all others, and only the defaults read it here.
 fn all_values(
     cx: &mut Cx<'_, '_, '_>,
     call: &Call,
     named: &Named<'_>,
     given: &[Option<Reg>],
+    receiver: Option<Reg>,
     span: Span,
 ) -> Option<Vec<Option<Reg>>> {
     let program = cx.whole.calls.program();
@@ -310,6 +315,11 @@ fn all_values(
         Some((job, signature))
     });
     let mut values = vec![None; params.len()];
+    let is_changed = |param: &Param| matches!(param.form, ParamForm::Updated(_));
+    let changed = params.iter().position(is_changed);
+    if let Some(place) = changed {
+        values[place] = receiver;
+    }
     let mut of_job = vec![None; job.map_or(0, |(_, signature)| signature.params.len())];
     let mut contexts = Vec::new();
     for (arg, &value) in call.args.iter().zip(given) {
@@ -348,23 +358,30 @@ fn all_values(
                     let args = named.type_args;
                     values[place] = Some(default_for(cx, owner, args, ty, &values, span)?);
                 }
-                let value = values[place]?;
-                if !cx.is_counted(cx.type_of_reg(value)) {
+                let is_object = |value: Reg| cx.is_counted(cx.type_of_reg(value));
+                if !values[place].is_some_and(is_object) {
                     cx.defect("a choice of what is no object");
                     return None;
                 }
             }
             ParamForm::Job => {
-                let (job, _) = job?;
+                let Some((job, _)) = job else {
+                    cx.defect("a call that names no job");
+                    return None;
+                };
                 let name = cx.whole.name_of(job.def);
                 let name = cx.whole.str_const(&name);
                 values[place] = Some(cx.constant(name, TypeId::STR));
             }
             ParamForm::JobRest => {
-                let (job, signature) = job?;
+                let Some((job, signature)) = job else {
+                    cx.defect("a call that names no job");
+                    return None;
+                };
                 for &n in &job.defaults {
-                    let param = signature.params.get(n as usize)?;
-                    let ParamDefault::Site(site) = param.default else {
+                    let param = signature.params.get(n as usize);
+                    let Some((param, ParamDefault::Site(site))) = param.map(|p| (p, p.default))
+                    else {
                         cx.defect("a default of a parameter that has none");
                         return None;
                     };
@@ -374,9 +391,13 @@ fn all_values(
                 }
                 let mut fields = Vec::with_capacity(signature.params.len());
                 for (param, &value) in signature.params.iter().zip(&of_job) {
-                    let ty = cx.whole.type_in(param.ty()?, &[]).value()?;
+                    let ty = param.ty().map(|ty| cx.whole.type_in(ty, &[]));
+                    let (Some(ty), Some(value)) = (ty.and_then(Ret::value), value) else {
+                        cx.defect("a parameter of a job without a value");
+                        return None;
+                    };
                     let name = program.types.text(param.name.symbol);
-                    fields.push((name.to_owned(), ty, value?));
+                    fields.push((name.to_owned(), ty, value));
                 }
                 values[place] = Some(record_of(cx, fields));
             }
@@ -387,12 +408,19 @@ fn all_values(
                         ContextRef::Request => "req".to_owned(),
                         ContextRef::Def(def) => cx.whole.name_of(def),
                     };
-                    fields.push((name, cx.whole.context(context)?.1, value));
+                    let Some((_, ty)) = cx.whole.context(context) else {
+                        cx.defect("a context that was not declared");
+                        return None;
+                    };
+                    fields.push((name, ty, value));
                 }
                 values[place] = Some(record_of(cx, fields));
             }
             ParamForm::Value(_) | ParamForm::Updated(_) | ParamForm::Type(_) => {}
         }
+    }
+    if let Some(place) = changed {
+        values[place] = None;
     }
     Some(values)
 }

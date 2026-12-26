@@ -20,7 +20,7 @@ use crate::cases::function;
 static HOOKS: OwnerHooks = OwnerHooks::slots();
 
 /// The opaque types of an image, but for handles, which have no body.
-fn opaque(image: &Image) -> Vec<OpaqueType> {
+pub fn opaque(image: &Image) -> Vec<OpaqueType> {
     let types = image.types().iter();
     let opaque = types.filter(|(_, entry)| match entry.kind {
         Kind::Opaque { class } => class != OpaqueClass::Handle,
@@ -76,7 +76,7 @@ pub fn call(image: &Image, name: &str) -> String {
     })
 }
 
-fn value_as_text(value: &Value<'_>) -> String {
+pub fn value_as_text(value: &Value<'_>) -> String {
     match value {
         Value::Void => "nothing".into(),
         Value::Null => "null".into(),

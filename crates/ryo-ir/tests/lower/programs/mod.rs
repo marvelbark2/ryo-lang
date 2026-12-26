@@ -35,7 +35,7 @@ use ryo_sema::hir::{Value, ValueSlot};
 use ryo_sema::ty::Ty;
 use std::collections::HashMap;
 
-const LIBRARY: &str = include_str!("library.ryo");
+pub const LIBRARY: &str = include_str!("library.ryo");
 
 /// A program with a name, which is that of its golden file.
 #[derive(Debug, Clone, Copy)]

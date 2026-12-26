@@ -51,6 +51,26 @@ fn name(owner: Owner?) -> str? { owner?.name }
 fn nick(owner: Owner?) -> str { owner?.nick ?? "nobody" }
 
 fn both(owner: Owner?) -> int? { owner?.name.len() }
+
+type Pack { cards: [str] }
+
+fn drawn(n: int) -> str? {
+  var pack: Pack? = { cards: ["a", "b"] }
+  pack?.cards[{ pack = null n }]
+}
+
+type Bell { ring: () -> void, next: Bell? }
+
+fn rung(bell: Bell?) -> int {
+  bell?.ring()
+  if bell is null { bell?.ring() } else { bell?.next?.ring() }
+  for i in 1..2 { bell?.ring() }
+  let again = () => bell?.ring()
+  again()
+  3
+}
+
+fn one_bell() -> Bell { { ring: () => log.info("ring"), next: { ring: () => log.info("next"), next: null } } }
 "#,
         &[
             run("name(null)", "str?", "null"),
@@ -64,6 +84,9 @@ fn both(owner: Owner?) -> int? { owner?.name.len() }
             ),
             run("both({ name: \"Ann\", friend: null })", "int?", "3"),
             run("both(null)", "int?", "null"),
+            run("drawn(1)", "str?", "b"),
+            run("rung(null)", "int", "3"),
+            run("rung(one_bell())", "int", "3"),
         ],
     ),
     case(
@@ -121,6 +144,16 @@ fn kept(xs: [int]) -> int {
   }
   sum + ys[0]
 }
+
+fn fixed(n: int) -> int {
+  var end = n
+  var sum = 0
+  for i in 0..end {
+    end = 0
+    sum = sum * 10 + i
+  }
+  sum * 10 + end
+}
 "#,
         &[
             run("counted(4)", "int", "4"),
@@ -128,6 +161,7 @@ fn kept(xs: [int]) -> int {
             run("ranges(1, 3)", "int", "12312"),
             run("ranges(3, 1)", "int", "0"),
             run("ranges(2, 2)", "int", "2"),
+            run("fixed(3)", "int", "1230"),
             run(
                 "ranges(9223372036854775806, 9223372036854775806) == 0",
                 "bool",
@@ -225,6 +259,13 @@ fn either(shape: Shape) -> int {
     _ => 0
   }
 }
+
+fn round(shape: Shape) -> int {
+  match shape {
+    .circle(radius) => radius
+    _ => 0
+  }
+}
 "#,
         &[
             run("area(.dot)", "int", "0"),
@@ -249,6 +290,34 @@ fn either(shape: Shape) -> int {
             run("either(.box(4, 1))", "int", "4"),
             run("either(.owned(.box(4, 9), null))", "int", "9"),
             run("either(.owned(.dot, null))", "int", "0"),
+            run("round(.circle(3))", "int", "3"),
+            run("round(.dot)", "int", "0"),
+        ],
+    ),
+    // The checker refuses `one_of`: its pattern does not cover an `int`.
+    case(
+        "sides_of_a_let",
+        r#"enum Way { up(steps: int), down(steps: int) }
+
+fn steps(way: Way) -> int { let .up(steps) | .down(steps) = way steps }
+
+fn first(xs: [int]) -> int { let [x] | [x, _] = xs x }
+
+fn one_of(n: int) -> int { let 3 | 4 = n n }
+"#,
+        &[
+            run("steps(.up(steps: 1))", "int", "1"),
+            run("steps(.down(steps: 2))", "int", "2"),
+            run("first([5])", "int", "5"),
+            run("first([6, 7])", "int", "6"),
+            fails("first([])", "int", "fault index", &["first:4:33"]),
+            run("one_of(4)", "int", "4"),
+            fails(
+                "one_of(5)",
+                "int",
+                "fault internal: no side of the pattern matches",
+                &["one_of:6:31"],
+            ),
         ],
     ),
     case(
@@ -263,6 +332,13 @@ fn number(n: int) -> str {
     10..<20 => "some"
     m if m < 0 => "less"
     _ => "many"
+  }
+}
+
+fn behind(xs: [int]) -> int {
+  match xs {
+    [1, ...rest] | [_, 2, ...rest] => rest.len()
+    _ => -1
   }
 }
 
@@ -329,6 +405,9 @@ fn from_before(n: int) -> int {
             run("number(19)", "str", "some"),
             run("number(20)", "str", "many"),
             run("number(-5)", "str", "less"),
+            run("behind([1, 5, 6])", "int", "2"),
+            run("behind([3, 2, 6])", "int", "1"),
+            run("behind([3, 1])", "int", "-1"),
             run("price(0.5)", "int", "1"),
             run("price(1.99)", "int", "2"),
             run("price(2)", "int", "3"),
@@ -417,6 +496,66 @@ fn chosen(n: int) -> str { if n in [1, 3, 5] { "odd" } else { "other" } }
             run("has_maybe([\"a\"], \"a\")", "bool", "true"),
             run("chosen(3)", "str", "odd"),
             run("chosen(4)", "str", "other"),
+        ],
+    ),
+    case(
+        "faults_and_errors",
+        r#"error Lost(id: int) -> 404
+
+error Refused -> 403
+
+fn kind(e: Error) -> str {
+  match e {
+    Fault(message) => message,
+    Lost(id: 1) | Fault(name: "x") => "one",
+    Fault(message) | Lost(id: 2, message) => "{message}?",
+    Lost(id: 3, name: text) | Fault(message: text) => "{text}!",
+    Lost(status, name, id) if id > 3 => "{name} {status}",
+    Fault => "fault",
+    _ => "other",
+  }
+}
+
+fn both(es: [Error]) -> str {
+  match es {
+    [Fault(message), Lost(id)] | [Lost(id), Fault(message)] => "{message} {id}",
+    [Lost(id: a), Lost(id: b, message)] => "{a} {b} {message}",
+    [Fault(name: "a", message), ...rest] => "{message} {rest.len()}",
+    [first, ...others] => "{first.name} {others.len()}",
+    [] => "none",
+  }
+}
+
+fn is_fault(e: Error?) -> bool { e is Fault(message) && message.len() > 0 }
+
+fn text_of(e: Error?) -> str {
+  if e is Fault(message) { message } else if e is Lost(message) { message } else { "-" }
+}
+
+fn named(e: Error) -> str {
+  match e {
+    Lost(message: a) | Fault(message: a | a) => a,
+    _ => "none",
+  }
+}
+"#,
+        &[
+            run("kind(Lost(id: 1))", "str", "one"),
+            run("kind(Lost(id: 2))", "str", "Lost?"),
+            run("kind(Lost(id: 3))", "str", "Lost!"),
+            run("kind(Lost(id: 4))", "str", "Lost 404"),
+            run("kind(Lost(id: 0))", "str", "other"),
+            run("kind(Refused())", "str", "other"),
+            run("both([Lost(id: 1), Lost(id: 2)])", "str", "1 2 Lost"),
+            run("both([Lost(id: 1), Refused()])", "str", "Lost 1"),
+            run("both([])", "str", "none"),
+            run("is_fault(Lost(id: 1))", "bool", "false"),
+            run("is_fault(null)", "bool", "false"),
+            run("text_of(Lost(id: 1))", "str", "Lost"),
+            run("text_of(Refused())", "str", "-"),
+            run("text_of(null)", "str", "-"),
+            run("named(Lost(id: 1))", "str", "Lost"),
+            run("named(Refused())", "str", "none"),
         ],
     ),
 ];

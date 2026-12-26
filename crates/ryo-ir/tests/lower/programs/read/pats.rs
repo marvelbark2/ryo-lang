@@ -14,6 +14,8 @@ pub(super) struct Against {
     pub(super) ty: Ty,
     /// In a `let`, an optional field may be `null`.
     pub(super) is_let: bool,
+    /// Whether it is what an operand of `catch` throws, a fault included.
+    pub(super) is_thrown: bool,
     pub(super) origin: LocalOrigin,
 }
 
@@ -35,7 +37,7 @@ impl Reader {
             P::Error(name, fields) => {
                 let error = self.defs[self.show(name.symbol)];
                 let ty = self.types().declared(error, &[]);
-                let known = self.fields_of(ty);
+                let known = self.ty_table().fields(ty).expect("an error").to_vec();
                 let fields = self.field_pats(fields, &known, against, first);
                 let name = name.span;
                 let kind = PatKind::ErrorType {
@@ -43,7 +45,8 @@ impl Reader {
                     name,
                     fields,
                 };
-                (some, kind)
+                let is_other = against.is_thrown && self.is_library(ty, "Fault");
+                (if is_other { ty } else { some }, kind)
             }
             P::Name(name) => match self.defs.get(self.show(name.symbol)) {
                 Some(&error) if self.is_library(some, "Error") => {
@@ -52,7 +55,9 @@ impl Reader {
                         name: name.span,
                         fields: Vec::new(),
                     };
-                    (some, kind)
+                    let ty = self.types().declared(error, &[]);
+                    let is_other = against.is_thrown && self.is_library(ty, "Fault");
+                    (if is_other { ty } else { some }, kind)
                 }
                 _ => {
                     let local = self.bind(*name, whole, against.origin, first);
@@ -145,7 +150,11 @@ impl Reader {
             if against.is_let && field.is_optional() {
                 ty = self.types().nullable(ty);
             }
-            let inner = Against { ty, ..against };
+            let inner = Against {
+                ty,
+                is_thrown: false,
+                ..against
+            };
             let pat = match pat {
                 Some(pat) => self.pat_from(pat, inner, first),
                 None => {

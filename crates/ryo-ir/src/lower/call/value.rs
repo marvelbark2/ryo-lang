@@ -64,7 +64,8 @@ pub(in crate::lower) fn lambda(cx: &mut Cx<'_, '_, '_>, lambda: LambdaId) -> Val
         Some(Kind::Closure { function, .. }) => *function,
         _ => own,
     };
-    if node.captures.is_empty() {
+    let record = cx.record_in(own, node);
+    if node.captures.is_empty() && record.is_none() {
         let value = cx.constant_of(own, ConstValue::Function(func));
         return Some(cx.constant(value, ty));
     }
@@ -74,6 +75,12 @@ pub(in crate::lower) fn lambda(cx: &mut Cx<'_, '_, '_>, lambda: LambdaId) -> Val
             return cx.nothing();
         };
         captures.push(cx.take(reg));
+    }
+    if record.is_some() {
+        let Some(record) = cx.state.own else {
+            return cx.defect("the record of an invariant outside of it");
+        };
+        captures.push(cx.take(record));
     }
     let dst = cx.owned(ty);
     cx.emit(Inst::NewClosure {

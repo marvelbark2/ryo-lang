@@ -45,6 +45,8 @@ pub(in crate::lower) struct Facts {
     exits: Vec<u32>,
     /// When a pattern gives something a name.
     binds: Vec<u32>,
+    /// The same, for the names that deferred code uses.
+    kept: Vec<u32>,
     /// For each change in the operand of a `catch`, by when it begins: when the
     /// innermost such operand begins.
     caught: HashMap<u32, u32>,
@@ -73,6 +75,7 @@ impl Facts {
         // The operands of the `catch`es around, and when they begin.
         let mut operands: Vec<(ExprId, u32)> = Vec::new();
         let mut operand = None;
+        let mut names = Vec::new();
         for event in body.walk() {
             now += 1;
             match event {
@@ -105,7 +108,10 @@ impl Facts {
                             }
                             _ => {}
                         },
-                        Node::Pat(_) | Node::Lambda(_) => {}
+                        Node::Pat(_) => {
+                            body.each_declared(node, &mut |local| names.push((now, local)));
+                        }
+                        Node::Lambda(_) => {}
                     }
                 }
                 WalkEvent::Leave(node) => {
@@ -126,6 +132,9 @@ impl Facts {
                 }
             }
         }
+        // What defers something stands behind the name that it uses.
+        names.retain(|&(_, local)| facts.deferred[local.index()]);
+        facts.kept = names.into_iter().map(|(time, _)| time).collect();
         facts
     }
 
@@ -221,6 +230,11 @@ impl Facts {
     /// Whether something in an expression gives a name to something.
     pub(in crate::lower) fn has_names(&self, expr: ExprId) -> bool {
         some_in(&self.binds, self.during(expr))
+    }
+
+    /// Whether something in an expression gives a name that deferred code uses.
+    pub(in crate::lower) fn has_kept_names(&self, expr: ExprId) -> bool {
+        some_in(&self.kept, self.during(expr))
     }
 
     /// Whether a pattern gives something a name.

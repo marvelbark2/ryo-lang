@@ -15,7 +15,7 @@
 use super::pattern;
 use crate::lir::ty::TyRef;
 use crate::lower::expr::work::Fx;
-use crate::lower::{Cx, Value, fail};
+use crate::lower::{Cx, Value};
 use ryo_sema::hir::{Block, ExprId, ExprKind, LocalId, PatId};
 
 impl Cx<'_, '_, '_> {
@@ -32,7 +32,7 @@ impl Cx<'_, '_, '_> {
     /// Ends it, before what its names hold is released.
     pub fn close_scope(&mut self) {
         if let Some(locals) = self.state.scopes.pop() {
-            fail::end_scope(self, &locals);
+            self.end_scope(&locals);
         }
     }
 

@@ -1,6 +1,6 @@
 //! Declarations: first their names, then their headers, then their bodies.
 
-use super::tokens::{Tok, closing, token};
+use super::tokens::{Tok, closing, holes, token};
 use super::{Entry, Reader, Spot};
 use ryo_base::{Span, Symbol};
 use ryo_sema::hir::fixtures::EntryFacts;
@@ -476,6 +476,15 @@ impl Reader {
             if tok == Tok::Word && text == name && !is_member {
                 return true;
             }
+            if tok == Tok::Text && text.starts_with('"') {
+                let holes = holes(&self.text, from, to);
+                if holes
+                    .into_iter()
+                    .any(|(at, end)| self.names_it(at, end, name))
+                {
+                    return true;
+                }
+            }
             is_member = text == ".";
             at = to;
         }
@@ -503,7 +512,7 @@ impl Reader {
         let signature = self.signature(ParamOwner::Entry(entry));
         let mut implementation = Implementation::Native;
         let (mut errors, mut can_wait) = (Vec::new(), false);
-        while !self.text[self.at..self.here()].contains('\n') {
+        while self.here() < self.text.len() && !self.text[self.at..self.here()].contains('\n') {
             match self.next().1.as_str() {
                 "throws" | "," => {
                     let error = self.word().symbol;
@@ -629,7 +638,7 @@ impl Reader {
                     fields,
                 })
             }
-            DeclKind::Table => self.table(&mut parts),
+            DeclKind::Table => self.table(def, &mut parts),
         };
         self.types().set_contents(def, contents);
         let decl = TypeDecl { parts };
@@ -642,12 +651,22 @@ impl Reader {
         }
     }
 
-    /// A table of columns alone, whose key is made.
-    fn table(&mut self, parts: &mut Vec<HeaderPart>) -> Contents {
+    /// A table of columns alone, one of which may be the `key`.
+    fn table(&mut self, def: DefId, parts: &mut Vec<HeaderPart>) -> Contents {
         self.expect("{");
-        let mut columns = Vec::new();
+        let (mut columns, mut invariants) = (Vec::new(), Vec::new());
+        let mut key = TableKey::Generated;
         while !self.eat("}") {
-            let name = self.word();
+            if self.is_next("require") {
+                invariants.push(self.invariant(def, parts));
+                continue;
+            }
+            let mut name = self.word();
+            if !self.is_next(":") {
+                // It was `key`.
+                name = self.word();
+                key = TableKey::Column(columns.len() as u32);
+            }
             self.expect(":");
             let ty = self.ty();
             parts.push(part(PartKind::Column, Some(name), Some(ty), ty.span));
@@ -663,14 +682,27 @@ impl Reader {
         }
         Contents::Table(TableDecl {
             stored_name: None,
-            key: TableKey::Generated,
+            key,
             columns,
             many: Vec::new(),
             uniques: Vec::new(),
             indexes: Vec::new(),
             policies: Vec::new(),
-            invariants: Vec::new(),
+            invariants,
         })
+    }
+
+    /// `require c else "text"`
+    fn invariant(&mut self, def: DefId, parts: &mut Vec<HeaderPart>) -> Invariant {
+        let start = self.here();
+        self.expect("require");
+        let place = self.skip_expr(&["else"]);
+        let site = self.site(def, SiteKind::Invariant, place, Some(Ty::BOOL), Vec::new());
+        self.expect("else");
+        let message = self.next().1.trim_matches('"').into();
+        let span = self.span(start, self.at);
+        parts.push(part(PartKind::Invariant, None, None, span));
+        Invariant { site, message }
     }
 
     fn fields(
@@ -682,15 +714,8 @@ impl Reader {
     ) -> (Ty, Vec<Invariant>) {
         let (mut fields, mut invariants) = (Vec::new(), Vec::new());
         while !self.eat(end) {
-            let start = self.here();
-            if self.eat("require") {
-                let place = self.skip_expr(&["else"]);
-                let site = self.site(def, SiteKind::Invariant, place, Some(Ty::BOOL), Vec::new());
-                self.expect("else");
-                let message = self.next().1.trim_matches('"').into();
-                let span = self.span(start, self.at);
-                parts.push(part(PartKind::Invariant, None, None, span));
-                invariants.push(Invariant { site, message });
+            if self.is_next("require") {
+                invariants.push(self.invariant(def, parts));
                 continue;
             }
             let name = self.word();

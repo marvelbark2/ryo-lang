@@ -119,7 +119,7 @@ fn reading_room() {
         ("markup", 7),
         ("throw", 1),
     ];
-    holds(fixtures::reading_room(), 132, &dropped);
+    holds(fixtures::reading_room(), 133, &dropped);
 }
 
 #[test]

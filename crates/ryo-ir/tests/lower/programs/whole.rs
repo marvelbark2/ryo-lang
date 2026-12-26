@@ -156,7 +156,61 @@ fn longest(books: query<Book>) -> str {
   }
   title
 }
+
+fn last(names: stream<str>) -> str {
+  var last = "none"
+  for name in names { last = name }
+  last
+}
+
+fn behind(names: stream<str>, stop: str) -> str {
+  var last = "none"
+  for name in names { if last == stop { return name + "!" } last = name }
+  last
+}
+
+fn place(xs: [int], places: stream<int>) -> int {
+  var sum = 0
+  for n in places { sum += xs[n] }
+  sum
+}
+
+fn met(all: stream<int>, some: query<int>) -> int {
+  var count = 0
+  for a in all {
+    for b in some {
+      if a == b { return a * 10 + count }
+      if b == 0 { break }
+      if a > 7 { count += 1 continue }
+      count += 2
+    }
+  }
+  -count
+}
 "#,
         &[],
+    ),
+    case(
+        "rows",
+        r#"table Seat {
+  row: int,
+  taken_by: str?,
+  require row in 1..40 else "no such row"
+  require taken_by == null || apply(() => row) != 13 else "nobody sits there"
+}
+
+fn is_free(seat: Seat) -> bool { seat.taken_by is null }
+
+table Shelf { width: int, label: str?, require width in 1..40 else "too wide" }
+
+fn first_width() -> int {
+  let shelves: [Shelf] = []
+  for shelf in shelves { return shelf.width }
+  7
+}
+
+table Unnamed { key: str, require 1 < 2 else "never" }
+"#,
+        &[run("first_width()", "int", "7")],
     ),
 ];

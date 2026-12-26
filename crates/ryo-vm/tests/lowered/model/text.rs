@@ -2,10 +2,12 @@
 //! node begins.
 
 use super::tree::{
-    Arm, At, Block, CASES, Cmp, Expr, Kind, Op, Pat, Place, Program, S, Step, Stmt, TYPES, Ty,
+    Arm, At, Block, CASES, CONTEXTS, Cmp, Expr, Kind, Op, Param, Pat, Place, Program, S, Step,
+    Stmt, TYPES, Ty,
 };
 
-struct Out {
+struct Out<'a> {
+    program: &'a Program,
     text: String,
     at: At,
     depth: usize,
@@ -16,15 +18,20 @@ struct Out {
 pub fn written(program: &Program) -> String {
     let lines = TYPES.lines().count() as u32;
     let mut out = Out {
+        program,
         text: TYPES.into(),
         at: (lines, 0),
         depth: 0,
     };
     for (n, func) in program.funcs.iter().enumerate() {
         out.put(&format!("\nfn f{n}("));
-        for (n, (name, ty)) in func.params.iter().enumerate() {
+        for (n, param) in func.params.iter().enumerate() {
             let comma = if n > 0 { ", " } else { "" };
-            out.put(&format!("{comma}v{name}: {}", ty.written()));
+            out.put(&format!("{comma}v{}: {}", param.name, param.ty.written()));
+            if let Some(default) = &param.default {
+                out.put(" = ");
+                out.expr(default);
+            }
         }
         out.put(&format!(") -> {} ", func.result.written()));
         out.block(&func.body);
@@ -33,12 +40,12 @@ pub fn written(program: &Program) -> String {
     let last = program.funcs.len() - 1;
     let teller = program.funcs[last].result.teller();
     out.put(&format!("\nfn main() -> str {{ {teller}(f{last}("));
-    out.list(&program.args);
+    out.args(&program.funcs[last].params, &program.args);
     out.put(")) }\n");
     out.text
 }
 
-impl Out {
+impl Out<'_> {
     fn put(&mut self, text: &str) {
         for c in text.chars() {
             self.at = match c {
@@ -61,10 +68,22 @@ impl Out {
         }
     }
 
+    /// Arguments that do not stand where their parameters do have names.
+    fn args(&mut self, params: &[Param], args: &[(usize, Expr)]) {
+        let is_named = args.iter().enumerate().any(|(n, (param, _))| n != *param);
+        for (n, (param, arg)) in args.iter().enumerate() {
+            self.put(if n > 0 { ", " } else { "" });
+            if is_named {
+                self.put(&format!("v{}: ", params[*param].name));
+            }
+            self.expr(arg);
+        }
+    }
+
     /// An operator with its operands stands in brackets, and begins with them.
     fn expr(&mut self, expr: &Expr) {
         expr.at.set(self.at);
-        let infix = |out: &mut Out, op: &str, [a, b]: &[Expr; 2]| {
+        let infix = |out: &mut Self, op: &str, [a, b]: &[Expr; 2]| {
             out.put("(");
             out.expr(a);
             out.put(&format!(" {op} "));
@@ -217,7 +236,8 @@ impl Out {
             Kind::Match(subject, arms) => self.arms(subject, arms),
             Kind::Call(func, args) => {
                 self.put(&format!("f{func}("));
-                self.list(args);
+                let program = self.program;
+                self.args(&program.funcs[*func].params, args);
                 self.put(")");
             }
             Kind::CallLocal(name, arg) => {
@@ -229,6 +249,34 @@ impl Out {
                 self.put(&format!("(v{param}: int) => "));
                 self.expr(body);
             }
+            Kind::Func(func) => self.put(&format!("f{func}")),
+            Kind::Apply(block) => {
+                self.put("apply(() => ");
+                self.block(block);
+                self.put(")");
+            }
+            Kind::Twice(both) => {
+                self.put("twice_in_ryo(");
+                self.list(&both[..]);
+                self.put(")");
+            }
+            Kind::Mapped(both) => {
+                self.expr(&both[0]);
+                self.put(".map(");
+                self.expr(&both[1]);
+                self.put(")");
+            }
+            Kind::Fetch(inner) => {
+                self.put("fetch(");
+                self.expr(inner);
+                self.put(")");
+            }
+            Kind::Parse(ty, inner) => {
+                self.put(&format!("{}.parse(", ty.written()));
+                self.expr(inner);
+                self.put(")");
+            }
+            Kind::Context(n) => self.put(CONTEXTS[*n].0),
             Kind::Len(inner) => {
                 self.expr(inner);
                 self.put(".len()");
@@ -261,7 +309,7 @@ impl Out {
     }
 
     fn pat(&mut self, pat: &Pat) {
-        let fields = |out: &mut Out, fields: &[(&str, Pat)]| {
+        let fields = |out: &mut Self, fields: &[(&str, Pat)]| {
             for (n, (name, pat)) in fields.iter().enumerate() {
                 let comma = if n > 0 { ", " } else { "" };
                 out.put(&format!("{comma}{name}: "));
@@ -286,7 +334,7 @@ impl Out {
                     self.put(")");
                 }
             }
-            Pat::Record(own) => {
+            Pat::Record(_, own) => {
                 self.put("{ ");
                 fields(self, own);
                 self.put(" }");
@@ -351,7 +399,7 @@ impl Out {
 
     fn stmt(&mut self, stmt: &Stmt) {
         stmt.at.set(self.at);
-        let declare = |out: &mut Out, word: &str, name: u32, ty: Ty, value: &Expr| {
+        let declare = |out: &mut Self, word: &str, name: u32, ty: Ty, value: &Expr| {
             out.put(&format!("{word} v{name}: {} = ", ty.written()));
             out.expr(value);
         };
@@ -375,6 +423,23 @@ impl Out {
                 self.put(".push(");
                 self.expr(value);
                 self.put(")");
+            }
+            S::Defer(ty, value) => {
+                self.put(&format!("defer {{ log.info({}(", ty.teller()));
+                self.expr(value);
+                self.put(")) }");
+            }
+            S::Parallel(branches) => {
+                self.put("parallel {");
+                self.depth += 1;
+                for (name, value) in branches {
+                    self.line();
+                    self.put(&format!("let v{name} = "));
+                    self.expr(value);
+                }
+                self.depth -= 1;
+                self.line();
+                self.put("}");
             }
             S::Log(ty, value) => {
                 self.put(&format!("log.info({}(", ty.teller()));

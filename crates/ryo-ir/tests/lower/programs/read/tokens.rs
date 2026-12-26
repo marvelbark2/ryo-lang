@@ -49,6 +49,24 @@ pub(super) fn closing(text: &str, mut at: usize) -> usize {
     }
 }
 
+/// What stands in the holes of the quoted text from `start` to `end`.
+pub(super) fn holes(text: &str, start: usize, end: usize) -> Vec<(usize, usize)> {
+    let mut at = start + 1;
+    let mut holes = Vec::new();
+    while at < end - 1 {
+        at = match text.as_bytes()[at] {
+            b'\\' => at + 2,
+            b'{' => {
+                let end = closing(text, at);
+                holes.push((at + 1, end - 1));
+                end
+            }
+            _ => at + 1,
+        }
+    }
+    holes
+}
+
 /// The next token at or after `at`: its kind, start and end.
 pub(super) fn token(text: &str, mut at: usize) -> (Tok, usize, usize) {
     let bytes = text.as_bytes();

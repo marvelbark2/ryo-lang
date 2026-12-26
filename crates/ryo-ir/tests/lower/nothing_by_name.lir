@@ -1,0 +1,177 @@
+fn f0 "maybe" function src1:2:25 direct (t1 borrow) -> (t1?) ; "int", "int"?
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: ref t14? ; "_"?
+  r3: t1? ; "int"?
+b0:
+  r1 = text_build [r0] @ src1:2:36
+  r2 = const k0 ; null
+  call_native n0, <t14>, (r1, r2) @ src1:2:27 owned (r1) ; "t_info", "_"
+  release r1
+  r3 = to_nullable r0
+  return (r3)
+
+fn f1 "erased" function src1:4:33 direct (t0 borrow) -> (t0) ; "bool", "bool"
+  r0: t0 ; "bool"
+  r1: t1 ; "int"
+  r2: ref t4 ; "str"
+  r3: own t15 ; "Note"
+  r4: own t4 ; "str"
+  r5: ref t14? ; "_"?
+  r6: ref t4 ; "str"
+  r7: ref t14? ; "_"?
+  r8: ref t4? ; "str"?
+  r9: t0 ; "bool"
+  r10: ref t4 ; "str"
+  r11: own t4 ; "str"
+  r12: t0 ; "bool"
+  r13: ref(r3) t4? ; "str"?
+  r14: t0 ; "bool"
+  r15: t0 ; "bool"
+  r16: t0 ; "bool"
+b0:
+  r1 = const k1 ; 1
+  r2 = const k2 ; "a"
+  r4 = retain r2
+  r3 = new_object t15, {r1, r4} ; "Note"
+  branch r0, b2, b3
+b1:
+  r13 = field_get r3, .1
+  r14 = is_null r13
+  branch r14, b10, b8
+b2:
+  r5 = const k0 ; null
+  set_absent r3, .1 @ src1:6:31 owned (r3)
+  jump b1
+b3:
+  r6 = const k3 ; "1"
+  r7 = const k0 ; null
+  call_native n0, <t14>, (r6, r7) @ src1:6:71 owned (r3) ; "t_info", "_"
+  r8 = const k4 ; null
+  r9 = is_null r8
+  branch r9, b5, b4
+b4:
+  r10 = from_nullable r8 @ src1:6:57 owned (r3)
+  r11 = retain r10
+  store r3, .1, r11 @ src1:6:57 owned (r3)
+  jump b6
+b5:
+  set_absent r3, .1 @ src1:6:57 owned (r3)
+  jump b6
+b6:
+  jump b1
+b7:
+  r15 = const k5 ; true
+  r12 = copy r15
+  jump b9
+b8:
+  r16 = const k6 ; false
+  r12 = copy r16
+  jump b9
+b9:
+  release r3
+  return (r12)
+b10:
+  jump b7
+
+fn f2 "is_nothing" function src1:10:44 direct (t13? borrow, t12? borrow) -> (t0) ; "[int]"?, "Error"?, "bool"
+  r0: ref t13? ; "[int]"?
+  r1: ref t12? ; "Error"?
+  r2: ref t14? ; "_"?
+  r3: t0 ; "bool"
+  r4: t0 ; "bool"
+  r5: t0 ; "bool"
+  r6: t0 ; "bool"
+  r7: t0 ; "bool"
+b0:
+  r2 = const k0 ; null
+  r4 = is_null r0
+  branch r4, b4, b2
+b1:
+  r6 = is_null r2
+  r3 = copy r6
+  jump b3
+b2:
+  r7 = const k6 ; false
+  r3 = copy r7
+  jump b3
+b3:
+  return (r3)
+b4:
+  r5 = is_null r1
+  branch r5, b1, b2
+
+fn f3 "is_something" function src1:15:33 direct (t4? borrow) -> (t0) ; "str"?, "bool"
+  r0: ref t4? ; "str"?
+  r1: ref t14? ; "_"?
+  r2: t0 ; "bool"
+  r3: t0 ; "bool"
+  r4: t0 ; "bool"
+  r5: t0 ; "bool"
+  r6: t0 ; "bool"
+  r7: t0 ; "bool"
+b0:
+  r1 = const k0 ; null
+  r3 = is_null r0
+  r4 = not r3
+  branch r4, b1, b2
+b1:
+  r5 = is_null r0
+  r6 = not r5
+  r2 = copy r6
+  jump b3
+b2:
+  r7 = const k6 ; false
+  r2 = copy r7
+  jump b3
+b3:
+  return (r2)
+
+fn f4 "in_order" function src1:20:22 direct () -> (t0) ; "bool"
+  r0: t0 ; "bool"
+  r1: ref t4 ; "str"
+  r2: ref t14? ; "_"?
+  r3: ref t14? ; "_"?
+  r4: t1 ; "int"
+  r5: t1? ; "int"?
+  r6: t0 ; "bool"
+  r7: t0 ; "bool"
+  r8: t1 ; "int"
+  r9: t1? ; "int"?
+  r10: ref t4 ; "str"
+  r11: ref t14? ; "_"?
+  r12: ref t14? ; "_"?
+  r13: t0 ; "bool"
+b0:
+  r1 = const k3 ; "1"
+  r2 = const k0 ; null
+  call_native n0, <t14>, (r1, r2) @ src1:21:4 ; "t_info", "_"
+  r3 = const k0 ; null
+  r4 = const k7 ; 2
+  r5 = call f0, (r4) @ src1:21:28 ; "maybe"
+  r6 = is_null r5
+  branch r6, b1, b2
+b1:
+  r7 = const k5 ; true
+  r0 = copy r7
+  jump b3
+b2:
+  r8 = const k8 ; 3
+  r9 = call f0, (r8) @ src1:21:40 ; "maybe"
+  r10 = const k9 ; "4"
+  r11 = const k0 ; null
+  call_native n0, <t14>, (r10, r11) @ src1:21:54 ; "t_info", "_"
+  r12 = const k0 ; null
+  r13 = is_null r9
+  r0 = copy r13
+  jump b3
+b3:
+  return (r0)
+
+fn f5 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t14?) ; "_"?
+  r0: ref t14? ; "_"?
+  r1: own t14? ; "_"?
+b0:
+  r0 = const k0 ; null
+  r1 = retain r0
+  return (r1)

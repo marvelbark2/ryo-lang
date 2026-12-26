@@ -151,7 +151,10 @@ pub(super) fn default_for(
         cx.defect("a default of a parameter that has no type");
         return None;
     };
-    let wanted = cx.whole.type_in(ty, args).value()?;
+    let Some(wanted) = cx.whole.type_in(ty, args).value() else {
+        cx.defect("a default of a parameter that has no type");
+        return None;
+    };
     let mut earlier = |_: &mut Cx<'_, '_, '_>, n: u32| *values.get(n as usize)?;
     default(cx, owner, args, wanted, &mut earlier, span)
 }

@@ -497,6 +497,7 @@ impl Reader {
                 let against = Against {
                     ty: self.ty_of(value),
                     is_let: false,
+                    is_thrown: false,
                     origin: LocalOrigin::Pattern,
                 };
                 let pat = self.pat(pat, against);
@@ -605,6 +606,7 @@ impl Reader {
                 let against = Against {
                     ty: self.ty_of(subject),
                     is_let: false,
+                    is_thrown: false,
                     origin: LocalOrigin::Pattern,
                 };
                 let mut made = self.arms_of(arms, against, want);
@@ -642,6 +644,7 @@ impl Reader {
                 let against = Against {
                     ty: self.types().declared(error, &[]),
                     is_let: false,
+                    is_thrown: true,
                     origin: LocalOrigin::Pattern,
                 };
                 let mut arms = self.arms_of(arms, against, want);
@@ -846,6 +849,8 @@ impl Reader {
             (Div, Ty::INT, Ty::INT) | (Div, Ty::DURATION, Ty::DURATION) => (a, b, Ty::DECIMAL),
             (_, Ty::DECIMAL, _) | (_, _, Ty::DECIMAL) => (Ty::DECIMAL, Ty::DECIMAL, Ty::DECIMAL),
             (Sub, Ty::TIME, Ty::TIME) => (a, b, Ty::DURATION),
+            (Mul, Ty::INT, Ty::DURATION) => (a, b, Ty::DURATION),
+            (Mul | Div, Ty::DURATION, Ty::INT) => (a, b, a),
             _ => (a, b, a),
         };
         left = self.to(left, l);
@@ -995,7 +1000,8 @@ impl Reader {
                 let value = self.check(ex, Want::Any);
                 for own in self.fields_of(self.ty_of(value)) {
                     if let Some(n) = known.iter().position(|field| field.name == own.name) {
-                        has[n] = true;
+                        // One that may be absent gives none that must be there.
+                        has[n] |= !own.is_optional() || known[n].is_optional();
                     }
                 }
                 made.push(RecordEntry::Spread(value));
@@ -1749,6 +1755,7 @@ impl Reader {
                 let against = Against {
                     ty: ty.map_or_else(|| self.ty_of(value), |ty| ty.ty),
                     is_let: true,
+                    is_thrown: false,
                     origin: LocalOrigin::Let,
                 };
                 let pat = self.pat(pat, against);
@@ -1839,6 +1846,7 @@ impl Reader {
                         let against = Against {
                             ty,
                             is_let: true,
+                            is_thrown: false,
                             origin: LocalOrigin::Let,
                         };
                         self.pat(pat, against)

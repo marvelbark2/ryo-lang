@@ -93,7 +93,7 @@ pub(in crate::lower) fn out(cx: &mut Cx<'_, '_, '_>, goes_on: bool) -> Value {
     };
     for scope in (around.scopes..cx.state.scopes.len()).rev() {
         let locals = cx.state.scopes[scope].clone();
-        fail::end_scope(cx, &locals);
+        cx.end_scope(&locals);
     }
     if goes_on {
         way(cx, CONTINUE, around.base, around.next);

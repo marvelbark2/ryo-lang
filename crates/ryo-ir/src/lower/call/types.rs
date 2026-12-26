@@ -28,9 +28,9 @@
 //! image has room for finitely many. A function that needs one is
 //! [`missing`](Lowering::missing), as "a type without end".
 //!
-//! *Interim:* the values of `Regex`, `Atom`, `Sessions`, `Database`, `Topic` and
-//! `Broadcast` have the class of functions, whatever the library declares: they
-//! stand in constants and top-level `let`s, where no handle may.
+//! *Interim:* the values of `Regex`, `Atom`, `Cron`, `Sessions`, `Database`,
+//! `Topic` and `Broadcast` have the class of functions, whatever the library
+//! declares: they stand in constants and top-level `let`s, where no handle may.
 //!
 //! *Interim:* the application is the first package of the program. What another
 //! one declares has the name of its package and a `:` before its own.
@@ -52,8 +52,8 @@ use crate::lower::Lowering;
 use ryo_base::Symbol;
 use ryo_sema::hir::{Package, Parent, Program};
 use ryo_sema::ty::{
-    CaseDecl, Contents, DeclKind, DefId, Field, Kind as Class, Scalar, SiteId, TableKey, Ty,
-    TyKind, Types,
+    CaseDecl, Contents, DeclKind, DefId, Field, Kind as Class, Scalar, SiteId, TableDecl, TableKey,
+    Ty, TyKind, Types,
 };
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -98,7 +98,8 @@ struct Held {
 #[derive(Debug)]
 struct Open {
     def: DefId,
-    /// The type, but for an error that nothing but a pattern names.
+    /// The type, but for an error that nothing but a pattern names, and a table
+    /// that nothing but its conditions does.
     ty: Option<Ty>,
     name: String,
     id: TypeId,
@@ -119,6 +120,8 @@ pub(in crate::lower) struct TypeMap {
     /// The names of nominal types, which are asked for before they are defined.
     names: HashMap<TypeId, Rc<str>>,
     open: Vec<Open>,
+    /// The first type that was asked for and that no checked program has.
+    pub(super) strange: Option<&'static str>,
 }
 
 /// What a use of a type is looked up in while it is worked out: what is known of
@@ -213,6 +216,12 @@ impl Lowering<'_, '_> {
         })
     }
 
+    /// The type is one that nothing holds, so that the rest can be worked out,
+    /// and the program is refused.
+    fn strange(&mut self, what: &'static str) {
+        self.made.types.strange.get_or_insert(what);
+    }
+
     fn shape(&mut self, shape: Shape) -> u32 {
         // 0 is nobody's, for what is not known.
         let next = self.made.types.shapes.len() as u32 + 1;
@@ -241,11 +250,16 @@ impl Lowering<'_, '_> {
                 shape: self.shape(Shape::Void),
                 endless: false,
             },
-            TyKind::Never | TyKind::Error => Held {
-                ret: Ret::Never,
-                shape: self.shape(Shape::Never),
-                endless: false,
-            },
+            TyKind::Never | TyKind::Error => {
+                if ty == Ty::ERROR {
+                    self.strange("a type that an error was reported for");
+                }
+                Held {
+                    ret: Ret::Never,
+                    shape: self.shape(Shape::Never),
+                    endless: false,
+                }
+            }
             TyKind::Null => {
                 let id = self.nameless();
                 let shape = self.shape(Shape::Nameless);
@@ -264,8 +278,8 @@ impl Lowering<'_, '_> {
                 self.known(*arg, look)
             }) {
                 Some(held) => held,
-                // No program that is handed to lowering has one elsewhere.
                 None => {
+                    self.strange("a type parameter that nothing stands for");
                     let id = self.nameless();
                     builtin(id, self.shape_of_nameless())
                 }
@@ -287,20 +301,7 @@ impl Lowering<'_, '_> {
                     let id = self.nameless();
                     return builtin(id, self.shape_of_nameless());
                 };
-                let key = match key_type(types, table) {
-                    Some(key) => match self.part(key, look).ret {
-                        Ret::Value(t) => IdKey::Declared(t.ty),
-                        Ret::Void | Ret::Never => IdKey::Generated,
-                    },
-                    None => IdKey::Generated,
-                };
-                let name = self.name_of(table);
-                let kind = Kind::Id {
-                    table: name.as_str().into(),
-                    key,
-                };
-                let id = self.entry(format!("id<{name}>"), kind);
-                builtin(id, self.shape(Shape::Id(table)))
+                self.id_of(table, look)
             }
             TyKind::List(elem) => {
                 let elem = self.part(elem, look);
@@ -391,6 +392,52 @@ impl Lowering<'_, '_> {
         Held { endless, ..held }
     }
 
+    /// The type of the `id` of a table, when that of its key was worked out.
+    fn id_of(&mut self, table: DefId, look: &Look<'_>) -> Held {
+        let types = &self.calls.program().types;
+        let known = key_type(types, table).map(|key| self.part(key, look).ret);
+        let key = if let Some(Ret::Value(t)) = known {
+            IdKey::Declared(t.ty)
+        } else {
+            let table = types.table(table);
+            if !matches!(table.map(|table| table.key), Some(TableKey::Generated)) {
+                self.strange("a key that is neither a number nor a text");
+            }
+            IdKey::Generated
+        };
+        let name = self.name_of(table);
+        let kind = Kind::Id {
+            table: name.as_str().into(),
+            key,
+        };
+        let id = self.entry(format!("id<{name}>"), kind);
+        Held {
+            ret: Ret::Value(TyRef::of(id)),
+            shape: self.shape(Shape::Id(table)),
+            endless: false,
+        }
+    }
+
+    /// What a row has: the `id`, then the columns. [`Types::fields`] says the same
+    /// of the type of a row, which nobody has who knows only the table.
+    fn row(&mut self, def: DefId, table: &TableDecl, look: &mut Look<'_>) -> Box<[FieldDecl]> {
+        let types = &self.calls.program().types;
+        if let Some(key) = key_type(types, def) {
+            self.work_out(key, look);
+        }
+        let id = FieldDecl {
+            name: "id".into(),
+            ty: value(self.id_of(def, look)),
+            optional: false,
+        };
+        let columns = table.columns.iter().map(|column| FieldDecl {
+            name: types.text(column.name).into(),
+            ty: value(self.work_out(column.ty, look)),
+            optional: false,
+        });
+        std::iter::once(id).chain(columns).collect()
+    }
+
     fn fields(&self, fields: &[Field], look: &Look<'_>) -> (Box<[FieldDecl]>, bool) {
         let types = &self.calls.program().types;
         let mut endless = false;
@@ -427,10 +474,11 @@ impl Lowering<'_, '_> {
     /// arguments: what its invariants are asked of.
     pub(in crate::lower) fn type_of_record(&mut self, def: DefId, args: &[Ty]) -> Option<TyRef> {
         let types = &self.calls.program().types;
-        let Some(Contents::Record(record)) = types.contents(def) else {
-            return None;
+        let fields = match types.contents(def) {
+            Some(Contents::Record(record)) => types.fields(record.fields)?,
+            Some(Contents::Table(_)) => return self.nominal_type(def),
+            _ => return None,
         };
-        let fields = types.fields(record.fields)?;
         let mut found = HashMap::new();
         let mut look = Look {
             args: Some(args.into()),
@@ -444,8 +492,9 @@ impl Lowering<'_, '_> {
         held.ret.value()
     }
 
-    /// An opaque type of the library that has no type parameters.
-    pub(in crate::lower) fn opaque_type(&mut self, def: DefId) -> Option<TyRef> {
+    /// A type that is known by its name and has no type parameters: an opaque one
+    /// of the library, or that of the rows of a table.
+    pub(in crate::lower) fn nominal_type(&mut self, def: DefId) -> Option<TyRef> {
         let mut found = HashMap::new();
         let look = Look {
             args: None,
@@ -536,16 +585,23 @@ impl Lowering<'_, '_> {
         let name = &*open.name;
         let contents = types.contents(open.def);
         if open.cases.is_empty() {
-            let fields = match contents {
-                // Those that it does not declare follow from the type.
-                Some(Contents::Error(error)) => types.fields(error.fields),
-                _ => open.ty.and_then(|ty| types.fields(ty)),
+            let fields = if let Some(Contents::Table(table)) = contents {
+                self.row(open.def, table, &mut look)
+            } else {
+                let fields = match contents {
+                    // Those that it does not declare follow from the type.
+                    Some(Contents::Error(error)) => types.fields(error.fields),
+                    _ => open.ty.and_then(|ty| types.fields(ty)),
+                };
+                if fields.is_none() {
+                    self.strange("a type without what is in it");
+                }
+                let fields = fields.unwrap_or_default();
+                for field in fields {
+                    self.work_out(field.ty, &mut look);
+                }
+                self.fields(fields, &look).0
             };
-            let fields = fields.unwrap_or_default();
-            for field in fields {
-                self.work_out(field.ty, &mut look);
-            }
-            let (fields, _) = self.fields(fields, &look);
             let kind = match contents {
                 Some(Contents::Error(error)) => Kind::Error {
                     status: error.status,
@@ -720,7 +776,11 @@ fn key_type(types: &Types, table: DefId) -> Option<Ty> {
     let table = types.table(table)?;
     match table.key {
         TableKey::Generated => None,
-        TableKey::Column(n) => table.columns.get(n as usize).map(|column| column.ty),
+        TableKey::Column(n) => {
+            let ty = table.columns.get(n as usize)?.ty;
+            // Any other could lead back to the table, and has no type to give.
+            [Ty::INT, Ty::STR].contains(&types.base(ty)).then_some(ty)
+        }
     }
 }
 
@@ -749,11 +809,10 @@ fn at_once(program: &Program, def: DefId) -> Option<Kind> {
             let name = types.text(types.decl_name(def));
             let class = match (name, opaque.kind) {
                 ("Error", _) if of_library => return Some(Kind::AnyError),
-                ("Regex" | "Atom" | "Sessions" | "Database" | "Topic" | "Broadcast", _)
-                    if of_library =>
-                {
-                    OpaqueClass::Function
-                }
+                (
+                    "Regex" | "Atom" | "Cron" | "Sessions" | "Database" | "Topic" | "Broadcast",
+                    _,
+                ) if of_library => OpaqueClass::Function,
                 (_, Class::Data) => OpaqueClass::Data {
                     encodable: opaque.encodable,
                     constant_time: of_library && name == "Password",

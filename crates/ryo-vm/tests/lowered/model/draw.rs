@@ -5,8 +5,8 @@
 //! numbers is a smaller program, and whoever shrinks the list shrinks that.
 
 use super::tree::{
-    Arm, Block, CASES, Cmp, Expr, Func, Kind, NOTE, Name, Op, Pat, Place, Program, S, Step, Stmt,
-    Ty,
+    Arm, BY, Block, CASES, Cmp, Expr, Func, Kind, NOTE, Name, Op, Param, Pat, Place, Program, S,
+    Step, Stmt, Ty,
 };
 use std::cell::Cell;
 
@@ -19,7 +19,10 @@ const KEYS: [&str; 4] = ["a", "b", "c", "d"];
 const TEXTS: [&str; 7] = ["a", "b", "", "ab", "é", "c", "𝄞x"];
 const NUMBERS: [i64; 10] = [1, 0, 2, 3, 5, 10, 60, 99, 1_000_000_007, i64::MAX];
 
-const DATA: [Ty; 17] = [
+/// Texts that are read as numbers, but for the last ones.
+const DIGITS: [&str; 6] = ["5", "0", "-3", "99", "100", "x"];
+
+const DATA: [Ty; 18] = [
     Ty::Int,
     Ty::Str,
     Ty::Ints,
@@ -37,6 +40,7 @@ const DATA: [Ty; 17] = [
     Ty::MaybeInt,
     Ty::MaybeStr,
     Ty::MaybeItem,
+    Ty::Wide,
 ];
 
 /// What is known of the type where an expression stands.
@@ -54,19 +58,49 @@ enum Slot {
 struct Local {
     name: Name,
     ty: Ty,
+    /// Whether it can still be assigned. A variable that a lambda has captured
+    /// is not.
     is_var: bool,
+    /// In how many loops it is declared, those around a lambda included.
+    loops: u32,
+}
+
+/// Where something stands: in a function, a lambda, a default, or a branch.
+#[derive(Clone, Copy)]
+struct Unit {
+    /// The names from here on are its own. Of those before it only what is not
+    /// assigned any more can be read.
+    first: usize,
+    /// What `return` gives, if there can be one.
+    result: Option<(Ty, Slot)>,
+    /// The loops that can be left.
+    loops: u32,
+    may: May,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum May {
+    /// Only what gives a value and tells nothing of its order.
+    Give,
+    /// Calls as well.
+    Call,
+    /// Statements as well.
+    All,
 }
 
 struct Draw<'a> {
     numbers: std::slice::Iter<'a, u32>,
     names: Name,
     scope: Vec<Local>,
-    /// The parameters and the result of each function so far.
-    funcs: Vec<(Vec<Ty>, Ty)>,
+    /// The parameters of each function so far, whether each has a default, and
+    /// the result.
+    funcs: Vec<(Vec<(Ty, bool)>, Ty)>,
+    unit: Unit,
+    /// What the function gives, or the default. The checked program has a
+    /// `return` in a lambda only where that gives the same **(I)**.
     result: Ty,
+    /// The loops around what is drawn, through all lambdas.
     loops: u32,
-    /// In a lambda nothing that is assigned can be read, and nothing leaves.
-    in_lambda: bool,
     statements: i32,
     expressions: i32,
 }
@@ -78,20 +112,23 @@ pub fn program(numbers: &[u32]) -> Program {
         names: 0,
         scope: Vec::new(),
         funcs: Vec::new(),
+        unit: Unit {
+            first: 0,
+            result: None,
+            loops: 0,
+            may: May::Call,
+        },
         result: Ty::Int,
         loops: 0,
-        in_lambda: false,
         statements: STATEMENTS,
         expressions: EXPRESSIONS,
     };
     let count = 1 + draw.below(3);
     let funcs = (0..count).map(|_| draw.func()).collect();
     draw.scope.clear();
-    // Nothing leaves from there.
-    draw.in_lambda = true;
-    let params = draw.funcs.last().expect("a function").0.clone();
-    let args = params.iter().map(|&ty| draw.expr(ty, Slot::Known, 1));
-    let args = args.collect();
+    // Their function is `main`, which gives back a text.
+    draw.result = Ty::Str;
+    let args = draw.args(count - 1, 1);
     Program { funcs, args }
 }
 
@@ -131,38 +168,127 @@ impl Draw<'_> {
 
     fn declare(&mut self, ty: Ty, is_var: bool) -> Name {
         let name = self.name();
-        self.scope.push(Local { name, ty, is_var });
+        let loops = self.loops;
+        self.scope.push(Local {
+            name,
+            ty,
+            is_var,
+            loops,
+        });
         name
+    }
+
+    /// Draws what stands in a function of its own. Its names are forgotten.
+    fn within<T>(&mut self, unit: Unit, go: impl FnOnce(&mut Self) -> T) -> T {
+        let (before, own) = (self.scope.len(), self.unit);
+        self.unit = unit;
+        let made = go(self);
+        self.unit = own;
+        self.scope.truncate(before);
+        made
+    }
+
+    /// A lambda with this result. It captures some of the variables, which
+    /// nobody assigns from then on: neither those that are declared outside of
+    /// a loop in which it stands, nor what is captured already.
+    fn lambda<T>(&mut self, result: Option<(Ty, Slot)>, go: impl FnOnce(&mut Self) -> T) -> T {
+        for n in self.unit.first..self.scope.len() {
+            let local = self.scope[n];
+            if local.is_var && local.loops == self.loops && self.chance(4) {
+                self.scope[n].is_var = false;
+            }
+        }
+        let unit = Unit {
+            first: self.scope.len(),
+            result: result.filter(|(ty, _)| *ty == self.result),
+            loops: 0,
+            may: May::All,
+        };
+        self.within(unit, go)
     }
 
     fn func(&mut self) -> Func {
         self.scope.clear();
         let count = self.below(4);
-        let types: Vec<Ty> = (0..count).map(|_| self.of(&DATA)).collect();
-        let params = types.iter().map(|&ty| (self.declare(ty, false), ty));
-        let params = params.collect();
-        self.result = self.of(&DATA);
-        // Something to change.
-        let mut stmts = Vec::new();
-        for _ in 0..1 + self.below(4) {
-            stmts.push(self.variable(true));
+        let mut params = Vec::new();
+        for _ in 0..count {
+            let ty = self.kind_of_variable();
+            // After a default there are only others with one.
+            let has_default = params.last().is_some_and(|p: &Param| p.default.is_some());
+            let unit = Unit {
+                first: self.scope.len(),
+                result: None,
+                loops: 0,
+                may: May::Call,
+            };
+            self.result = ty;
+            let default = (has_default || self.chance(4))
+                .then(|| self.within(unit, |draw| draw.expr(ty, Slot::Known, 1)));
+            let name = self.declare(ty, false);
+            params.push(Param { name, ty, default });
         }
-        let mut body = self.block(self.result, Slot::Known, 14, 3);
-        stmts.append(&mut body.stmts);
-        body.stmts = stmts;
-        self.funcs.push((types, self.result));
+        let result = self.of(&DATA);
+        self.result = result;
+        let unit = Unit {
+            first: 0,
+            result: Some((result, Slot::Known)),
+            loops: 0,
+            may: May::All,
+        };
+        let body = self.within(unit, |draw| {
+            // Something to change.
+            let mut stmts = Vec::new();
+            for _ in 0..1 + draw.below(4) {
+                stmts.push(draw.variable(true));
+            }
+            let mut body = draw.block(result, Slot::Known, 14, 3);
+            stmts.append(&mut body.stmts);
+            body.stmts = stmts;
+            body
+        });
+        let types = params.iter().map(|p| (p.ty, p.default.is_some()));
+        self.funcs.push((types.collect(), result));
         Func {
             params,
-            result: self.result,
+            result,
             body,
         }
+    }
+
+    fn kind_of_variable(&mut self) -> Ty {
+        if self.chance(12) {
+            Ty::Fun
+        } else {
+            self.of(&DATA)
+        }
+    }
+
+    /// The arguments of a call. Some that have a default are left out, and the
+    /// others stand in any order.
+    fn args(&mut self, func: usize, depth: u32) -> Vec<(usize, Expr)> {
+        let params = self.funcs[func].0.clone();
+        let mut left: Vec<usize> = Vec::new();
+        for (n, (_, has_default)) in params.iter().enumerate() {
+            if !has_default || self.chance(2) {
+                left.push(n);
+            }
+        }
+        let is_mixed = self.chance(3);
+        let mut args = Vec::new();
+        while !left.is_empty() {
+            let next = if is_mixed { self.below(left.len()) } else { 0 };
+            let n = left.remove(next);
+            args.push((n, self.expr(params[n].0, Slot::Known, depth)));
+        }
+        args
     }
 
     // ── What is in reach ───────────────────────────────────────────────────
 
     fn visible(&self) -> Vec<Local> {
-        let is_visible = |local: &&Local| !(self.in_lambda && local.is_var);
-        self.scope.iter().filter(is_visible).copied().collect()
+        let own = self.scope.iter().enumerate();
+        let own = own.filter(|(n, local)| *n >= self.unit.first || !local.is_var);
+        own.map(|(_, local)| *local).collect()
     }
 
     /// The locals of this type, and the fields of others that have it.
@@ -217,21 +343,21 @@ impl Draw<'_> {
             slot
         };
         let depth = depth - 1;
-        match self.below(11) {
+        match self.below(14) {
             0..5 => {}
             5 => {
-                let cond = self.expr(Ty::Bool, Slot::Exact, depth);
+                let before = self.scope.len();
+                let cond = self.cond(depth);
                 let mut then = self.block(ty, inner, 2, depth);
+                self.scope.truncate(before);
                 let mut otherwise = self.block(ty, inner, 2, depth);
-                if !self.in_lambda && self.chance(4) {
-                    let leaves = if self.chance(2) {
-                        &mut otherwise
-                    } else {
-                        &mut then
-                    };
-                    leaves.value = None;
-                    let way = self.way_out();
-                    leaves.stmts.push(way);
+                if self.chance(4) {
+                    let is_first = self.chance(2);
+                    if let Some(way) = self.way_out() {
+                        let leaves = if is_first { &mut otherwise } else { &mut then };
+                        leaves.value = None;
+                        leaves.stmts.push(way);
+                    }
                 }
                 return node(ty, Kind::If(boxed(cond), then, otherwise));
             }
@@ -244,16 +370,27 @@ impl Draw<'_> {
                 }
             }
             // What is seen from outside, and changes what else is read here.
-            8 | 9 if !self.in_lambda => return node(ty, Kind::Block(self.noted(ty, inner))),
-            _ => {
-                let gives = |(_, result): &&(Vec<Ty>, Ty)| *result == ty;
-                if let Some(func) = self.funcs.iter().position(|f| gives(&f)) {
-                    let params = self.funcs[func].0.clone();
-                    let args = params.iter().map(|&ty| self.expr(ty, Slot::Known, depth));
-                    let args = args.collect();
-                    return node(ty, Kind::Call(func, args));
+            8 | 9 if self.unit.may == May::All => {
+                return node(ty, Kind::Block(self.noted(ty, inner)));
+            }
+            10 | 11 if self.unit.may >= May::Call => {
+                let func = self.funcs.iter().position(|(_, result)| *result == ty);
+                if let Some(func) = func {
+                    return node(ty, Kind::Call(func, self.args(func, depth)));
                 }
             }
+            12 | 13 if self.unit.may >= May::Call => {
+                // Its value has the type that it has inside.
+                let own = if slot == Slot::Known { ty.simple() } else { ty };
+                let body = self.lambda(Some((own, Slot::Exact)), |draw| {
+                    let can = own != Ty::Fun && draw.can(own, Slot::Exact);
+                    can.then(|| draw.block(own, Slot::Exact, 3, depth))
+                });
+                if let Some(body) = body {
+                    return node(own, Kind::Apply(body));
+                }
+            }
+            _ => {}
         }
         match self.of_type(ty, slot, depth) {
             Some(expr) => expr,
@@ -269,6 +406,7 @@ impl Draw<'_> {
             (Slot::Known, Ty::MaybeInt) => &[Ty::Int, Ty::Small],
             (Slot::Known, Ty::MaybeStr) => &[Ty::Str],
             (Slot::Known, Ty::MaybeItem) => &[Ty::Item],
+            (Slot::Known, Ty::Wide) => &[Ty::Span],
             (Slot::Known | Slot::Operand, Ty::Int) => &[Ty::Small],
             (Slot::Known | Slot::Operand, Ty::Ints) => &[Ty::Few],
             _ => &[],
@@ -350,7 +488,14 @@ impl Draw<'_> {
                 }
                 Kind::Null
             }
-            Ty::Fun => panic!("a function is drawn by its `let`"),
+            Ty::Wide => {
+                let int = |n| node(Ty::Int, Kind::Int(n));
+                Kind::Record(None, vec![("high", int(3)), ("low", int(1))])
+            }
+            Ty::Fun => {
+                let param = self.name();
+                Kind::Lambda(param, boxed(node(Ty::Int, Kind::Local(param))))
+            }
         };
         let own = match ty {
             Ty::Small => Ty::Int,
@@ -364,7 +509,7 @@ impl Draw<'_> {
     fn of_type(&mut self, ty: Ty, slot: Slot, depth: u32) -> Option<Expr> {
         use Slot::{Exact, Known, Operand};
         let kind = match ty {
-            Ty::Int => match self.below(9) {
+            Ty::Int => match self.below(13) {
                 0..3 => {
                     let ops = [Op::Add, Op::Sub, Op::Add, Op::Mul, Op::Rem, Op::Div];
                     let op = self.of(&ops);
@@ -384,7 +529,8 @@ impl Draw<'_> {
                     Kind::OrElse(Box::new([first, second]))
                 }
                 6 => Kind::Neg(boxed(self.expr(Ty::Int, Exact, depth))),
-                _ => {
+                _ if self.unit.may == May::Give => return None,
+                7 | 8 => {
                     let funs = self.reads(Ty::Fun);
                     if funs.is_empty() {
                         return None;
@@ -392,8 +538,24 @@ impl Draw<'_> {
                     let of = funs[self.below(funs.len())].0.name;
                     Kind::CallLocal(of, boxed(self.expr(Ty::Int, Known, depth)))
                 }
+                9 if slot != Known => {
+                    let x = self.expr(Ty::Int, Exact, depth);
+                    Kind::Twice(Box::new([x, self.expr(Ty::Fun, Known, depth)]))
+                }
+                10 => Kind::Context(1),
+                _ => {
+                    let is_small = slot != Exact && self.chance(2);
+                    let ty = if is_small { Ty::Small } else { Ty::Int };
+                    let text = if self.chance(5) {
+                        self.expr(Ty::Str, Exact, depth)
+                    } else {
+                        node(Ty::Str, Kind::Str(self.of(&DIGITS)))
+                    };
+                    return Some(node(ty, Kind::Parse(ty, boxed(text))));
+                }
             },
-            Ty::Str => match self.below(5) {
+            Ty::Fun => return Some(self.function(slot, depth)),
+            Ty::Str => match self.below(7) {
                 0 => Kind::Concat(self.pair(Ty::Str, Exact, depth)),
                 1 | 2 => {
                     let mut parts = Vec::new();
@@ -413,10 +575,14 @@ impl Draw<'_> {
                     let second = self.expr(Ty::Str, Exact, depth);
                     Kind::OrElse(Box::new([first, second]))
                 }
+                5 if self.unit.may >= May::Call => {
+                    Kind::Fetch(boxed(self.expr(Ty::Str, Exact, depth)))
+                }
+                6 if self.unit.may >= May::Call => Kind::Context(0),
                 _ => return None,
             },
             Ty::Bool => self.test(depth),
-            Ty::Ints | Ty::Texts | Ty::Rows => match self.below(4) {
+            Ty::Ints | Ty::Texts | Ty::Rows => match self.below(5) {
                 0 | 1 => {
                     let element = ty.element().expect("a list");
                     let count = 1 + self.below(4);
@@ -435,6 +601,10 @@ impl Draw<'_> {
                     let is_empty = matches!(to.kind, Kind::Int(0));
                     let inclusive = is_empty && self.chance(2);
                     Kind::Slice(Box::new([xs, from, to]), inclusive)
+                }
+                3 if ty == Ty::Ints && self.unit.may >= May::Call => {
+                    let xs = self.expr(Ty::Ints, Exact, depth);
+                    Kind::Mapped(Box::new([xs, self.function(Exact, depth)]))
                 }
                 _ if ty == Ty::Ints => {
                     let rows = self.expr(Ty::Rows, Exact, depth);
@@ -460,7 +630,7 @@ impl Draw<'_> {
                 let xs = self.expr(Ty::Items, Exact, 0);
                 Kind::Index(Box::new([xs, self.index(depth)]))
             }
-            Ty::Item | Ty::Span | Ty::Crate if slot == Known => self.record(ty, depth),
+            Ty::Item | Ty::Span | Ty::Crate | Ty::Wide if slot == Known => self.record(ty, depth),
             Ty::Shape => {
                 let case = self.below(CASES.len());
                 let fields = CASES[case].1.iter();
@@ -497,18 +667,17 @@ impl Draw<'_> {
         Some(node(ty, kind))
     }
 
-    /// Whether the elements of a list can be refined ones.
     /// Two operands. Often it can be seen which one is evaluated first, or the
     /// second one changes what the first one reads.
     fn pair(&mut self, ty: Ty, slot: Slot, depth: u32) -> Box<[Expr; 2]> {
-        if depth > 0 && !self.in_lambda && self.chance(5) {
+        if depth > 0 && self.unit.may == May::All && self.chance(5) {
             let first = node(ty, Kind::Block(self.noted(ty, Slot::Exact)));
             let second = Kind::Block(self.noted(ty, Slot::Exact));
             return Box::new([first, node(ty, second)]);
         }
         let own = self.reads(ty).into_iter();
         let own: Vec<_> = own.filter(|(local, _)| local.is_var).collect();
-        if depth > 0 && !self.in_lambda && !own.is_empty() && self.chance(6) {
+        if depth > 0 && self.unit.may == May::All && !own.is_empty() && self.chance(6) {
             let (var, path) = own[self.below(own.len())].clone();
             let value = self.leaf(var.ty, Slot::Known);
             let place = Place {
@@ -547,13 +716,23 @@ impl Draw<'_> {
     /// order.
     fn record(&mut self, ty: Ty, depth: u32) -> Kind {
         let mut fields: Vec<_> = ty.fields().to_vec();
-        let from = !self.reads(ty).is_empty() && self.chance(2);
-        let from = from.then(|| boxed(self.expr(ty, Slot::Exact, 0)));
+        let mut others = vec![ty];
+        if ty == Ty::Wide {
+            others.push(Ty::Span);
+        }
+        others.retain(|&ty| !self.reads(ty).is_empty());
+        let from = !others.is_empty() && self.chance(2);
+        let from = from.then(|| self.of(&others));
+        let has: Vec<&str> = from.map_or(Vec::new(), |ty| {
+            ty.fields().iter().map(|(name, _)| *name).collect()
+        });
+        let from = from.map(|ty| boxed(self.expr(ty, Slot::Exact, 0)));
         let mut given = Vec::new();
         while !fields.is_empty() {
             let at = self.below(fields.len());
             let (name, ty) = fields.remove(at);
-            let is_left_out = (from.is_some() || name == NOTE) && self.chance(2);
+            let can_be = has.contains(&name) || name == NOTE || name == BY;
+            let is_left_out = can_be && self.chance(2);
             if !is_left_out {
                 let ty = if name == NOTE { Ty::Str } else { ty };
                 given.push((name, self.expr(ty, Slot::Known, depth)));
@@ -643,6 +822,9 @@ impl Draw<'_> {
             Ty::MaybeItem,
             Ty::Rows,
             Ty::Span,
+            Ty::Items,
+            Ty::Crate,
+            Ty::Wide,
         ];
         let ty = self.of(&types);
         let can = self.can(ty, Slot::Exact);
@@ -667,7 +849,7 @@ impl Draw<'_> {
                 _ => self.pattern(ty, 2, true),
             };
             let guard = n > 0 && self.chance(3);
-            let guard = guard.then(|| self.expr(Ty::Bool, Slot::Exact, depth));
+            let guard = guard.then(|| self.cond(depth));
             let body = body(self, depth);
             self.scope.truncate(before);
             arms.push(Arm { pat, guard, body });
@@ -711,15 +893,15 @@ impl Draw<'_> {
                 let case = self.below(CASES.len());
                 Pat::Case(case, self.field_patterns(CASES[case].1, depth, binds))
             }
-            Ty::Item | Ty::Span if depth > 0 => {
+            Ty::Item | Ty::Span | Ty::Wide | Ty::Crate if depth > 0 => {
                 let mut fields = self.field_patterns(some.fields(), depth, binds);
                 if fields.is_empty() {
                     let (name, ty) = some.fields()[1];
                     fields.push((name, self.pattern(ty, depth, binds)));
                 }
-                Pat::Record(fields)
+                Pat::Record(some, fields)
             }
-            Ty::Ints | Ty::Few | Ty::Texts | Ty::Rows if depth > 0 => {
+            Ty::Ints | Ty::Few | Ty::Texts | Ty::Rows | Ty::Items if depth > 0 => {
                 self.list_pattern(some.element().expect("a list"), depth, binds)
             }
             _ => Pat::Any,
@@ -737,6 +919,7 @@ impl Draw<'_> {
                     Ty::Int => Ty::Ints,
                     Ty::Str => Ty::Texts,
                     Ty::Ints => Ty::Rows,
+                    Ty::Item => Ty::Items,
                     other => panic!("no list of {other:?}"),
                 };
                 Some(Some(self.declare(list, false)))
@@ -773,10 +956,11 @@ impl Draw<'_> {
     /// The steps from each variable to something of a type that is wanted.
     fn places(&self, is_wanted: impl Fn(Ty) -> bool) -> Vec<(Local, Vec<Hop>)> {
         let mut found = Vec::new();
-        if self.in_lambda {
+        if self.unit.may != May::All {
             return found;
         }
-        for local in self.scope.iter().filter(|local| local.is_var) {
+        let own = self.scope[self.unit.first..].iter();
+        for local in own.filter(|local| local.is_var) {
             let mut open = vec![(local.ty, Vec::new())];
             while let Some((ty, hops)) = open.pop() {
                 if is_wanted(ty) {
@@ -826,7 +1010,7 @@ impl Draw<'_> {
         let before = self.scope.len();
         let mut stmts = self.stmts(4, depth);
         if self.chance(8) {
-            stmts.push(self.way_out());
+            stmts.extend(self.way_out());
         }
         self.scope.truncate(before);
         Block { stmts, value: None }
@@ -836,19 +1020,32 @@ impl Draw<'_> {
     fn noted(&mut self, ty: Ty, slot: Slot) -> Block {
         self.statements -= 1;
         let is_plain = |ty: Ty| ty.fields().is_empty() && ty.element().is_none();
-        let vars = self.scope.iter().filter(|x| x.is_var && is_plain(x.ty));
-        let vars: Vec<Local> = vars.copied().collect();
-        let first = if vars.is_empty() || self.chance(2) {
+        let kind = self.below(6);
+        let places = match kind {
+            0..3 => Vec::new(),
+            3 => {
+                let mut places = self.places(is_plain);
+                places.retain(|(_, hops)| hops.is_empty());
+                places
+            }
+            4 => self.places(|_| true),
+            _ => self.places(|ty| ty.element().is_some()),
+        };
+        let first = if places.is_empty() {
             let n = self.below(100) as i64;
             S::Log(Ty::Int, node(Ty::Int, Kind::Int(n)))
         } else {
-            let Local { name, ty, .. } = vars[self.below(vars.len())];
-            let place = Place {
-                root: name,
-                root_ty: ty,
-                steps: Vec::new(),
-            };
-            S::Assign(place, None, self.leaf(ty, Slot::Known))
+            let place = self.place(&places, 0);
+            match place.ty().element() {
+                Some(element) if kind == 5 => {
+                    let value = self.leaf(element, Slot::Known);
+                    S::Push(place, value)
+                }
+                _ => {
+                    let value = self.leaf(place.ty(), Slot::Known);
+                    S::Assign(place, None, value)
+                }
+            }
         };
         let value = Some(boxed(self.leaf(ty, slot)));
         Block {
@@ -862,17 +1059,42 @@ impl Draw<'_> {
         let mut stmts = Vec::new();
         for _ in 0..count {
             self.statements -= 1;
-            // A lambda has none, for it changes nothing.
-            if self.statements < 0 || self.in_lambda {
+            if self.statements < 0 || self.unit.may != May::All {
                 break;
             }
-            stmts.push(self.stmt(depth));
+            if self.chance(10) {
+                self.begun(&mut stmts);
+            } else {
+                stmts.push(self.stmt(depth));
+            }
         }
         stmts
     }
 
+    /// A variable that begins with what a name holds and is changed. Then the
+    /// name is told, which nothing has changed.
+    fn begun(&mut self, stmts: &mut Vec<Stmt>) {
+        let names = self.visible();
+        let names: Vec<Local> = names.into_iter().filter(|x| x.ty != Ty::Fun).collect();
+        if names.is_empty() {
+            return;
+        }
+        let Local { name, ty, .. } = names[self.below(names.len())];
+        let root = self.declare(ty, true);
+        let place = Place {
+            root,
+            root_ty: ty,
+            steps: Vec::new(),
+        };
+        let other = self.leaf(ty, Slot::Known);
+        let begins = node(ty, Kind::Local(name));
+        stmts.push(stmt(S::Var(root, ty, begins)));
+        stmts.push(stmt(S::Assign(place, None, other)));
+        stmts.push(stmt(S::Log(ty, node(ty, Kind::Local(name)))));
+    }
+
     fn variable(&mut self, is_var: bool) -> Stmt {
-        let ty = self.of(&DATA);
+        let ty = self.kind_of_variable();
         let value = self.expr(ty, Slot::Known, 2);
         let name = self.declare(ty, is_var);
         stmt(if is_var {
@@ -896,18 +1118,73 @@ impl Draw<'_> {
         stmt(S::Log(local.ty, node(local.ty, Kind::Local(local.name))))
     }
 
-    /// Leaves the loop or the function.
-    fn way_out(&mut self) -> Stmt {
-        match self.below(3) {
-            1 if self.loops > 0 => stmt(S::Continue),
-            2 if self.loops > 0 => stmt(S::Break),
-            _ => stmt(S::Return(self.expr(self.result, Slot::Known, 1))),
+    /// Leaves the loop or the function, where that can be.
+    fn way_out(&mut self) -> Option<Stmt> {
+        if self.unit.may != May::All {
+            return None;
         }
+        Some(stmt(match (self.below(3), self.unit.result) {
+            (1, _) if self.unit.loops > 0 => S::Continue,
+            (2, _) if self.unit.loops > 0 => S::Break,
+            (_, Some((ty, slot))) if self.can(ty, slot) => S::Return(self.expr(ty, slot, 1)),
+            _ => return None,
+        }))
+    }
+
+    /// Something that is true or not. The names that it binds are in reach.
+    fn cond(&mut self, depth: u32) -> Expr {
+        match self.subject(depth) {
+            Some(subject) if self.chance(2) => {
+                let pat = self.pattern(subject.ty, 3, true);
+                let is = node(Ty::Bool, Kind::Is(boxed(subject), pat));
+                if self.chance(2) {
+                    return is;
+                }
+                let more = self.expr(Ty::Bool, Slot::Exact, depth);
+                let both = node(Ty::Bool, Kind::And(Box::new([is, more])));
+                match self.subject(depth) {
+                    Some(subject) if self.chance(3) => {
+                        let pat = self.pattern(subject.ty, 2, true);
+                        let last = node(Ty::Bool, Kind::Is(boxed(subject), pat));
+                        node(Ty::Bool, Kind::And(Box::new([both, last])))
+                    }
+                    _ => both,
+                }
+            }
+            _ => self.expr(Ty::Bool, Slot::Exact, depth),
+        }
+    }
+
+    /// A function of the program, or a lambda whose parameter is written with
+    /// its type and whose value stands in such a slot.
+    fn function(&mut self, slot: Slot, depth: u32) -> Expr {
+        let is_one = |(params, result): &(Vec<(Ty, bool)>, Ty)| {
+            *result == Ty::Int && matches!(params[..], [(Ty::Int, _)])
+        };
+        let func = self.funcs.iter().position(is_one);
+        if let Some(func) = func.filter(|_| self.chance(2)) {
+            return node(Ty::Fun, Kind::Func(func));
+        }
+        let (param, body) = self.lambda(Some((Ty::Int, slot)), |draw| {
+            let param = draw.declare(Ty::Int, false);
+            (param, draw.expr(Ty::Int, slot, depth.min(2)))
+        });
+        node(Ty::Fun, Kind::Lambda(param, boxed(body)))
+    }
+
+    /// Draws the body of a loop.
+    fn looped(&mut self, depth: u32) -> Block {
+        self.loops += 1;
+        self.unit.loops += 1;
+        let body = self.body(depth);
+        self.loops -= 1;
+        self.unit.loops -= 1;
+        body
     }
 
     fn stmt(&mut self, depth: u32) -> Stmt {
         let inner = depth.saturating_sub(1);
-        let kind = match self.below(20) {
+        let kind = match self.below(22) {
             0 | 1 => return self.log(depth),
             2 | 3 => return self.variable(true),
             4 => return self.variable(false),
@@ -952,19 +1229,7 @@ impl Draw<'_> {
             }
             12 => {
                 let before = self.scope.len();
-                let cond = match self.subject(inner) {
-                    Some(subject) if self.chance(2) => {
-                        let pat = self.pattern(subject.ty, 3, true);
-                        let is = node(Ty::Bool, Kind::Is(boxed(subject), pat));
-                        if self.chance(2) {
-                            let more = self.expr(Ty::Bool, Slot::Exact, inner);
-                            node(Ty::Bool, Kind::And(Box::new([is, more])))
-                        } else {
-                            is
-                        }
-                    }
-                    _ => self.expr(Ty::Bool, Slot::Exact, depth),
-                };
+                let cond = self.cond(inner);
                 let then = self.body(inner);
                 self.scope.truncate(before);
                 let otherwise = self.chance(2).then(|| self.body(inner));
@@ -986,21 +1251,22 @@ impl Draw<'_> {
                 None => return self.log(depth),
             },
             14 if depth > 0 => {
+                let before = self.scope.len();
                 let count = self.name();
-                let cond = self.expr(Ty::Bool, Slot::Exact, inner);
-                let most = 1 + self.below(6) as i64;
+                // It is evaluated again and again, so it stands in the loop.
                 self.loops += 1;
-                let body = self.body(inner);
+                let cond = self.cond(inner);
                 self.loops -= 1;
+                let most = 1 + self.below(6) as i64;
+                let body = self.looped(inner);
+                self.scope.truncate(before);
                 // It is not assigned by anyone else, and read by no one.
                 S::While(count, most, cond, body)
             }
             15 | 16 if depth > 0 => {
                 let before = self.scope.len();
                 let mut kind = self.head(inner);
-                self.loops += 1;
-                let own = self.body(inner);
-                self.loops -= 1;
+                let own = self.looped(inner);
                 match &mut kind {
                     S::Each(.., body) | S::Entries(.., body) | S::Range(.., body) => *body = own,
                     other => panic!("{other:?} is no loop"),
@@ -1010,20 +1276,40 @@ impl Draw<'_> {
             }
             17 => return self.take(inner),
             18 => {
-                let param = self.name();
-                let scope = self.scope.clone();
-                self.scope.push(Local {
-                    name: param,
-                    ty: Ty::Int,
-                    is_var: false,
-                });
-                self.in_lambda = true;
-                let body = self.expr(Ty::Int, Slot::Exact, depth.min(2));
-                self.in_lambda = false;
-                self.scope = scope;
-                let name = self.declare(Ty::Fun, false);
-                let lambda = Kind::Lambda(param, boxed(body));
-                S::Let(name, Ty::Fun, node(Ty::Fun, lambda))
+                let value = self.function(Slot::Known, depth);
+                S::Let(self.declare(Ty::Fun, false), Ty::Fun, value)
+            }
+            19 => {
+                let locals = self.visible();
+                let told = locals.into_iter().filter(|x| x.ty != Ty::Fun);
+                let told: Vec<Local> = told.collect();
+                if told.is_empty() {
+                    return self.log(depth);
+                }
+                let local = told[self.below(told.len())];
+                S::Defer(local.ty, node(local.ty, Kind::Local(local.name)))
+            }
+            20 => {
+                let count = 1 + self.below(3);
+                let mut branches = Vec::new();
+                for _ in 0..count {
+                    let ty = self.of(&[Ty::Int, Ty::Str, Ty::Ints, Ty::Shape, Ty::Ages]);
+                    let value = self.lambda(None, |draw| {
+                        draw.unit.may = May::Give;
+                        draw.expr(ty, Slot::Exact, depth.min(2))
+                    });
+                    branches.push((self.name(), value));
+                }
+                for (name, value) in &branches {
+                    let (loops, ty) = (self.loops, value.ty);
+                    self.scope.push(Local {
+                        name: *name,
+                        ty,
+                        is_var: false,
+                        loops,
+                    });
+                }
+                S::Parallel(branches)
             }
             _ => {
                 let ty = self.of(&[Ty::MaybeInt, Ty::Int, Ty::Str, Ty::Ints]);
@@ -1080,7 +1366,8 @@ impl Draw<'_> {
         let pat = match ty.element() {
             None => {
                 let fields = ty.fields().iter();
-                Pat::Record(fields.map(|(name, ty)| (*name, bind(self, *ty))).collect())
+                let fields = fields.map(|(name, own)| (*name, bind(self, *own)));
+                Pat::Record(ty, fields.collect())
             }
             Some(element) => {
                 let count = if self.chance(6) { 2 } else { 1 };
@@ -1116,5 +1403,6 @@ fn has_literal(ty: Ty) -> bool {
             | Ty::Ages
             | Ty::Shape
             | Ty::MaybeInt
+            | Ty::Fun
     )
 }

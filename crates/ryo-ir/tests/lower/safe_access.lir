@@ -81,3 +81,226 @@ b2:
   jump b3
 b3:
   return (r1)
+
+fn f3 "drawn" function src1:10:25 direct (t1 borrow) -> (t4?) ; "int", "str"?
+  r0: t1 ; "int"
+  r1: ref t4 ; "str"
+  r2: ref t4 ; "str"
+  r3: own t4 ; "str"
+  r4: own t4 ; "str"
+  r5: own t20 ; "[str]"
+  r6: own t21 ; "Pack"
+  r7: own t21? ; "Pack"?
+  r8: own t21? ; "Pack"?
+  r9: own t4? ; "str"?
+  r10: t0 ; "bool"
+  r11: ref(r8) t21 ; "Pack"
+  r12: ref(r8) t20 ; "[str]"
+  r13: ref t21? ; "Pack"?
+  r14: own t21? ; "Pack"?
+  r15: ref(r8) t4 ; "str"
+  r16: ref(r8) t4? ; "str"?
+  r17: ref t4? ; "str"?
+b0:
+  r1 = const k3 ; "a"
+  r2 = const k4 ; "b"
+  r3 = retain r1
+  r4 = retain r2
+  r5 = new_list (r3, r4)
+  r6 = new_object t21, {r5} ; "Pack"
+  r7 = to_nullable move r6
+  r8 = retain r7
+  r10 = is_null r8
+  branch r10, b2, b1
+b1:
+  r11 = from_nullable r8 @ src1:12:2 owned (r7, r8)
+  r12 = field_get r11, .0
+  r13 = const k5 ; null
+  r14 = retain r13
+  release r7
+  r7 = move r14
+  r15 = list_get r12, r0, proved=false @ src1:12:8 owned (r7, r8)
+  r16 = to_nullable r15
+  r9 = retain r16
+  release r8
+  jump b3
+b2:
+  r17 = const k0 ; null
+  r9 = retain r17
+  release r8
+  jump b3
+b3:
+  release r7
+  return (r9)
+
+fn f4 "rung" function src1:17:28 suspending (t14? borrow) -> (t1) ; "Bell"?, "int"
+  r0: ref t14? ; "Bell"?
+  r1: t0 ; "bool"
+  r2: ref t14 ; "Bell"
+  r3: ref t15 ; "() -> void"
+  r4: t0 ; "bool"
+  r5: t0 ; "bool"
+  r6: ref t14 ; "Bell"
+  r7: ref t15 ; "() -> void"
+  r8: t0 ; "bool"
+  r9: ref t14 ; "Bell"
+  r10: ref t14? ; "Bell"?
+  r11: t0 ; "bool"
+  r12: ref t14 ; "Bell"
+  r13: ref t15 ; "() -> void"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  r17: t0 ; "bool"
+  r18: t0 ; "bool"
+  r19: ref t14 ; "Bell"
+  r20: ref t15 ; "() -> void"
+  r21: own t14? ; "Bell"?
+  r22: own t15 ; "() -> void"
+  r23: t1 ; "int"
+b0:
+  r1 = is_null r0
+  branch r1, b2, b1
+b1:
+  r2 = from_nullable r0 @ src1:18:2
+  r3 = field_get r2, .0
+  call_value r3, () @ src1:18:8 live (r0)
+  jump b3
+b2:
+  jump b3
+b3:
+  r4 = is_null r0
+  branch r4, b7, b6
+b4:
+  r14 = const k6 ; 1
+  r15 = const k7 ; 2
+  r16 = copy r14
+  r17 = le r16, r15
+  branch r17, b17, b19
+b5:
+  r5 = is_null r0
+  branch r5, b9, b8
+b6:
+  r8 = is_null r0
+  branch r8, b12, b11
+b7:
+  jump b5
+b8:
+  r6 = from_nullable r0 @ src1:19:20
+  r7 = field_get r6, .0
+  call_value r7, () @ src1:19:26 live (r0)
+  jump b10
+b9:
+  jump b10
+b10:
+  jump b4
+b11:
+  r9 = from_nullable r0 @ src1:19:42
+  r10 = field_get r9, .1
+  r11 = is_null r10
+  branch r11, b15, b14
+b12:
+  jump b13
+b13:
+  jump b4
+b14:
+  r12 = from_nullable r10 @ src1:19:48
+  r13 = field_get r12, .0
+  call_value r13, () @ src1:19:54 live (r0)
+  jump b16
+b15:
+  jump b16
+b16:
+  jump b13
+b17:
+  signal_check deliver @ src1:20:2 live (r0, r15, r16)
+  r18 = is_null r0
+  branch r18, b21, b20
+b18:
+  range_next r16, r15, inclusive=true, b17, b19
+b19:
+  r21 = retain r0
+  r22 = new_closure f5, t16, (r21) ; "rung.lambda", "rung.lambda"
+  call_value r22, () @ src1:22:2 owned (r22) live (r22)
+  r23 = const k8 ; 3
+  release r22
+  return (r23)
+b20:
+  r19 = from_nullable r0 @ src1:20:18
+  r20 = field_get r19, .0
+  call_value r20, () @ src1:20:24 live (r0, r15, r16)
+  jump b22
+b21:
+  jump b22
+b22:
+  jump b18
+
+fn f5 "rung.lambda" lambda src1:21:14 suspending (t16 borrow) -> () ; "rung.lambda"
+  r0: ref t16 ; "rung.lambda"
+  r1: ref t14? ; "Bell"?
+  r2: t0 ; "bool"
+  r3: ref t14 ; "Bell"
+  r4: ref t15 ; "() -> void"
+b0:
+  r1 = field_get r0, .0
+  r2 = is_null r1
+  branch r2, b2, b1
+b1:
+  r3 = from_nullable r1 @ src1:21:20
+  r4 = field_get r3, .0
+  call_value r4, () @ src1:21:26
+  jump b3
+b2:
+  jump b3
+b3:
+  return ()
+
+fn f6 "one_bell" function src1:26:22 direct () -> (t14) ; "Bell"
+  r0: ref t15 ; "() -> void"
+  r1: ref t15 ; "() -> void"
+  r2: ref t14? ; "Bell"?
+  r3: own t14 ; "Bell"
+  r4: own t15 ; "() -> void"
+  r5: own t14? ; "Bell"?
+  r6: own t14? ; "Bell"?
+  r7: own t14 ; "Bell"
+  r8: own t15 ; "() -> void"
+b0:
+  r0 = const k9 ; f7 "one_bell.lambda0"
+  r1 = const k10 ; f8 "one_bell.lambda1"
+  r2 = const k11 ; null
+  r4 = retain r1
+  r5 = retain r2
+  r3 = new_object t14, {r4, r5} ; "Bell"
+  r6 = to_nullable move r3
+  r8 = retain r0
+  r7 = new_object t14, {r8, r6} ; "Bell"
+  return (r7)
+
+fn f7 "one_bell.lambda0" lambda src1:26:32 direct (t17 borrow) -> () ; "one_bell.lambda0"
+  r0: ref t17 ; "one_bell.lambda0"
+  r1: ref t4 ; "str"
+  r2: ref t19? ; "_"?
+b0:
+  r1 = const k12 ; "ring"
+  r2 = const k13 ; null
+  call_native n1, <t19>, (r1, r2) @ src1:26:38 ; "t_info", "_"
+  return ()
+
+fn f8 "one_bell.lambda1" lambda src1:26:70 direct (t18 borrow) -> () ; "one_bell.lambda1"
+  r0: ref t18 ; "one_bell.lambda1"
+  r1: ref t4 ; "str"
+  r2: ref t19? ; "_"?
+b0:
+  r1 = const k14 ; "next"
+  r2 = const k13 ; null
+  call_native n1, <t19>, (r1, r2) @ src1:26:76 ; "t_info", "_"
+  return ()
+
+fn f9 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t19?) ; "_"?
+  r0: ref t19? ; "_"?
+  r1: own t19? ; "_"?
+b0:
+  r0 = const k13 ; null
+  r1 = retain r0
+  return (r1)

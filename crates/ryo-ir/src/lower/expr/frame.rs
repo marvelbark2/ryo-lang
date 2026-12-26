@@ -58,7 +58,7 @@ use crate::lir::reg::{Hold, RegDecl, RegType, Use};
 use crate::lir::rules::Env;
 use crate::lir::ty::{Ret, TyRef};
 use crate::lir::wire::List;
-use crate::lower::flow::Loop;
+use crate::lower::flow::{Failed, Loop};
 use crate::lower::{Cx, Value};
 use ryo_base::Span;
 use ryo_sema::hir::{Body, ExprId, LocalId};
@@ -110,6 +110,9 @@ pub struct State {
     pub(in crate::lower) scopes: Vec<Vec<LocalId>>,
     /// The loops around, the inner ones last.
     pub(in crate::lower) loops: Vec<Loop>,
+    /// The way on from the last `&&` whose left side holds and whose right side
+    /// does not.
+    pub(in crate::lower) failed: Option<Failed>,
     /// The outermost block of the function, whose names stay until its end.
     pub(in crate::lower) whole: Option<ExprId>,
     /// The register for the value of a `return`.
@@ -127,6 +130,9 @@ pub struct State {
     pub(in crate::lower) lacks: bool,
     /// Whether it runs a plan, and is finished when the plans are written.
     pub(in crate::lower) runs_plan: bool,
+    /// The register that is never filled, which is read where a value should be
+    /// and is not.
+    pub(in crate::lower) empty: Option<Reg>,
     /// The first thing that a checked program does not have.
     defect: Option<&'static str>,
     /// The last position that was worked out.
@@ -140,6 +146,11 @@ impl State {
             facts: Rc::new(Facts::of(body)),
             ..State::default()
         }
+    }
+
+    /// Whether the function is dropped or refused already.
+    pub(in crate::lower) fn is_refused(&self) -> bool {
+        self.lacks || self.defect.is_some()
     }
 
     /// The first thing that was found which a checked program does not have.
@@ -428,6 +439,20 @@ impl Cx<'_, '_, '_> {
     /// full elsewhere.
     pub fn set_height(&mut self, mark: Mark) -> Mark {
         Mark(std::mem::replace(&mut self.state.top, mark.0))
+    }
+
+    /// Whether what a name stands for is full here. Of a scalar, and of what
+    /// outlives the function, nobody notes it.
+    pub(in crate::lower) fn is_there(&self, local: LocalId) -> bool {
+        let Some(known) = self.locals.get(&local).and_then(|&reg| self.known(reg)) else {
+            return true;
+        };
+        let slot = match known.hold {
+            Hold::Owned => known.slot,
+            Hold::Borrowed(Some(owner)) => self.known(owner).and_then(|owner| owner.slot),
+            Hold::Plain | Hold::Borrowed(None) => return true,
+        };
+        slot.is_some_and(|slot| self.depth(Some(slot)) <= self.depth(self.state.top))
     }
 
     /// Whether nothing is full above the mark but the value.

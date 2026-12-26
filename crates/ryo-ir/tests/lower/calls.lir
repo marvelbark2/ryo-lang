@@ -56,7 +56,7 @@ b0:
   r1 = call f0, (r0) @ src1:6:27 ; "show"
   r2 = const k3 ; 1
   r3 = call f0, (r2) @ src1:6:39 ; "show"
-  r4 = call f12, (r3, r1) @ src1:6:20 ; "sum.param2"
+  r4 = call f15, (r3, r1) @ src1:6:20 ; "sum.param2"
   r5 = call f1, (r3, r1, r4) @ src1:6:20 ; "sum"
   return (r5)
 
@@ -157,13 +157,63 @@ b0:
   r8 = int_add r7, r2 @ src1:18:70
   return (r8)
 
-fn f11 "sum.param1" added src1:2:24 direct () -> (t1) ; "int"
+fn f11 "stop" function src1:20:25 direct (t1 borrow) -> () ; "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: ref t4 ; "str"
+b0:
+  r1 = const k9 ; 6
+  r2 = int_rem r1, r0 @ src1:20:32
+  call f11, (r2) @ src1:20:27 ; "stop"
+  r3 = const k10 ; "a function of the type `never` came back"
+  fault internal, r3 @ src1:20:27
+
+fn f12 "checked" function src1:22:26 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: t1 ; "int"
+  r4: ref t4 ; "str"
+b0:
+  r1 = const k8 ; 0
+  r2 = lt r0, r1
+  branch r2, b2, b3
+b1:
+  return (r0)
+b2:
+  r3 = int_neg r0 @ src1:23:18
+  call f11, (r3) @ src1:23:13 ; "stop"
+  r4 = const k10 ; "a function of the type `never` came back"
+  fault internal, r4 @ src1:23:13
+b3:
+  jump b1
+
+fn f13 "maybe" function src1:27:29 direct (t1? borrow) -> (t1) ; "int"?, "int"
+  r0: t1? ; "int"?
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: t1 ; "int"
+b0:
+  r2 = is_null r0
+  branch r2, b2, b1
+b1:
+  r1 = from_nullable r0 @ src1:27:31
+  jump b3
+b2:
+  r3 = const k8 ; 0
+  r1 = copy r3
+  jump b3
+b3:
+  return (r1)
+
+fn f14 "sum.param1" added src1:2:24 direct () -> (t1) ; "int"
   r0: t1 ; "int"
 b0:
   r0 = const k5 ; 10
   return (r0)
 
-fn f12 "sum.param2" added src1:2:37 direct (t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int"
+fn f15 "sum.param2" added src1:2:37 direct (t1 borrow, t1 borrow) -> (t1) ; "int", "int", "int"
   r0: t1 ; "int"
   r1: t1 ; "int"
   r2: t1 ; "int"
@@ -171,21 +221,21 @@ b0:
   r2 = int_mul r0, r1 @ src1:2:37
   return (r2)
 
-fn f13 "is_empty.param0" added src1:16:24 direct () -> (t13) ; "[str]"
+fn f16 "is_empty.param0" added src1:16:24 direct () -> (t13) ; "[str]"
   r0: own t13 ; "[str]"
 b0:
   r0 = new_list ()
   return (r0)
 
-fn f14 "later.param0" added src1:18:18 direct () -> (t1) ; "int"
+fn f17 "later.param0" added src1:18:18 direct () -> (t1) ; "int"
   r0: t1 ; "int"
   r1: t1 ; "int"
 b0:
-  r0 = const k9 ; 5
+  r0 = const k11 ; 5
   r1 = call f0, (r0) @ src1:18:18 ; "show"
   return (r1)
 
-fn f15 "later.param1" added src1:18:36 direct (t1 borrow) -> (t1) ; "int", "int"
+fn f18 "later.param1" added src1:18:36 direct (t1 borrow) -> (t1) ; "int", "int"
   r0: t1 ; "int"
   r1: t1 ; "int"
   r2: t1 ; "int"
@@ -196,13 +246,21 @@ b0:
   r3 = call f0, (r2) @ src1:18:36 ; "show"
   return (r3)
 
-fn f16 "later.param2" added src1:18:58 direct () -> (t1) ; "int"
+fn f19 "later.param2" added src1:18:58 direct () -> (t1) ; "int"
   r0: t1 ; "int"
 b0:
   r0 = const k8 ; 0
   return (r0)
 
-fn f17 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t14?) ; "_"?
+fn f20 "maybe.param0" added src1:27:19 direct () -> (t1?) ; "int"?
+  r0: t1 ; "int"
+  r1: t1? ; "int"?
+b0:
+  r0 = const k3 ; 1
+  r1 = to_nullable r0
+  return (r1)
+
+fn f21 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t14?) ; "_"?
   r0: ref t14? ; "_"?
   r1: own t14? ; "_"?
 b0:

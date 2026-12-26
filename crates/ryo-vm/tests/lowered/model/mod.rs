@@ -122,15 +122,19 @@ fn compare(numbers: &[u32]) -> Result<Option<eval::Did>, String> {
     let out = quietly(|| {
         let (image, missing) =
             programs::lower(&programs::program("drawn", &text)).expect("an image");
-        assert_eq!(missing, []);
+        // The deferred code is not lowered yet.
+        assert!(
+            missing.iter().all(|part| part.what == "defer"),
+            "{missing:?}"
+        );
         let image = image.finish().expect("an image");
         ryo_ir::verify::verify(&image).expect("it holds");
-        cases::call(&image, "main", 0)
+        cases::call(&image, "main", did.kept)
     });
     let out = out.map_err(|what| wrong(&what))?;
     let end = match &did.end {
         Ok(value) => value.clone(),
-        Err(failed) => format!("fault {}", failed.kind.name()),
+        Err(failed) => failed.why.told(),
     };
     let trace = out.traces.first().unwrap_or(&out.end);
     if out.said != did.said {
@@ -141,19 +145,42 @@ fn compare(numbers: &[u32]) -> Result<Option<eval::Did>, String> {
         return Err(whole("ends in another way", trace, &end));
     }
     if let Err(failed) = &did.end {
-        let places = failed.trace.iter();
-        let places = places.map(|(f, place)| format!("{f}:{}, ", at(*place)));
-        let trace = format!("{end} at {}main:", places.collect::<String>());
-        let own = out.traces.first().cloned().unwrap_or_default();
-        // The lambdas of a function have numbers.
-        let own = (0..100).rev().fold(own, |own, n| {
-            own.replace(&format!(".lambda{n}:"), ".lambda:")
+        // The lambdas of a function have numbers, and what the compiler adds is
+        // in no trace.
+        let own = out.traces.iter().map(|own| without_numbers(own));
+        let own: Vec<String> = own.collect();
+        let chains = failed.traces.iter().map(|trace| {
+            let is_shown = |name: &str| !name.contains(".param") || name.ends_with(".lambda");
+            let places = trace.iter().filter(|(name, _)| is_shown(name));
+            let places = places.map(|(name, place)| format!("{name}:{}", at(*place)));
+            format!("{end} at {}", places.collect::<Vec<_>>().join(", "))
         });
-        if !own.starts_with(&trace) {
-            return Err(whole("fails elsewhere", &own, &trace));
+        let chains: Vec<String> = chains.collect();
+        let last = chains.len() - 1;
+        // Where `main` calls the program is not told.
+        let end = chains[last].strip_suffix(":0:0").unwrap_or(&chains[last]);
+        let holds = own.len() == chains.len()
+            && own[..last] == chains[..last]
+            && own[last].starts_with(end);
+        if !holds {
+            return Err(whole(
+                "fails elsewhere",
+                &own.join("; "),
+                &chains.join("; "),
+            ));
         }
     }
     Ok(Some(did))
+}
+
+fn without_numbers(trace: &str) -> String {
+    let mut parts = trace.split(".lambda");
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        text += ".lambda";
+        text += part.trim_start_matches(|c: char| c.is_ascii_digit());
+    }
+    text
 }
 
 #[test]
@@ -178,7 +205,7 @@ fn drawn_programs_do_what_the_model_does() {
             Ok(None) => "given up".into(),
             Ok(Some(did)) => match did.end {
                 Ok(_) => "a value".into(),
-                Err(failed) => failed.kind.name().to_owned(),
+                Err(failed) => failed.why.told(),
             },
         };
         *ends.entry(end).or_default() += 1;
@@ -193,7 +220,9 @@ fn drawn_programs_do_what_the_model_does() {
         // Enough of them come to their end, and the others fail in every way.
         assert!(u64::from(ends["a value"]) * 5 > cases * 2, "{ends:?}");
         for kind in [Index, Overflow, DivisionByZero, Refinement, Conversion] {
-            assert!(ends.contains_key(kind.name()), "none fails by {kind:?}");
+            let end = format!("fault {}", kind.name());
+            assert!(ends.contains_key(&end), "none fails by {kind:?}");
         }
+        assert!(ends.contains_key("error Invalid"), "no text is wrong");
     }
 }

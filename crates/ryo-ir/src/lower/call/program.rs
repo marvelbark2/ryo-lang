@@ -19,11 +19,20 @@
 //! statements. A default whose type still names a type parameter is put in place
 //! where it is wanted (`super::function`).
 //!
+//! *Interim:* the conditions of a table are invariants of its row, each with its
+//! function. Nothing calls them here: that is for what writes a row.
+//!
 //! # What is dropped
 //!
 //! A function in which a value, or the end of a block, is missing because nobody
 //! lowers it yet is declared and has no body. What is missing is noted in
 //! [`Lowering::missing`], and there is no image then.
+//!
+//! # What is refused
+//!
+//! A program that breaks what the checker promises ends in a [`LowerError`]. A
+//! body without a function, a `let` without a place in the order and a type that
+//! no checked program has are found here, whether something names them or not.
 //!
 //! ## Alternatives rejected
 //!
@@ -35,7 +44,7 @@
 use super::super::{Lowering, Missing};
 use super::Made;
 use super::unit::kind_of;
-use crate::image::{ImageBuilder, PartError};
+use crate::image::{ImageBuilder, ImageErrorKind, PartError, Section};
 use crate::lir::builder::BuildError;
 use crate::lir::ty::TyRef;
 use ryo_base::SourceDb;
@@ -131,7 +140,7 @@ pub fn functions(whole: &mut Lowering<'_, '_>) -> Result<(), LowerError> {
         }
     }
     contexts(whole);
-    lets(whole);
+    lets(whole)?;
     for id in bodies {
         whole.body(id)?;
     }
@@ -139,7 +148,14 @@ pub fn functions(whole: &mut Lowering<'_, '_>) -> Result<(), LowerError> {
         let code = code.finish(&*whole.image)?;
         whole.image.define(func, code);
     }
-    Ok(())
+    match whole.made.types.strange {
+        None => Ok(()),
+        Some(what) => Err(LowerError::Part(PartError {
+            section: Section::Types,
+            entry: 0,
+            kind: ImageErrorKind::Structure(what),
+        })),
+    }
 }
 
 /// Writes the plans, and finishes the functions that run one. After it no plan
@@ -193,12 +209,20 @@ fn contexts(whole: &mut Lowering<'_, '_>) {
     }
 }
 
-fn lets(whole: &mut Lowering<'_, '_>) {
+fn lets(whole: &mut Lowering<'_, '_>) -> Result<(), PartError> {
     let program = whole.calls.program();
     let mut found = Vec::new();
     for (def, node) in program.defs().iter() {
         if let DefKind::Let(node) = &node.kind {
-            found.push((node.order.unwrap_or(u32::MAX), def));
+            // They are evaluated in the order of the image.
+            let Some(order) = node.order else {
+                return Err(PartError {
+                    section: Section::Lets,
+                    entry: found.len() as u32,
+                    kind: ImageErrorKind::Structure("a `let` without its place in the order"),
+                });
+            };
+            found.push((order, def));
         }
     }
     found.sort_unstable();
@@ -213,4 +237,5 @@ fn lets(whole: &mut Lowering<'_, '_>) {
             whole.made.lets.insert(def, (id, ty));
         }
     }
+    Ok(())
 }

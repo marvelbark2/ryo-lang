@@ -27,6 +27,8 @@ pub enum Ty {
     Ages,
     Item,
     Span,
+    /// What a `Span` becomes.
+    Wide,
     Crate,
     Shape,
     /// `int?`
@@ -48,6 +50,13 @@ type Span {
   high: int
   require low <= high else "low above high"
 }
+type Wide {
+  low: int
+  high: int
+  by: int = noted(7)
+  note?: str
+  require by < 50 else "too far"
+}
 type Crate {
   item: Item
   items: [Item]
@@ -57,6 +66,10 @@ type Crate {
 }
 enum Shape { dot, circle(radius: int), box(item: Item, high: int), owned(shape: Shape, by: str?) }
 
+context title: str { log.info("title") "An" + "n" }
+context width: int { log.info("width") title.len() }
+
+fn noted(x: int) -> int { log.info("default {x}") x }
 fn tell_int(x: int) -> str { "{x}" }
 fn tell_str(x: str) -> str { x }
 fn tell_bool(x: bool) -> str { if x { "yes" } else { "no" } }
@@ -87,6 +100,7 @@ fn tell_ages(ages: map<str, int>) -> str {
 }
 fn tell_item(x: Item) -> str { "({x.name} {x.size} {tell_ints(x.xs)} {tell_maybe_str(x.note)})" }
 fn tell_span(x: Span) -> str { "({x.low} {x.high})" }
+fn tell_wide(x: Wide) -> str { "({x.low} {x.high} {x.by} {tell_maybe_str(x.note)})" }
 fn tell_crate(x: Crate) -> str {
   "({tell_item(x.item)} {tell_items(x.items)} {tell_span(x.span)} {tell_ints(x.few)})"
 }
@@ -108,6 +122,9 @@ fn tell_maybe_item(x: Item?) -> str { if x == null { "null" } else { "some {tell
 pub type Field = (&'static str, Ty);
 
 pub const NOTE: &str = "note";
+/// A field with a default, and that.
+pub const BY: &str = "by";
+pub const BY_DEFAULT: i64 = 7;
 
 impl Ty {
     /// Its fields, if it is a record.
@@ -120,6 +137,12 @@ impl Ty {
                 (NOTE, Ty::MaybeStr),
             ],
             Ty::Span => &[("low", Ty::Int), ("high", Ty::Int)],
+            Ty::Wide => &[
+                ("low", Ty::Int),
+                ("high", Ty::Int),
+                (BY, Ty::Int),
+                (NOTE, Ty::MaybeStr),
+            ],
             Ty::Crate => &[
                 ("item", Ty::Item),
                 ("items", Ty::Items),
@@ -150,6 +173,16 @@ impl Ty {
         }
     }
 
+    /// Without its condition or its `null`.
+    pub fn simple(self) -> Ty {
+        match self {
+            Ty::MaybeInt => Ty::Int,
+            Ty::MaybeStr => Ty::Str,
+            Ty::MaybeItem => Ty::Item,
+            other => other.base(),
+        }
+    }
+
     pub fn written(self) -> &'static str {
         match self {
             Ty::Int => "int",
@@ -164,6 +197,7 @@ impl Ty {
             Ty::Ages => "map<str, int>",
             Ty::Item => "Item",
             Ty::Span => "Span",
+            Ty::Wide => "Wide",
             Ty::Crate => "Crate",
             Ty::Shape => "Shape",
             Ty::MaybeInt => "int?",
@@ -186,6 +220,7 @@ impl Ty {
             Ty::Ages => "tell_ages",
             Ty::Item => "tell_item",
             Ty::Span => "tell_span",
+            Ty::Wide => "tell_wide",
             Ty::Crate => "tell_crate",
             Ty::Shape => "tell_shape",
             Ty::MaybeInt => "tell_maybe_int",
@@ -203,6 +238,8 @@ pub const CASES: [(&str, &[Field]); 4] = [
     ("box", &[("item", Ty::Item), ("high", Ty::Int)]),
     ("owned", &[("shape", Ty::Shape), ("by", Ty::MaybeStr)]),
 ];
+
+pub const CONTEXTS: [(&str, Ty); 2] = [("title", Ty::Str), ("width", Ty::Int)];
 
 /// A name: a number of its own in the function.
 pub type Name = u32;
@@ -273,10 +310,26 @@ pub enum Kind {
     If(Box<Expr>, Block, Block),
     Block(Block),
     Match(Box<Expr>, Vec<Arm>),
-    Call(usize, Vec<Expr>),
+    /// The arguments in the order written, each with the number of its
+    /// parameter. What is left out has a default.
+    Call(usize, Vec<(usize, Expr)>),
     /// A function value that has a name.
     CallLocal(Name, Box<Expr>),
     Lambda(Name, Box<Expr>),
+    /// A function of the program as a value.
+    Func(usize),
+    /// `apply(() => { … })`
+    Apply(Block),
+    /// `twice_in_ryo(x, f)`
+    Twice(Box<[Expr; 2]>),
+    /// `xs.map(f)`
+    Mapped(Box<[Expr; 2]>),
+    /// `fetch(x)`, which gives `x` after a while.
+    Fetch(Box<Expr>),
+    /// `T.parse(x)`
+    Parse(Ty, Box<Expr>),
+    /// The one with this number.
+    Context(usize),
     Len(Box<Expr>),
     /// `xs.pop()`
     Pop(Place),
@@ -306,7 +359,7 @@ pub enum Pat {
     Range(i64, i64, bool),
     /// The fields that are written, each by its name.
     Case(usize, Vec<(&'static str, Pat)>),
-    Record(Vec<(&'static str, Pat)>),
+    Record(Ty, Vec<(&'static str, Pat)>),
     /// The items, and `...` with or without a name.
     List(Vec<Pat>, Option<Option<Name>>),
     Or(Vec<Pat>),
@@ -355,6 +408,11 @@ pub enum S {
     Var(Name, Ty, Expr),
     Assign(Place, Option<Op>, Expr),
     Push(Place, Expr),
+    /// Writes a value down when the function is left. Until failure handling is
+    /// lowered that is not done, but what it names keeps its old values.
+    Defer(Ty, Expr),
+    /// The names, and what each branch gives.
+    Parallel(Vec<(Name, Expr)>),
     /// Writes a value of a type down.
     Log(Ty, Expr),
     /// An expression whose value is not used.
@@ -374,8 +432,15 @@ pub enum S {
 }
 
 #[derive(Debug)]
+pub struct Param {
+    pub name: Name,
+    pub ty: Ty,
+    pub default: Option<Expr>,
+}
+
+#[derive(Debug)]
 pub struct Func {
-    pub params: Vec<(Name, Ty)>,
+    pub params: Vec<Param>,
     pub result: Ty,
     pub body: Block,
 }
@@ -385,5 +450,6 @@ pub struct Func {
 #[derive(Debug)]
 pub struct Program {
     pub funcs: Vec<Func>,
-    pub args: Vec<Expr>,
+    /// Those of the last function, as in a call.
+    pub args: Vec<(usize, Expr)>,
 }

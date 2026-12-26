@@ -45,9 +45,15 @@ impl Cx<'_, '_, '_> {
     /// Reads an empty register, in place of a value that is not there: right
     /// where nothing comes, and refused by the builder where something does.
     pub(in crate::lower) fn nothing(&mut self) -> Value {
-        let empty = self.plain(TypeId::BOOL);
-        let dst = self.plain(TypeId::BOOL);
-        self.emit(Inst::Not { dst, a: empty });
+        let empty = match self.state.empty {
+            Some(empty) => empty,
+            None => self.plain(TypeId::BOOL),
+        };
+        self.state.empty = Some(empty);
+        self.emit(Inst::Not {
+            dst: empty,
+            a: empty,
+        });
         None
     }
 
@@ -133,10 +139,9 @@ pub(in crate::lower) fn own_field(cx: &mut Cx<'_, '_, '_>, name: ryo_base::Symbo
 
 impl Cx<'_, '_, '_> {
     /// The place of a field in the static type of a register.
-    pub(in crate::lower) fn field_named(&self, object: Reg, name: &str) -> Option<FieldId> {
-        let fields = self.whole.image.types().fields(self.type_of_reg(object).ty);
-        let place = fields.iter().position(|field| &*field.name == name);
-        place.map(|n| FieldId(n as u32))
+    pub(in crate::lower) fn field_named(&mut self, object: Reg, name: &str) -> Option<FieldId> {
+        let ty = self.type_of_reg(object).ty;
+        self.whole.field_named(ty, name)
     }
 
     /// Reads a field, `null` for one that is absent. What comes of it borrows
@@ -432,6 +437,15 @@ pub(in crate::lower) async fn binary(
     let b = f.value(right).await?;
     let a = a?;
     let mut cx = f.cx();
+    if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
+        // What can be nothing but `null` need not have the type of the other.
+        let (l, r) = (cx.is_null(left), cx.is_null(right));
+        if l || r {
+            let is = null_test(&mut cx, if r { a } else { b });
+            let is = cx.negated(is, op == BinaryOp::Ne);
+            return cx.finish(mark, is);
+        }
+    }
     let node = cx.body.expr(expr);
     apply(&mut cx, mark, op, (a, b), node.ty, node.span)
 }
@@ -448,6 +462,12 @@ pub(in crate::lower) fn null_test(cx: &mut Cx<'_, '_, '_>, value: Reg) -> Reg {
 }
 
 impl Cx<'_, '_, '_> {
+    /// Whether an expression is of the type that has only `null`.
+    pub(in crate::lower) fn is_null(&self, expr: ExprId) -> bool {
+        let types = &self.whole.calls.program().types;
+        types.resolve(self.body.expr(expr).ty) == Ty::NULL
+    }
+
     /// `true` or `false`.
     pub(in crate::lower) fn bool(&mut self, value: bool) -> Reg {
         let value = self.constant_of(TypeId::BOOL, ConstValue::Bool(value));

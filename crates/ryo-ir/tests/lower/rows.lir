@@ -1,0 +1,142 @@
+fn f0 "is_free" function src1:7:31 direct (t13 borrow) -> (t0) ; "Seat", "bool"
+  r0: ref t13 ; "Seat"
+  r1: t0 ; "bool"
+  r2: ref t4? ; "str"?
+  r3: t0 ; "bool"
+  r4: t0 ; "bool"
+  r5: t0 ; "bool"
+b0:
+  r2 = field_get r0, .2
+  r3 = is_null r2
+  branch r3, b4, b2
+b1:
+  r4 = const k0 ; true
+  r1 = copy r4
+  jump b3
+b2:
+  r5 = const k1 ; false
+  r1 = copy r5
+  jump b3
+b3:
+  return (r1)
+b4:
+  jump b1
+
+fn f1 "first_width" function src1:11:24 direct () -> (t1) ; "int"
+  r0: own t21 ; "[Shelf]"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: ref(r0) t17 ; "Shelf"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+b0:
+  r0 = new_list ()
+  r2 = const k2 ; -1
+  r1 = copy r2
+  jump b1
+b1:
+  r3 = list_next r0, r1, b2, b3
+b2:
+  signal_check deliver @ src1:13:2 owned (r0)
+  r4 = field_get r3, .1
+  r5 = copy r4
+  jump b5
+b3:
+  r6 = const k3 ; 7
+  release r0
+  return (r6)
+b4:
+  return (r5)
+b5:
+  release r0
+  jump b4
+
+fn f2 "Seat.require" added src1:3:10 direct (t13 borrow) -> (t0) ; "Seat", "bool"
+  r0: ref t13 ; "Seat"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+b0:
+  r1 = field_get r0, .1
+  r2 = const k4 ; 1
+  r3 = const k5 ; 40
+  r4 = le r2, r1
+  branch r4, b1, b2
+b1:
+  r4 = le r1, r3
+  jump b2
+b2:
+  return (r4)
+
+fn f3 "Seat.require~2" added src1:4:10 direct (t13 borrow) -> (t0) ; "Seat", "bool"
+  r0: ref t13 ; "Seat"
+  r1: t0 ; "bool"
+  r2: ref t4? ; "str"?
+  r3: t0 ; "bool"
+  r4: t0 ; "bool"
+  r5: own t13 ; "Seat"
+  r6: own t15 ; "() -> int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t0 ; "bool"
+  r10: t0 ; "bool"
+b0:
+  r2 = field_get r0, .2
+  r3 = is_null r2
+  branch r3, b1, b2
+b1:
+  r4 = const k0 ; true
+  r1 = copy r4
+  jump b3
+b2:
+  r5 = retain r0
+  r6 = new_closure f4, t16, (r5) ; "Seat.require~2.lambda", "Seat.require~2.lambda"
+  r7 = call_native n0, <t1 -> t1>, (r6) @ src1:4:30 owned (r6) ; "t_apply", "int", "int"
+  release r6
+  r8 = const k6 ; 13
+  r9 = eq r7, r8
+  r10 = not r9
+  r1 = copy r10
+  jump b3
+b3:
+  return (r1)
+
+fn f4 "Seat.require~2.lambda" lambda src1:4:36 direct (t16 borrow) -> (t1) ; "Seat.require~2.lambda", "int"
+  r0: ref t16 ; "Seat.require~2.lambda"
+  r1: ref t13 ; "Seat"
+  r2: t1 ; "int"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r1, .1
+  return (r2)
+
+fn f5 "Shelf.require" added src1:9:47 direct (t17 borrow) -> (t0) ; "Shelf", "bool"
+  r0: ref t17 ; "Shelf"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+b0:
+  r1 = field_get r0, .1
+  r2 = const k4 ; 1
+  r3 = const k5 ; 40
+  r4 = le r2, r1
+  branch r4, b1, b2
+b1:
+  r4 = le r1, r3
+  jump b2
+b2:
+  return (r4)
+
+fn f6 "Unnamed.require" added src1:17:34 direct (t19 borrow) -> (t0) ; "Unnamed", "bool"
+  r0: ref t19 ; "Unnamed"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t0 ; "bool"
+b0:
+  r1 = const k4 ; 1
+  r2 = const k7 ; 2
+  r3 = lt r1, r2
+  return (r3)

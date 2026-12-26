@@ -27,6 +27,10 @@
 //! empty register (`Cx::nothing`). The builder leaves it out where it is not
 //! reached, and refuses the function where it is.
 //!
+//! Nobody has to remember it: the list in `work` writes one behind every node
+//! whose type has values and that gave none, unless the function is refused or
+//! dropped already.
+//!
 //! # For `lower::fail`
 //!
 //! [`value`] and [`unused`] are what it calls, with

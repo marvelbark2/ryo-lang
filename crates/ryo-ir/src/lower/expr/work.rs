@@ -196,6 +196,7 @@ pub(in crate::lower) fn run<'p>(cx: &mut Cx<'_, '_, 'p>, job: Job<'p>) -> Value 
                     let is_whole = matches!(last.job, Job::Value(expr) if cx.is_whole(expr));
                     if value.is_none() && !is_whole {
                         cx.forget_down_to(mark);
+                        cx.without_value(last.job);
                     }
                     debug_assert!(is_whole || cx.is_balanced(mark, value), "{:?}", last.job);
                 }
@@ -210,6 +211,18 @@ pub(in crate::lower) fn run<'p>(cx: &mut Cx<'_, '_, 'p>, job: Job<'p>) -> Value 
         }
     }
     shared.answer.take()
+}
+
+impl Cx<'_, '_, '_> {
+    /// Makes sure that an expression which should have a value and gave none had
+    /// a reason: nothing comes here, or the function is refused.
+    fn without_value(&mut self, job: Job<'_>) {
+        let Job::Value(expr) = job else { return };
+        // `void`, and what is `void` or `null`, have no register.
+        if !self.state.is_refused() && self.ty(self.body.expr(expr).ty).is_some() {
+            self.nothing();
+        }
+    }
 }
 
 struct Entry<'s, 'p> {

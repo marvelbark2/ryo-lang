@@ -13,7 +13,10 @@
 //! In a test, an optional field matches if it is there. In a `let` it is `null`
 //! where it is not: a `let` cannot fail for it. The one thing for which it can
 //! is the length of a list; that is the fault `index`. A checked program has no
-//! other pattern in a `let` that does not match.
+//! other pattern in a `let` that can fail, and one that has is refused, but for
+//! the sides of a `|`: they may cover together what none of them does alone. That
+//! they do is not looked into, here or for a `match`: where none matches, there
+//! is the fault `internal`, or `index` for a `let` that has a list anywhere.
 //!
 //! A pattern may be a `|` of any length, so the tests are found with a list of
 //! what is still to do.
@@ -69,6 +72,8 @@ struct No {
     to: Option<BlockId>,
     /// What is full there.
     mark: Mark,
+    /// Whether this is in a side of a `|`, which need not match alone.
+    is_side: bool,
 }
 
 /// What a name is given.
@@ -252,7 +257,11 @@ impl Names {
         mark: Mark,
         is_known: bool,
     ) -> Option<BlockId> {
-        let no = No { to: None, mark };
+        let no = No {
+            to: None,
+            mark,
+            is_side: false,
+        };
         let mut tasks = Vec::new();
         if !is_known {
             tasks.push(Task::Test { pat, value, no });
@@ -299,17 +308,31 @@ impl Names {
         }
     }
 
-    /// Goes on if a register has `true`, and else to where a failed test goes.
+    /// Goes on if a register has `true`, and else to where a failed test goes. It
+    /// is for all tests but that of a length: in a `let` no other can fail.
     fn go_on_if(&mut self, cx: &mut Cx<'_, '_, '_>, is: Reg, no: No) {
+        self.is_free(cx, no);
         self.go(cx, is, no, true);
+    }
+
+    /// Asks that a pattern may fail here.
+    fn is_free(&self, cx: &mut Cx<'_, '_, '_>, no: No) {
+        if self.is_let && !no.is_side {
+            cx.defect("a pattern of a `let` that may not match");
+        }
+    }
+
+    /// The block to which a failed test goes.
+    fn to(&mut self, cx: &mut Cx<'_, '_, '_>, no: No) -> BlockId {
+        match no.to {
+            Some(block) => block,
+            None => *self.out.get_or_insert_with(|| cx.func.block()),
+        }
     }
 
     fn go(&mut self, cx: &mut Cx<'_, '_, '_>, is: Reg, no: No, goes_on: bool) {
         let on = cx.func.block();
-        let to = match no.to {
-            Some(block) => block,
-            None => *self.out.get_or_insert_with(|| cx.func.block()),
-        };
+        let to = self.to(cx, no);
         let way = Way::failed(cx, no.mark, to);
         if goes_on {
             cx.branch(is, on, way.first());
@@ -320,6 +343,43 @@ impl Names {
         cx.func.start(on);
     }
 
+    /// Goes to where a failed test goes, whatever the value is. The code goes on
+    /// in a block that nothing leads to: there the names of these fields have
+    /// registers, so that what uses them can be written, and those stay empty.
+    fn never(&mut self, cx: &mut Cx<'_, '_, '_>, fields: &[FieldPat], value: Reg, no: No) {
+        self.is_free(cx, no);
+        let to = self.to(cx, no);
+        let way = Way::failed(cx, no.mark, to);
+        cx.jump(way.first());
+        way.write(cx);
+        let on = cx.func.block();
+        cx.func.start(on);
+        let body = cx.body;
+        let mut locals = Vec::new();
+        for field in fields {
+            for event in body.walk_from(Node::Pat(field.pat)) {
+                if let WalkEvent::Enter(node @ Node::Pat(_)) = event {
+                    body.each_declared(node, &mut |local| locals.push(local));
+                }
+            }
+        }
+        // One may stand on both sides of a `|` in here.
+        locals.sort_unstable();
+        locals.dedup();
+        for local in locals {
+            match self.shared.get(&local) {
+                // The sides of a `|` have made the same when they meet.
+                Some(dst) if self.owned.contains(dst) => cx.keep(*dst),
+                Some(_) => {}
+                None => {
+                    if let Some(ty) = cx.ty(body.local(local).ty) {
+                        self.found.push((local, cx.part_of(value, ty)));
+                    }
+                }
+            }
+        }
+    }
+
     fn test_one(
         &mut self,
         cx: &mut Cx<'_, '_, '_>,
@@ -328,6 +388,7 @@ impl Names {
         no: No,
         tasks: &mut Vec<Task>,
     ) {
+        let types = &cx.whole.calls.program().types;
         let node = cx.body.pat(pat);
         let span = node.span;
         match &node.kind {
@@ -338,7 +399,13 @@ impl Names {
             }
             PatKind::Or(sides) => {
                 let (join, mark) = (cx.func.block(), cx.mark());
-                let (mut next, mut no) = (join, no);
+                let (mut next, mut no) = (
+                    join,
+                    No {
+                        is_side: true,
+                        ..no
+                    },
+                );
                 for (n, &pat) in sides.iter().enumerate().rev() {
                     tasks.push(Task::Then { join, next, mark });
                     tasks.push(Task::Test { pat, value, no });
@@ -348,14 +415,17 @@ impl Names {
                         no = No {
                             to: Some(next),
                             mark,
+                            is_side: true,
                         };
                     }
                 }
                 return;
             }
             PatKind::Literal(literal) if literal.literal.kind == LiteralKind::Null => {
-                let is = null_test(cx, value);
-                self.go_on_if(cx, is, no);
+                if types.resolve(node.ty) != Ty::NULL {
+                    let is = null_test(cx, value);
+                    self.go_on_if(cx, is, no);
+                }
                 return;
             }
             PatKind::Error(_) => {
@@ -371,6 +441,7 @@ impl Names {
         }
         // None of the others matches `null`.
         let value = if cx.type_of_reg(value).nullable {
+            self.is_free(cx, no);
             let is = null_test(cx, value);
             self.go(cx, is, no, false);
             unwrapped(cx, value, span)
@@ -423,8 +494,7 @@ impl Names {
             PatKind::ErrorType { error, fields, .. } => {
                 let Some(wanted) = cx.whole.error_type(*error) else {
                     // A fault is no value, so nothing that is one matches.
-                    let is = cx.bool(false);
-                    self.go_on_if(cx, is, no);
+                    self.never(cx, fields, value, no);
                     return;
                 };
                 let value = cx.as_error(value, node.ty);
@@ -455,11 +525,11 @@ impl Names {
                 if rest.is_none() {
                     let (dst, a, b) = (is, len, wanted);
                     cx.emit(Inst::Eq { dst, a, b });
-                    self.go_on_if(cx, is, no);
+                    self.go(cx, is, no, true);
                 } else if count > 0 {
                     let (dst, a, b) = (is, wanted, len);
                     cx.emit(Inst::Le { dst, a, b });
-                    self.go_on_if(cx, is, no);
+                    self.go(cx, is, no, true);
                 }
                 let Some(Kind::List { elem }) =
                     cx.whole.image.types().kind(cx.type_of_reg(value).ty)
@@ -634,11 +704,14 @@ pub(in crate::lower) fn is_case(cx: &mut Cx<'_, '_, '_>, value: Reg, case: u32) 
 /// A value of an enum as the case that it is.
 fn as_case(cx: &mut Cx<'_, '_, '_>, value: Reg, case: u32, span: Span) -> Option<Reg> {
     let ty = cx.type_of_reg(value).ty;
-    let Some(Kind::Enum { cases }) = cx.whole.image.types().kind(ty) else {
+    let ty = match cx.whole.image.types().kind(ty) {
+        Some(Kind::Enum { cases }) => cases.get(case as usize).copied(),
+        _ => None,
+    };
+    let Some(ty) = ty else {
         cx.defect("a pattern for a field of a case that has none");
         return None;
     };
-    let ty = *cases.get(case as usize)?;
     Some(as_type(cx, value, ty, span))
 }
 
@@ -685,8 +758,16 @@ pub(in crate::lower) fn bind(cx: &mut Cx<'_, '_, '_>, pat: PatId, value: Reg) {
         let on = cx.func.block();
         cx.jump(on);
         cx.func.start(out);
-        let span = cx.body.pat(pat).span;
-        cx.fault(span, FaultKind::Index, "the list has another length");
+        let (body, span) = (cx.body, cx.body.pat(pat).span);
+        let has_list = body.walk_from(Node::Pat(pat)).any(|event| {
+            matches!(event, WalkEvent::Enter(Node::Pat(pat))
+                if matches!(body.pat(pat).kind, PatKind::List { .. }))
+        });
+        if has_list {
+            cx.fault(span, FaultKind::Index, "the list has another length");
+        } else {
+            cx.never(span, "no side of the pattern matches");
+        }
         cx.func.start(on);
     }
     names.finish(cx);

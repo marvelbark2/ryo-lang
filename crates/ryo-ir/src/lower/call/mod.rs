@@ -56,8 +56,11 @@ use crate::image::{ConstValue, Constant};
 use crate::lir::abi::NativeDecl;
 use crate::lir::builder::FuncBuilder;
 use crate::lir::func::Pos;
-use crate::lir::id::{ConstId, ContextId, FuncId, LetId, NativeId, PatternId, SourceId, TypeId};
+use crate::lir::id::{
+    ConstId, ContextId, FieldId, FuncId, LetId, NativeId, PatternId, SourceId, TypeId,
+};
 use crate::lir::inst::Inst;
+use crate::lir::rules::Env;
 use crate::lir::ty::{Ret, TyRef};
 use crate::lir::wire::List;
 use ryo_base::{Encoding, Span};
@@ -70,6 +73,8 @@ use std::collections::HashMap;
 #[derive(Debug, Default)]
 pub struct Made {
     pub(in crate::lower) types: types::TypeMap,
+    /// The places of the fields of a type that has many of them.
+    fields: HashMap<TypeId, HashMap<Box<str>, FieldId>>,
     /// The files, by their place among the sources.
     files: Vec<SourceId>,
     patterns: HashMap<Box<str>, PatternId>,
@@ -116,6 +121,22 @@ impl Lowering<'_, '_> {
         self.image.add_constant(Constant::new(TypeId::STR, value))
     }
 
+    /// The place of a field in a type that is there.
+    pub(in crate::lower) fn field_named(&mut self, ty: TypeId, name: &str) -> Option<FieldId> {
+        // How many are looked through each time.
+        const FEW: usize = 16;
+        let fields = self.image.types().fields(ty).iter();
+        if fields.len() <= FEW {
+            let mut found = (0..).map(FieldId).zip(fields);
+            return found.find_map(|(id, field)| (&*field.name == name).then_some(id));
+        }
+        let known = self.made.fields.entry(ty).or_insert_with(|| {
+            let names = fields.map(|field| field.name.clone());
+            names.zip((0..).map(FieldId)).collect()
+        });
+        known.get(name).copied()
+    }
+
     /// The pattern with this text.
     pub(in crate::lower) fn pattern(&mut self, text: &str) -> PatternId {
         if let Some(&known) = self.made.patterns.get(text) {
@@ -135,7 +156,7 @@ impl Lowering<'_, '_> {
             return None;
         };
         let def = library_def(self.calls.program(), "Request")?;
-        let ty = self.opaque_type(def)?;
+        let ty = self.nominal_type(def)?;
         let known = (self.image.add_context("req", ty, None), ty);
         self.made.contexts.insert(context, known);
         Some(known)

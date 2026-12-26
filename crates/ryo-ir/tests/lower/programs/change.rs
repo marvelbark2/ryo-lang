@@ -218,6 +218,15 @@ fn nothing(n: int) { show(n) }
 fn is_empty(xs: [str] = []) -> bool { xs.len() == 0 }
 
 fn later(a: int = show(5), b: int = show(a + 1), c: int = 0) -> int { a * 100 + b * 10 + c }
+
+fn stop(n: int) -> never { stop(6 % n) }
+
+fn checked(n: int) -> int {
+  if n < 0 { stop(-n) }
+  n
+}
+
+fn maybe(n: int? = 1) -> int { n ?? 0 }
 "#,
         &[
             run("later(c: show(7))", "int", "567").says(&["7", "5", "6"]),
@@ -231,6 +240,74 @@ fn later(a: int = show(5), b: int = show(a + 1), c: int = 0) -> int { a * 100 + 
             run("generic(\"a\")", "str", "1a"),
             run("nothing(3)", "void", "nothing"),
             run("is_empty()", "bool", "true"),
+            run("checked(4)", "int", "4"),
+            run("maybe()", "int", "1"),
+            run("maybe(null)", "int", "0"),
+            fails(
+                "checked(-4)",
+                "int",
+                "fault division_by_zero",
+                &["stop:20:32", "stop:20:27", "stop:20:27", "checked:23:13"],
+            ),
+        ],
+    ),
+    case(
+        "changed_beside",
+        r#"fn told(xs: [int]) -> str {
+  var out = ""
+  for x in xs { out += "{x}" }
+  out
+}
+
+fn pair(xs: [int], ys: [int]) -> str { told(xs) + "," + told(ys) }
+
+fn pushed_behind() -> str {
+  var xs = [1]
+  pair(xs, { xs.push(2) xs })
+}
+
+fn doubled() -> str {
+  var xs = [1, 2]
+  xs += xs
+  told(xs)
+}
+
+fn first_of_more(xs: [int], n: int) -> int {
+  if xs is [x, ...rest] && rest.len() > n { x } else { -1 }
+}
+
+fn longer(s: str, all: [[int]]) -> str {
+  if (s + "a") is x && all is [[_, ...rest], [2]] && rest.len() > 1 { x } else { "none" }
+}
+
+fn replaced() -> str {
+  var names = ["a"]
+  if names is [name, ...] && { names = [] names.len() == 0 } { name } else { "none" }
+}
+
+fn null_in_turn(n: int?) -> int {
+  match n {
+    2 => 2
+    m if m == null => 1
+    null => 3
+    _ => 4
+  }
+}
+"#,
+        &[
+            run("pushed_behind()", "str", "1,12"),
+            run("doubled()", "str", "1212"),
+            run("first_of_more([1, 2], 0)", "int", "1"),
+            run("first_of_more([1, 2], 1)", "int", "-1"),
+            run("first_of_more([], 0)", "int", "-1"),
+            run("longer(\"a\", [[1, 2, 3], [2]])", "str", "aa"),
+            run("longer(\"a\", [[1, 2], [2]])", "str", "none"),
+            run("longer(\"a\", [[1, 2], [3]])", "str", "none"),
+            run("longer(\"a\", [[1]])", "str", "none"),
+            run("replaced()", "str", "a"),
+            run("null_in_turn(null)", "int", "1"),
+            run("null_in_turn(2)", "int", "2"),
+            run("null_in_turn(5)", "int", "4"),
         ],
     ),
     case(
@@ -287,6 +364,24 @@ fn past_end() -> void {
 }
 
 fn show(n: int) -> int { log.info("{n}") n }
+
+fn left_in_the_argument(n: int) -> int {
+  var rows = [[1], [2]]
+  for k in [1, 2] { rows[k - 1].push({ if k == n { break } k }) }
+  rows[0].len() * 10 + rows[1].len()
+}
+
+fn gone_on_in_the_argument() -> int {
+  var box: Box = { items: [], name: "b" }
+  for k in [1, 2, 3] { box.items.push({ if k == 2 { continue } k }) }
+  box.items.len() * 10 + box.items[1]
+}
+
+fn grown(more: [int]) -> int {
+  var few: Few = [1]
+  few += more
+  few.len()
+}
 "#,
         &[
             fails(
@@ -300,6 +395,17 @@ fn show(n: int) -> int { log.info("{n}") n }
             run("in_element()", "int", "27"),
             run("itself()", "int", "25"),
             fails("past_end()", "void", "fault index", &["past_end:48:2"]).says(&[]),
+            run("left_in_the_argument(1)", "int", "11"),
+            run("left_in_the_argument(2)", "int", "21"),
+            run("left_in_the_argument(3)", "int", "22"),
+            run("gone_on_in_the_argument()", "int", "23"),
+            run("grown([2, 3])", "int", "3"),
+            fails(
+                "grown([2, 3, 4])",
+                "int",
+                "fault refinement",
+                &["grown:67:2"],
+            ),
         ],
     ),
 ];

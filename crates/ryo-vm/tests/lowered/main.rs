@@ -9,7 +9,8 @@
 //!   that is in a value;
 //! - `examples`: the examples of `ryo_ir`, from their sources;
 //! - `model`: random programs against a model of the language;
-//! - `natives`: the part of a library that they call.
+//! - `natives`: the part of a library that they call;
+//! - `readers`: loops over what arrives.
 
 mod cases;
 mod chain;
@@ -22,3 +23,4 @@ mod natives;
 mod on_task;
 #[path = "../../../ryo-ir/tests/lower/programs/mod.rs"]
 mod programs;
+mod readers;

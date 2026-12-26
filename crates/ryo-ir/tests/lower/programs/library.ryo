@@ -13,7 +13,7 @@ error Forbidden -> 403
 opaque Request handle
 opaque Response handle
 opaque Regex handle
-opaque Cron data
+opaque Cron handle
 opaque Password data
 opaque Path data
 
@@ -54,3 +54,7 @@ prelude responses
 
 respond<T>(value: T, status: int = 200) -> Response
 created<T>(value: T) -> Response
+
+prelude places
+
+put<T>(var xs: [T], x: T, at: int = xs.len()) -> int

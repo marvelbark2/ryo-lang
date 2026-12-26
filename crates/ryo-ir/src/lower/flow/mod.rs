@@ -37,12 +37,24 @@ pub(in crate::lower) mod loops;
 pub(in crate::lower) mod pattern;
 
 pub(in crate::lower) use choose::Caught;
+pub use cond::Failed;
 pub use exits::Loop;
 
-use super::Cx;
 use super::expr::work::{Job, run};
+use super::{Cx, fail};
 use crate::lir::id::{BlockId, Reg};
-use ryo_sema::hir::{Arm, ExprId};
+use ryo_sema::hir::{Arm, ExprId, LocalId};
+
+impl Cx<'_, '_, '_> {
+    /// Leaves names behind, while what they hold is still there.
+    fn end_scope(&mut self, locals: &[LocalId]) {
+        debug_assert!(
+            locals.iter().all(|&local| self.is_there(local)),
+            "a scope is left with a name that has no value here"
+        );
+        fail::end_scope(self, locals);
+    }
+}
 
 /// Lowers a condition, which goes to `yes` or to `no`. The caller starts both.
 ///

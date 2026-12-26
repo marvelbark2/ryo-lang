@@ -109,3 +109,221 @@ b6:
   jump b5
 b7:
   jump b5
+
+fn f2 "last" function src1:22:35 suspending (t17 borrow) -> (t4) ; "stream<str>", "str"
+  r0: ref t17 ; "stream<str>"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: own reader(t17) ; "stream<str>"
+  r4: t0 ; "bool"
+  r5: own t4? ; "str"?
+  r6: own t4 ; "str"
+  r7: own t4 ; "str"
+b0:
+  r1 = const k2 ; "none"
+  r2 = retain r1
+  r3 = reader_open r0
+  jump b1
+b1:
+  r4, r5 = reader_next r3 @ src1:24:2 owned (r2, r3) live (r2, r3)
+  branch r4, b2, b3
+b2:
+  signal_check deliver @ src1:24:2 owned (r2, r3, r5) live (r2, r3, r5)
+  r6 = from_nullable move r5 @ src1:24:2 owned (r2, r3)
+  r7 = retain r6
+  release r2
+  r2 = move r7
+  release r6
+  jump b1
+b3:
+  release r5
+  jump b4
+b4:
+  release r3
+  return (r2)
+
+fn f3 "behind" function src1:28:48 suspending (t17 borrow, t4 borrow) -> (t4) ; "stream<str>", "str", "str"
+  r0: ref t17 ; "stream<str>"
+  r1: ref t4 ; "str"
+  r2: ref t4 ; "str"
+  r3: own t4 ; "str"
+  r4: own reader(t17) ; "stream<str>"
+  r5: t0 ; "bool"
+  r6: own t4? ; "str"?
+  r7: own t4 ; "str"
+  r8: t0 ; "bool"
+  r9: ref t4 ; "str"
+  r10: own t4 ; "str"
+  r11: own t4 ; "str"
+  r12: own t4 ; "str"
+b0:
+  r2 = const k2 ; "none"
+  r3 = retain r2
+  r4 = reader_open r0
+  jump b1
+b1:
+  r5, r6 = reader_next r4 @ src1:30:2 owned (r3, r4) live (r1, r3, r4)
+  branch r5, b2, b3
+b2:
+  signal_check deliver @ src1:30:2 owned (r3, r4, r6) live (r1, r3, r4, r6)
+  r7 = from_nullable move r6 @ src1:30:2 owned (r3, r4)
+  r8 = eq r3, r1
+  branch r8, b6, b7
+b3:
+  release r6
+  jump b4
+b4:
+  release r4
+  return (r3)
+b5:
+  r12 = retain r7
+  release r3
+  r3 = move r12
+  release r7
+  jump b1
+b6:
+  r9 = const k3 ; "!"
+  r10 = concat r7, r9 @ src1:30:47 owned (r3, r4, r7)
+  r11 = move r10
+  jump b9
+b7:
+  jump b5
+b8:
+  return (r11)
+b9:
+  release r7
+  jump b10
+b10:
+  release r4
+  jump b11
+b11:
+  release r3
+  jump b8
+
+fn f4 "place" function src1:34:48 suspending (t18 borrow, t13 borrow) -> (t1) ; "[int]", "stream<int>", "int"
+  r0: ref t18 ; "[int]"
+  r1: ref t13 ; "stream<int>"
+  r2: t1 ; "int"
+  r3: own reader(t13) ; "stream<int>"
+  r4: t0 ; "bool"
+  r5: t1? ; "int"?
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+b0:
+  r2 = const k0 ; 0
+  r3 = reader_open r1
+  jump b1
+b1:
+  r4, r5 = reader_next r3 @ src1:36:2 owned (r3) live (r0, r2, r3)
+  branch r4, b2, b3
+b2:
+  signal_check deliver @ src1:36:2 owned (r3) live (r0, r2, r3, r5)
+  r6 = from_nullable r5 @ src1:36:2 owned (r3)
+  r7 = list_get r0, r6, proved=false @ src1:36:27 owned (r3)
+  r8 = int_add r2, r7 @ src1:36:20 owned (r3)
+  r2 = copy r8
+  jump b1
+b3:
+  jump b4
+b4:
+  release r3
+  return (r2)
+
+fn f5 "met" function src1:40:50 suspending (t13 borrow, t19 borrow) -> (t1) ; "stream<int>", "query<int>", "int"
+  r0: ref t13 ; "stream<int>"
+  r1: ref t19 ; "query<int>"
+  r2: t1 ; "int"
+  r3: own reader(t13) ; "stream<int>"
+  r4: t0 ; "bool"
+  r5: t1? ; "int"?
+  r6: t1 ; "int"
+  r7: own reader(t19) ; "query<int>"
+  r8: t0 ; "bool"
+  r9: t1? ; "int"?
+  r10: t1 ; "int"
+  r11: t0 ; "bool"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  r17: t0 ; "bool"
+  r18: t1 ; "int"
+  r19: t0 ; "bool"
+  r20: t1 ; "int"
+  r21: t1 ; "int"
+  r22: t1 ; "int"
+  r23: t1 ; "int"
+  r24: t1 ; "int"
+b0:
+  r2 = const k0 ; 0
+  r3 = reader_open r0
+  jump b1
+b1:
+  r4, r5 = reader_next r3 @ src1:42:2 owned (r3) live (r1, r2, r3)
+  branch r4, b2, b3
+b2:
+  signal_check deliver @ src1:42:2 owned (r3) live (r1, r2, r3, r5)
+  r6 = from_nullable r5 @ src1:42:2 owned (r3)
+  r7 = reader_open r1
+  jump b5
+b3:
+  jump b4
+b4:
+  release r3
+  r24 = int_neg r2 @ src1:50:2
+  return (r24)
+b5:
+  r8, r9 = reader_next r7 @ src1:43:4 owned (r3, r7) live (r1, r2, r3, r6, r7)
+  branch r8, b6, b7
+b6:
+  signal_check deliver @ src1:43:4 owned (r3, r7) live (r1, r2, r3, r6, r7, r9)
+  r10 = from_nullable r9 @ src1:43:4 owned (r3, r7)
+  r11 = eq r6, r10
+  branch r11, b10, b11
+b7:
+  jump b8
+b8:
+  release r7
+  jump b1
+b9:
+  r16 = const k0 ; 0
+  r17 = eq r10, r16
+  branch r17, b16, b17
+b10:
+  r12 = const k4 ; 10
+  r13 = int_mul r6, r12 @ src1:44:25 owned (r3, r7)
+  r14 = int_add r13, r2 @ src1:44:25 owned (r3, r7)
+  r15 = copy r14
+  jump b13
+b11:
+  jump b9
+b12:
+  return (r15)
+b13:
+  release r7
+  jump b14
+b14:
+  release r3
+  jump b12
+b15:
+  r18 = const k5 ; 7
+  r19 = lt r18, r6
+  branch r19, b19, b20
+b16:
+  jump b8
+b17:
+  jump b15
+b18:
+  r22 = const k7 ; 2
+  r23 = int_add r2, r22 @ src1:47:6 owned (r3, r7)
+  r2 = copy r23
+  jump b5
+b19:
+  r20 = const k6 ; 1
+  r21 = int_add r2, r20 @ src1:46:17 owned (r3, r7)
+  r2 = copy r21
+  jump b5
+b20:
+  jump b18

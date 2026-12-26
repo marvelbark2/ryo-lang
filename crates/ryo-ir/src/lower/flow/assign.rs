@@ -32,7 +32,7 @@
 //! - **Undoing a change that does not fit**: a list that was copied on the way
 //!   would be copied back.
 
-use crate::lir::id::{FieldId, Reg};
+use crate::lir::id::Reg;
 use crate::lir::inst::Inst;
 use crate::lir::operand::Step;
 use crate::lir::reg::Use;
@@ -95,6 +95,12 @@ impl<'p> Spot<'p> {
             cx.defect("a place that an error was reported for");
             return None;
         };
+        let captured = cx.lambda.map(|lambda| &cx.body.lambda(lambda).captures);
+        if captured.is_some_and(|captured| captured.binary_search(&var).is_ok()) {
+            // It would change what the lambda has, and not the variable.
+            cx.defect("a lambda that changes what it captured");
+            return None;
+        }
         let Some(&root) = cx.locals.get(&var) else {
             cx.nothing();
             return None;
@@ -104,38 +110,43 @@ impl<'p> Spot<'p> {
         let mut types = vec![place.root_ty];
         let mut indexes = indexes.iter().copied();
         for step in &place.steps {
-            let kinds = cx.whole.image.types();
-            let (to, found) = match (&step.kind, kinds.kind(ty.ty)) {
-                (StepKind::Field(name), _) => {
+            if let Some(Step::Key(_)) = path.last() {
+                cx.defect("a step behind an entry of a map");
+                return None;
+            }
+            let field = match &step.kind {
+                StepKind::Field(name) => {
                     let name = cx.whole.calls.program().types.text(*name);
-                    let fields = kinds.fields(ty.ty);
-                    let n = fields.iter().position(|field| &*field.name == name)?;
-                    (Step::Field(FieldId(n as u32)), fields[n].read())
+                    cx.whole.field_named(ty.ty, name)
                 }
+                _ => None,
+            };
+            let kinds = cx.whole.image.types();
+            let found = match (&step.kind, kinds.kind(ty.ty)) {
+                (StepKind::Field(_), _) => field.map(|field| {
+                    let read = kinds.fields(ty.ty)[field.index()].read();
+                    (Step::Field(field), read)
+                }),
                 (StepKind::Index(_), Some(&Kind::List { elem })) => {
-                    let (at, proved) = (indexes.next()?, false);
-                    (Step::Index { at, proved }, elem)
+                    let proved = false;
+                    let step = indexes.next().map(|at| Step::Index { at, proved });
+                    step.map(|step| (step, elem))
                 }
                 (StepKind::Index(_), Some(&Kind::Map { value, .. })) => {
-                    (Step::Key(indexes.next()?), value.or_null())
+                    let step = indexes.next().map(Step::Key);
+                    step.map(|step| (step, value.or_null()))
                 }
-                _ => {
-                    cx.defect("a step that its type does not have");
-                    return None;
-                }
+                _ => None,
+            };
+            let Some((to, found)) = found else {
+                cx.defect("a step that its type does not have");
+                return None;
             };
             path.push(to);
             held.push(found);
             types.push(step.ty);
             ty = found;
         }
-        debug_assert!(
-            path.iter()
-                .rev()
-                .skip(1)
-                .all(|step| !matches!(step, Step::Key(_))),
-            "a step after one to an entry of a map",
-        );
         Some(Spot {
             var,
             root,
@@ -362,7 +373,11 @@ async fn plain<'p>(
         New::Absent
     } else {
         let value = f.value(inner).await?;
-        if is_optional && f.cx().type_of_reg(value).nullable {
+        let cx = f.cx();
+        if is_optional && cx.is_null(inner) {
+            // A name for `null`, or something that ends with it.
+            New::Absent
+        } else if is_optional && cx.type_of_reg(value).nullable {
             New::Maybe(value)
         } else {
             New::Value(value)

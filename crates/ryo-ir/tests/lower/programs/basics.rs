@@ -43,6 +43,45 @@ fn joined(a: str, b: str) -> str { a + b + a }
         ],
     ),
     case(
+        "operators",
+        r#"fn of_ints(a: int, b: int) -> [int] { [a + b, a - b, a * b, a % b] }
+
+fn of_decimals(a: decimal, b: decimal) -> [decimal] { [a + b, a - b, a * b, a / b, a % b] }
+
+fn of_floats(a: float, b: float) -> [float] { [a + b, a - b, a * b, a / b, a % b] }
+
+fn of_durations(a: duration, b: duration, n: int) -> [duration] {
+  [a + b, a - b, a * n, n * b, a / n]
+}
+
+fn ratio(a: duration, b: duration) -> decimal { a / b }
+
+fn part(a: int, b: int) -> decimal { a / b }
+
+fn of_times(a: time, b: time, d: duration) -> bool { a + d > b - d && a - b < d }
+"#,
+        &[
+            run("of_ints(7, 2) == [9, 5, 14, 1]", "bool", "true"),
+            run(
+                "of_decimals(7.5, 2) == [9.5, 5.5, 15.0, 3.75, 1.5]",
+                "bool",
+                "true",
+            ),
+            run(
+                "of_floats(7.5f, 2f) == [9.5f, 5.5f, 15f, 3.75f, 1.5f]",
+                "bool",
+                "true",
+            ),
+            run(
+                "of_durations(8s, 3s, 2) == [11s, 5s, 16s, 6s, 4s]",
+                "bool",
+                "true",
+            ),
+            run("ratio(3s, 2s)", "decimal", "1.5"),
+            run("part(3, 2)", "decimal", "1.5"),
+        ],
+    ),
+    case(
         "comparisons",
         r#"type Point { x: int, y: int }
 
@@ -175,6 +214,7 @@ fn both(n: int) -> bool { decimal(n) == decimal(float(n)) }
         r#"type Address { street: str, town: str = "Rive", note?: str }
 type Person { name: str, age: int = 7, home: Address }
 type Named { name: str, title: str = "Dr", nick?: str }
+type Noted { street: str, town: str, note: str = "nothing" }
 
 fn made(street: str) -> Address { { street: street } }
 
@@ -185,6 +225,10 @@ fn person(name: str) -> Person { Person(name, home: Address("Quay", note: "left"
 fn renamed(person: Person) -> Named { person }
 
 fn told(home: Address) -> str { "{home.street}, {home.town}, {home.note ?? "-"}" }
+
+fn noted(home: Address) -> Noted { { ...home } }
+
+fn noted_before(home: Address) -> Noted { { note: "before", ...home } }
 
 fn all(person: Person) -> str {
   "{person.name} {person.age} {told(person.home)}"
@@ -203,6 +247,9 @@ fn all(person: Person) -> str {
                 "Pier, Otter, left",
             ),
             run("all(person(\"Ann\"))", "str", "Ann 7 Quay, Rive, left"),
+            // A field that may be absent stands for none that has to be there.
+            run("noted(made(\"Quay\")).note", "str", "nothing"),
+            run("noted_before(made(\"Quay\")).note", "str", "before"),
             run("renamed(person(\"Ann\")).title", "str", "Dr"),
             run("renamed(person(\"Ann\")).nick", "str?", "null"),
             run("renamed(person(\"Ann\")).name", "str", "Ann"),
@@ -270,6 +317,8 @@ fn uncounted() -> Error { Missing(what: "a") }
 
 fn own() -> str { let e = Refused(times: 7, message: "no") "{e.times} {e.status} {e.message}" }
 
+fn of_error() -> str { let e: Error = Refused(times: 7, message: "no") e.message }
+
 fn as_error() -> str { let e = Refused(times: 7, message: "no") told(e) }
 
 fn same(a: Error, b: Error) -> bool { a == b && [a, b] == [b, a] }
@@ -281,6 +330,8 @@ fn arms(e: Error) -> str {
     Missing(what: "b") => "b",
     Missing(what, count) if count > 1 => "{what} {count}",
     Refused(times: 1..5) | Gone => "one of two",
+    Fault(message) if message == "b" => message,
+    Refused(times: 9, message) | Fault(message) => "{message}!",
     Refused(message) => message,
   }
 }
@@ -290,6 +341,7 @@ fn risky() -> str { throw Gone() }
         &[
             run("told(uncounted())", "str", "404 Missing Missing"),
             run("own()", "str", "7 403 no"),
+            run("of_error()", "str", "no"),
             run("as_error()", "str", "403 Refused no"),
             run("same(missing(1), missing(1))", "bool", "true"),
             run("same(missing(1), uncounted())", "bool", "false"),
@@ -305,8 +357,45 @@ fn risky() -> str { throw Gone() }
                 "one of two",
             ),
             run("arms(Refused(times: 6, message: \"m\"))", "str", "m"),
+            run("arms(Refused(times: 9, message: \"m\"))", "str", "m!"),
             run("arms(Gone())", "str", "one of two"),
         ],
     )
     .without(&["catch", "throw"]),
+    case(
+        "nothing_by_name",
+        r#"type Note { id: int, text?: str }
+
+fn maybe(n: int) -> int? { log.info("{n}") n }
+
+fn erased(by_name: bool) -> bool {
+  var note: Note = { id: 1, text: "a" }
+  if by_name { let none = null note.text = none } else { note.text = { log.info("1") null } }
+  note.text is null
+}
+
+fn is_nothing(a: [int]?, e: Error?) -> bool {
+  let none = null
+  a == none && none == e && none == none
+}
+
+fn is_something(a: str?) -> bool {
+  let none = null
+  a != none && none != a
+}
+
+fn in_order() -> bool {
+  { log.info("1") null } == maybe(2) || maybe(3) == { log.info("4") null }
+}
+"#,
+        &[
+            run("erased(true)", "bool", "true"),
+            run("erased(false)", "bool", "true").says(&["1"]),
+            run("is_nothing(null, null)", "bool", "true"),
+            run("is_nothing([], null)", "bool", "false"),
+            run("is_something(null)", "bool", "false"),
+            run("is_something(\"\")", "bool", "true"),
+            run("in_order()", "bool", "false").says(&["1", "2", "3", "4"]),
+        ],
+    ),
 ];

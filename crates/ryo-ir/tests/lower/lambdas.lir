@@ -39,7 +39,7 @@ fn f4 "by_name" function src1:6:26 suspending (t1 borrow) -> (t1) ; "int", "int"
   r1: ref t13 ; "(int) -> int"
   r2: t1 ; "int"
 b0:
-  r1 = const k1 ; f19 "double.value"
+  r1 = const k1 ; f21 "double.value"
   r2 = call_wait f2, (r1, r0) @ src1:6:28 ; "twice"
   return (r2)
 
@@ -123,11 +123,11 @@ b0:
   return (r2)
 
 fn f12 "native" function src1:17:19 suspending () -> (t1) ; "int"
-  r0: ref t27 ; "(str) -> int"
+  r0: ref t29 ; "(str) -> int"
   r1: ref t4 ; "str"
   r2: t1 ; "int"
 b0:
-  r0 = const k6 ; f20 "[lists]len.value"
+  r0 = const k6 ; f22 "[lists]len.value"
   r1 = const k7 ; "abc"
   r2 = call_value r0, (r1) @ src1:19:2
   return (r2)
@@ -139,8 +139,8 @@ b0:
   return (r0)
 
 fn f14 "instance" function src1:24:21 suspending () -> (t1) ; "int"
-  r0: ref t29 ; "(int, int) -> int"
-  r1: ref t29 ; "(int, int) -> int"
+  r0: ref t31 ; "(int, int) -> int"
+  r1: ref t31 ; "(int, int) -> int"
   r2: t1 ; "int"
   r3: t1 ; "int"
   r4: t1 ; "int"
@@ -151,8 +151,8 @@ fn f14 "instance" function src1:24:21 suspending () -> (t1) ; "int"
   r9: t1 ; "int"
   r10: t1 ; "int"
 b0:
-  r0 = const k8 ; f21 "first<int>.value"
-  r1 = const k8 ; f21 "first<int>.value"
+  r0 = const k8 ; f23 "first<int>.value"
+  r1 = const k8 ; f23 "first<int>.value"
   r2 = const k5 ; 1
   r3 = const k0 ; 2
   r4 = call_value r0, (r2, r3) @ src1:27:2 live (r1)
@@ -205,6 +205,7 @@ fn f18 "argument_first" function src1:38:42 suspending (t13 borrow) -> (t1) ; "(
   r0: ref t13 ; "(int) -> int"
   r1: t1 ; "int"
   r2: t1 ; "int"
+  r3: t0 ; "bool"
 b0:
   r1 = const k5 ; 1
   r2 = copy r1
@@ -212,24 +213,63 @@ b0:
 b1:
   return (r2)
 
-fn f19 "double.value" added src1:6:34 suspending (t26 borrow, t1 borrow) -> (t1) ; "double.value", "int", "int"
-  r0: ref t26 ; "double.value"
+fn f19 "begun" function src1:40:35 suspending (t1 borrow, t4 borrow) -> (t4) ; "int", "str", "str"
+  r0: t1 ; "int"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: own t26 ; "() -> str"
+  r4: own t4 ; "str"
+b0:
+  r2 = retain r1
+  r3 = new_closure f20, t27, (r0, r2) ; "begun.lambda", "begun.lambda"
+  r4 = call_value r3, () @ src1:48:2 owned (r3) live (r3)
+  release r3
+  return (r4)
+
+fn f20 "begun.lambda" lambda src1:41:13 direct (t27 borrow) -> (t4) ; "begun.lambda", "str"
+  r0: ref t27 ; "begun.lambda"
+  r1: t1 ; "int"
+  r2: ref t4 ; "str"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: own t4 ; "str"
+  r7: ref t4 ; "str"
+  r8: own t4 ; "str"
+  r9: own t4 ; "str"
+b0:
+  r1 = field_get r0, .0
+  r2 = field_get r0, .1
+  r3 = copy r1
+  r4 = const k5 ; 1
+  r5 = int_add r3, r4 @ src1:43:4
+  r3 = copy r5
+  r6 = retain r2
+  r7 = const k13 ; "!"
+  r8 = concat move r6, r7 @ src1:45:4
+  r6 = move r8
+  r9 = text_build [r1, r3, r2, r6] @ src1:46:4 owned (r6)
+  release r6
+  return (r9)
+
+fn f21 "double.value" added src1:6:34 suspending (t28 borrow, t1 borrow) -> (t1) ; "double.value", "int", "int"
+  r0: ref t28 ; "double.value"
   r1: t1 ; "int"
   r2: t1 ; "int"
 b0:
   r2 = call f3, (r1) @ src1:6:34 ; "double"
   return (r2)
 
-fn f20 "[lists]len.value" added src1:18:24 suspending (t28 borrow, t4 borrow) -> (t1) ; "[lists]len.value", "str", "int"
-  r0: ref t28 ; "[lists]len.value"
+fn f22 "[lists]len.value" added src1:18:24 suspending (t30 borrow, t4 borrow) -> (t1) ; "[lists]len.value", "str", "int"
+  r0: ref t30 ; "[lists]len.value"
   r1: ref t4 ; "str"
   r2: t1 ; "int"
 b0:
   r2 = call_native n1, < -> t1>, (r1) @ src1:18:24 ; "t_len", "int"
   return (r2)
 
-fn f21 "first<int>.value" added src1:25:29 suspending (t30 borrow, t1 borrow, t1 borrow) -> (t1) ; "first<int>.value", "int", "int", "int"
-  r0: ref t30 ; "first<int>.value"
+fn f23 "first<int>.value" added src1:25:29 suspending (t32 borrow, t1 borrow, t1 borrow) -> (t1) ; "first<int>.value", "int", "int", "int"
+  r0: ref t32 ; "first<int>.value"
   r1: t1 ; "int"
   r2: t1 ; "int"
   r3: t1 ; "int"
