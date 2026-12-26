@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a table of the application has the stored name of one of its library"
+rules = ["R-25.5-5"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-5"]

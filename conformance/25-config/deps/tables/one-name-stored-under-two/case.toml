@@ -1,0 +1,4 @@
+kind = "accept"
+title = "two tables of one name are stored under two"
+rules = ["R-25.5-5", "R-17.8-1"]
+issues = ["SFI-515"]

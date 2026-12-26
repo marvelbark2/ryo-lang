@@ -1,0 +1,8 @@
+# In a copy that was locked like this each of the three would be a mistake of its own.
+kind = "reject"
+title = "a route, an unknown name and a path were added to a stored copy"
+rules = ["R-25.5-2"]
+issues = ["SFI-515", "SFI-517"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

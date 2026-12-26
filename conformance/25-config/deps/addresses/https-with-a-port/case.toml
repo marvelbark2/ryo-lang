@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an https address with a port"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]

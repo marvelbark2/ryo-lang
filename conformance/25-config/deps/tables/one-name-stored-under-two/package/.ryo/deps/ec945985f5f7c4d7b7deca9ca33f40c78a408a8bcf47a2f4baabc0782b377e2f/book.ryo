@@ -1,0 +1,3 @@
+pub table Entry { author: str(1..80), message: str(1..500), written_at: time = now() }
+
+pub fn signed() -> int { Entry.count() }

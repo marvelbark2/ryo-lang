@@ -1,0 +1,10 @@
+[package]
+name = "mailroom"
+edition = "1"
+
+[app]
+origin = "https://mailroom.example"
+secret = "env:APP_SECRET"
+
+[dependencies]
+postage = { git = "https://code.example/post/postage.git", tag = "_old/v2.lock.1" }

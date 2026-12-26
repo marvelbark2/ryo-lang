@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a key may be the name of a standard module, with a warning"
+rules = ["R-4.4-1", "R-4.4-T1-5"]
+issues = ["SFI-515", "SFI-517"]
+
+[expect]
+warnings = ["R-4.4-1"]

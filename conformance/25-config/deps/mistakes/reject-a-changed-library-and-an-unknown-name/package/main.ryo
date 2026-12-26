@@ -1,0 +1,5 @@
+get "/stamps" (grams: int(1..2000)) with { public: true } {
+  { price: postage.stamp({ grams, abroad: false }) }
+}
+
+fn discount() -> decimal { rebate }

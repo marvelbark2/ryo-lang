@@ -1,0 +1,4 @@
+kind = "accept"
+title = "two entries of the lock belong to no dependency"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]

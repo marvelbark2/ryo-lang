@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library without a source file"
+rules = ["R-4.1-1", "R-25.5-1"]
+issues = ["SFI-515"]

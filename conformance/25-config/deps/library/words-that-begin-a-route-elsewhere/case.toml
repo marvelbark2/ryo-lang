@@ -1,0 +1,4 @@
+kind = "accept"
+title = "get, group, post and every are ordinary names of a library"
+rules = ["R-25.5-4", "R-2.5-2"]
+issues = ["SFI-515"]

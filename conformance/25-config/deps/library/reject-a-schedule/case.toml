@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a library declares a job that starts by itself"
+rules = ["R-25.5-4"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-4"]

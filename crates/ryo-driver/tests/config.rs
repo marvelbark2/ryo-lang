@@ -13,7 +13,8 @@
 //!   `expect/config.toml` `[values]` is the value the reader gives
 //!   (§25.2's types and defaults; durations by §2.6(4));
 //! - **reject**: the set of rule ids of the errors equals
-//!   `expect.rejected_by` (§1.3(1): rules, never codes or wording);
+//!   `expect.rejected_by` (§1.3(1): rules, never codes or wording), or
+//!   `[reader] rejected_by` where the reader does not see all that is wrong;
 //! - **script**: the file reads, and [`config::Config::resolve`] over the variables
 //!   of `[setup] env` either fails with exactly `[startup] rejected_by`
 //!   (`start_fails`) or gives the values of `[startup.values]` (§25.2(1)).
@@ -118,7 +119,9 @@ fn check(case: &Case) -> Vec<String> {
         let source: FileId = db.add(name.clone(), text.clone()).expect("a small file");
         at = Span::empty(source, 0);
     }
-    let want: BTreeSet<String> = case.rejected_by.iter().cloned().collect();
+    let seen = case.lane.reader_rejected_by.as_ref();
+    let want = seen.unwrap_or(&case.rejected_by);
+    let want: BTreeSet<String> = want.iter().cloned().collect();
 
     let reading = config::read_for_check(&db, file);
     let mut got = error_rules(&reading.diagnostics);
@@ -292,11 +295,7 @@ fn no_case_says_that_its_program_is_unread() {
 /// The gaps in the task's conditions on the suite that are known and cannot
 /// be closed by this task, each with the reason. The coverage test fails if
 /// a gap here is closed (remove it) or if any other gap appears.
-const KNOWN_GAPS: &[(&str, &str)] = &[(
-    "row 20: no accept case states its value",
-    "an accepted dependency needs a ryo.lock entry (§25.5(2)), whose format T-TL-16 defines; \
-     moved to T-TL-16 by decision D-23: T-TL-16 adds the accept case and removes this entry",
-)];
+const KNOWN_GAPS: &[(&str, &str)] = &[];
 
 /// The task's conditions on the suite (plan T-TL-02 and its brief): at least
 /// 50 cases; for each key of §25.2 a case of kind `accept` that states the
@@ -308,7 +307,8 @@ const KNOWN_GAPS: &[(&str, &str)] = &[(
 fn the_suite_covers_every_key_and_every_kind_of_fault() {
     let cases = case::all();
     assert!(cases.len() >= 50, "only {} cases", cases.len());
-    let rejects = |c: &&Case| c.kind == Kind::Reject;
+    // Only what the reader itself refuses says something of the reader.
+    let rejects = |c: &&Case| c.kind == Kind::Reject && c.lane.reader_rejected_by.is_none();
     let rejected_only_by =
         |c: &Case, rule: &str| c.rejected_by.len() == 1 && c.rejected_by[0] == rule;
 

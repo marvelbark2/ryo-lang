@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:2:12: the name postage. The key is stamps.
+kind = "reject"
+title = "the package's own name means nothing if the key is another"
+rules = ["R-25.5-3", "R-4.4-2"]
+issues = ["SFI-515", "SFI-517"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

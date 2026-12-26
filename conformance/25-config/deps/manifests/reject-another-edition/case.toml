@@ -1,0 +1,8 @@
+# The mistake is in ryo.toml of the library. The application is in edition "1".
+kind = "reject"
+title = "a library in an edition that is not defined"
+rules = ["R-25.2-T1-3", "R-25.6-1"]
+issues = ["SFI-33", "SFI-515"]
+
+[expect]
+rejected_by = ["R-25.2-T1-3"]

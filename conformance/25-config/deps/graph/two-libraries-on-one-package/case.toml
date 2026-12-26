@@ -1,0 +1,4 @@
+kind = "accept"
+title = "two libraries share a package that the application does not name"
+rules = ["R-25.5-1", "R-25.5-2"]
+issues = ["SFI-515", "SFI-517"]

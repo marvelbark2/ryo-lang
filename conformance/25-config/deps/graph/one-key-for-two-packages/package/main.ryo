@@ -1,0 +1,8 @@
+get "/stamps" (grams: int(1..2000)) with { public: true } {
+  { price: paper.stamp({ grams, abroad: false }) }
+}
+
+get "/envelopes/{width}" (width: int(80..400)) with { public: true } {
+  let envelope = envelopes.sealed(width, 110)
+  { height: envelope.height, heat: envelopes.heat_for(envelope) }
+}

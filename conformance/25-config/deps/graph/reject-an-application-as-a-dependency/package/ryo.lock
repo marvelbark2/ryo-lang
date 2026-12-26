@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "annex"
+git = "https://code.example/post/annex.git"
+tag = "v1.0.0"
+revision = "ab80b2320e7a99315776d321dee7691ae8d53b5b"
+hash = "sha256:c0470fcbd3e133bf47acaeffa1b701db6e71df2531ed9c3d820adbce05b2827d"

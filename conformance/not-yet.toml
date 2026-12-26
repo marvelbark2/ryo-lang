@@ -220,6 +220,7 @@
 "11-execution/parallel/reject-while-as-a-branch" = "T-SE-04"
 "11-execution/tasks/reject-assigning-a-context" = "T-SE-04"
 "29-tools/check/errors/name-and-type-in-one-function" = "T-SE-04"
+"25-config/deps/mistakes/reject-a-wrong-type-in-a-body" = "T-SE-04"
 
 # Generic functions, looked at once for every use.
 "06-values/equality/reject-equality-in-generic-function" = "T-SE-05"
@@ -343,6 +344,8 @@
 "17-tables/storage/refused/reject-html-column" = "T-DA-01"
 "17-tables/storage/refused/reject-list-of-streams" = "T-DA-01"
 "17-tables/storage/refused/reject-record-with-html" = "T-DA-01"
+"25-config/deps/library/a-table-that-the-application-refers-to" = "T-DA-01"
+"25-config/deps/tables" = "T-DA-01"
 
 # Queries as values.
 "06-values/equality/reject-equality-of-queries" = "T-DA-02"
@@ -381,6 +384,7 @@
 "25-config/toml/t15-queues-job-queue-unlisted" = "T-TL-06"
 "25-config/toml/t18-mail-url-missing-with-sender" = "T-TL-06"
 "25-config/toml/t18-mail-url-with-sender" = "T-TL-06"
+"25-config/deps/library/reject-a-table-without-a-database" = "T-TL-06"
 "29-tools/check/errors/table-without-a-database" = "T-TL-06"
 
 # Where a write may stand, and what is kept until the commit.

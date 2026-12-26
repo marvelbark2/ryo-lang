@@ -1,0 +1,6 @@
+version = 1
+
+[[package]]
+name = "blank"
+path = "vendor/blank"
+hash = "sha256:22a05225291220c577271a568b7f8cd5bc989c65c764b84db6321be5c4f7276b"

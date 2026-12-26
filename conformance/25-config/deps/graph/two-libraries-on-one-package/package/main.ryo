@@ -1,0 +1,1 @@
+fn heat(envelope: envelopes.Envelope) -> int { sealing_kit.heat_of(envelope.seal) }

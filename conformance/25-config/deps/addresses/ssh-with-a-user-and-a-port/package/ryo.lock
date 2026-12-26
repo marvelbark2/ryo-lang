@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "postage"
+git = "ssh://git@code.example:2222/post/postage.git"
+tag = "v2.0.1"
+revision = "947318aee9c0c90cd1c2a59e14357d13b5e69aab"
+hash = "sha256:e1c4ba98a9a02109f4073440a144f8be05eee1ba8431f6794f38afcc4ac8503a"

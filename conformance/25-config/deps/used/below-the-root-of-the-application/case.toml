@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a module below the root uses the package too"
+rules = ["R-4.4-T1-5", "R-25.5-3"]
+issues = ["SFI-515"]

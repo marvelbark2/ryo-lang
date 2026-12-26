@@ -1,0 +1,4 @@
+kind = "accept"
+title = "every file of a package counts, sources or not"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]

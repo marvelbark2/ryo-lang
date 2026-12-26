@@ -1,0 +1,19 @@
+pub let opens_at = 8
+
+pub enum Window { letters, parcels }
+
+pub type Visit { window: Window, hour: int(0..23) }
+
+pub error Shut(opens: int) -> 409
+
+pub context shift: str { "day" }
+
+pub fn wait(visit: Visit) -> int {
+  let busy = if visit.hour > 16 { 10 } else { 0 }
+  match visit.window {
+    .letters => busy + 2
+    .parcels => busy + 5
+  }
+}
+
+pub fn Sign(children: html) -> html { <p class="sign">Now serving: {children}</p> }

@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:20: the name wax. The package is there and right.
+kind = "reject"
+title = "the application cannot name what only its dependency depends on"
+rules = ["R-4.4-T1-5", "R-4.4-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

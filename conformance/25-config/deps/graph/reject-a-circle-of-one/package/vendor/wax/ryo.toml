@@ -1,0 +1,7 @@
+[package]
+name = "wax"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+candles = { path = "../wax" }

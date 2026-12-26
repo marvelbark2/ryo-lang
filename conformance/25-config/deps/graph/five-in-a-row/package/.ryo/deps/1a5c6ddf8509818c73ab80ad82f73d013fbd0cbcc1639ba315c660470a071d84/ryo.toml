@@ -1,0 +1,4 @@
+[package]
+name = "corner"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a package is reached by its key, whatever it calls itself"
+rules = ["R-25.5-3", "R-25.2-T1-20"]
+issues = ["SFI-515", "SFI-517"]

@@ -1,0 +1,1 @@
+fn trays_in_all() -> int { racks.height * trays.per_shelf }

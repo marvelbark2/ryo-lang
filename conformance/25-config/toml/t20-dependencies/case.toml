@@ -1,0 +1,4 @@
+kind = "accept"
+title = "three dependencies: by a tag, by a revision and by a path"
+rules = ["R-25.2-T1-20", "R-25.5-1", "R-25.5-2"]
+issues = ["SFI-515"]

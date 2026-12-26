@@ -1,0 +1,7 @@
+kind = "reject"
+title = "an address with the tag behind a number sign"
+rules = ["R-25.5-1"]
+issues = ["SFI-516"]
+
+[expect]
+rejected_by = ["R-25.5-1"]

@@ -1,0 +1,1 @@
+post "/hours" with { public: true } { log.info("asked for {opens_at}") }

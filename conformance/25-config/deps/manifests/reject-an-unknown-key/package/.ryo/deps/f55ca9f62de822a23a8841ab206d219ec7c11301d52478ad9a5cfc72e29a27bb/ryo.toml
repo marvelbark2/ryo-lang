@@ -1,0 +1,5 @@
+[package]
+name = "postage"
+author = "the post room"
+kind = "lib"
+edition = "1"

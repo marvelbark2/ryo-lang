@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library brings a lock of its own along"
+rules = ["R-25.5-2", "R-25.1-T1-6"]
+issues = ["SFI-515"]

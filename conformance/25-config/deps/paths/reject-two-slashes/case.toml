@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a path with nothing between two slashes"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]
+
+[expect]
+rejected_by = ["R-25.5-1"]

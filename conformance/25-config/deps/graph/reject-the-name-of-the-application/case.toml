@@ -1,0 +1,8 @@
+# The key is office; the package calls itself mailroom, as the application does.
+kind = "reject"
+title = "a library has the name of the application that uses it"
+rules = ["R-25.2-T1-1"]
+issues = ["SFI-515", "SFI-517"]
+
+[expect]
+rejected_by = ["R-25.2-T1-1"]

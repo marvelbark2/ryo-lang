@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "mailroom"
+git = "https://code.example/post/mailroom.git"
+tag = "v3.0.0"
+revision = "ab667cb0f96b576ac263858179be31b2fd7b708b"
+hash = "sha256:1c15b6935a38c25be0589619fa212af826adc9a9ba18ba20db76f800d5899de6"

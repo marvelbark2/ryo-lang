@@ -1,0 +1,5 @@
+pub let opens_at = 8
+
+fn hours() -> int { opens_at }
+
+get "/hours" with { public: true } => hours

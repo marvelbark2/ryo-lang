@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a directory whose name begins with two dots"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]

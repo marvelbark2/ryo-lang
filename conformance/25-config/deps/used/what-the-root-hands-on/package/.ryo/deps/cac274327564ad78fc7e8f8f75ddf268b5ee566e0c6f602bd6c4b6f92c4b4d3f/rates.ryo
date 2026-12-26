@@ -1,0 +1,3 @@
+pub fn weigh(grams: int) -> scale.Weight { scale.weigh(grams) }
+
+pub fn stamp(weight: scale.Weight) -> decimal { if weight.heavy { 2.75 } else { 0.95 } }

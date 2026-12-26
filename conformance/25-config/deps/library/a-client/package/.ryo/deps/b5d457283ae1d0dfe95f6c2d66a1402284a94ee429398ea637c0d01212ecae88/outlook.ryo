@@ -1,0 +1,5 @@
+pub type Forecast { place: str, degrees: decimal }
+
+pub client weather with { base: "https://weather.example", timeout: 5s } {
+  fn today(place: str) -> Forecast = get "/today/{place}"
+}

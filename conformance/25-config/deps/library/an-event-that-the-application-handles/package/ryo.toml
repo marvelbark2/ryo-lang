@@ -1,0 +1,13 @@
+[package]
+name = "mailroom"
+edition = "1"
+
+[app]
+origin = "https://mailroom.example"
+secret = "env:APP_SECRET"
+
+[database]
+url = "env:DATABASE_URL"
+
+[dependencies]
+attic = { git = "https://code.example/post/attic.git", tag = "v1.0.0" }

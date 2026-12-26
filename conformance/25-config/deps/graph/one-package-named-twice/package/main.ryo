@@ -1,0 +1,6 @@
+get "/envelopes/{width}" (width: int(80..400)) with { public: true } {
+  let envelope = envelopes.sealed(width, 110)
+  { height: envelope.height, heat: envelopes.heat_for(envelope) }
+}
+
+fn black() -> envelopes.Envelope { { width: 220, height: 110, seal: wax.Seal.black } }

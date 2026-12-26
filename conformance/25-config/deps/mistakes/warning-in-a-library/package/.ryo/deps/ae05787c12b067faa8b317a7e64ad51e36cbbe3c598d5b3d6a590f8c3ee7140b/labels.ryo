@@ -1,0 +1,1 @@
+pub fn slug(words: str) -> str { "box {words}" }

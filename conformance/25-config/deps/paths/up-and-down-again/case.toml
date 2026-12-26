@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library names a directory beside the one that it is in"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516", "SFI-517"]

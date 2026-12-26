@@ -1,0 +1,6 @@
+version = 1
+
+[[package]]
+name = "wax"
+path = "vendor/wax"
+hash = "sha256:0373e985079c9b67bba0f8b8ff5b042a9e79954324a43f02294a6774d2ab963b"

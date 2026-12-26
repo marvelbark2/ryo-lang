@@ -1,0 +1,7 @@
+pub type Letter { grams: int(1..2000), abroad: bool }
+
+pub fn stamp(letter: Letter) -> decimal {
+  if letter.abroad { 1.80 } else { domestic(letter.grams) }
+}
+
+fn domestic(grams: int) -> decimal { if scale.is_heavy(grams) { 2.75 } else { 0.95 } }

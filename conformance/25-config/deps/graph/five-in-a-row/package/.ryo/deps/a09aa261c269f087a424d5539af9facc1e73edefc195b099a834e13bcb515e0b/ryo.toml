@@ -1,0 +1,7 @@
+[package]
+name = "folder"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+sheet = { git = "https://code.example/post/sheet.git", tag = "v1.0.0" }

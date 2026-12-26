@@ -1,0 +1,7 @@
+[package]
+name = "mailroom"
+edition = "1"
+
+[app]
+origin = "https://mailroom.example"
+secret = "env:APP_SECRET"

@@ -1,0 +1,5 @@
+pub fn get(drawer: int) -> str { "drawer {drawer}" }
+
+pub fn group(letters: [str]) -> map<int, [str]> { letters.group_by(text => text.len()) }
+
+pub job post(every: int) with { retries: 1 } { log.info("one in {every}, from {get(every)}") }

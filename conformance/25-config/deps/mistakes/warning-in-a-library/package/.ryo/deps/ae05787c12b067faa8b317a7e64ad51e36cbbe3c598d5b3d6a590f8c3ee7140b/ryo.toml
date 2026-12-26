@@ -1,0 +1,4 @@
+[package]
+name = "labels"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,6 @@
+kind = "reject"
+title = "a library with a route is refused when it is checked itself"
+rules = ["R-25.5-4", "R-25.2-T1-2"]
+
+[expect]
+rejected_by = ["R-25.5-4"]

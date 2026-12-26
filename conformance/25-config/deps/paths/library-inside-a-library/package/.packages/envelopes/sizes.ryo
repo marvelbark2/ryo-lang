@@ -1,0 +1,5 @@
+pub type Envelope { width: int, height: int, seal: seals.Seal }
+
+pub fn sealed(width: int, height: int) -> Envelope { { width, height, seal: .red } }
+
+pub fn heat_for(envelope: Envelope) -> int { seals.melting_point(envelope.seal) }

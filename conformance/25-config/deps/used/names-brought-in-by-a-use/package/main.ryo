@@ -1,0 +1,5 @@
+use postage.{ Letter, stamp }
+
+fn heaviest() -> Letter { { grams: 2000, abroad: false } }
+
+get "/stamps/heaviest" with { public: true } { { price: stamp(heaviest()) } }

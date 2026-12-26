@@ -1,0 +1,4 @@
+get "/counter" (hour: int(0..23)) with { public: true } {
+  counter.check_open(hour)
+  { shift: counter.shift }
+}

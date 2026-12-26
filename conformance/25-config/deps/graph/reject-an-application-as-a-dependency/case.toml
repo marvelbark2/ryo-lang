@@ -1,0 +1,8 @@
+# annex has all that an application needs and is right in itself.
+kind = "reject"
+title = "an application cannot be depended on"
+rules = ["R-25.2-T1-2"]
+issues = ["SFI-515", "SFI-517"]
+
+[expect]
+rejected_by = ["R-25.2-T1-2"]

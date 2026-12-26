@@ -1,0 +1,8 @@
+# What the package declares is not known, so nothing that names it is a second mistake.
+kind = "reject"
+title = "a use and types of a library that has no entry"
+rules = ["R-25.5-2"]
+issues = ["SFI-34", "SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

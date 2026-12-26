@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a library gives an event to one of its functions"
+rules = ["R-25.5-4"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-4"]

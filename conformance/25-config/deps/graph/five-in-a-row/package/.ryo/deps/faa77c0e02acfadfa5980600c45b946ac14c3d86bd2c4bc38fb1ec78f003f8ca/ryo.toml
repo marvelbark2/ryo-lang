@@ -1,0 +1,7 @@
+[package]
+name = "cabinet"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+drawer = { git = "https://code.example/post/drawer.git", tag = "v1.0.0" }

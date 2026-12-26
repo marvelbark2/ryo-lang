@@ -1,0 +1,8 @@
+# The mistake is the key wax in ryo.toml. The copy of wax is there.
+kind = "reject"
+title = "one of two dependencies has no entry"
+rules = ["R-25.5-2"]
+issues = ["SFI-34", "SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

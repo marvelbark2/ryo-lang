@@ -265,7 +265,10 @@ fn f() -> int { tides.now() }
     let mut files = package(&[main]);
     files.insert("ryo.toml", toml);
     let checked = check(&files).unwrap();
-    assert_eq!(said(&checked), [], "nothing is known about it");
+    let rules: Vec<&str> = checked.diagnostics.iter().map(|one| one.rule()).collect();
+    // Of the names behind it nothing is said: it was refused, for there is no
+    // `ryo.lock`.
+    assert_eq!(rules, ["R-25.5-2"]);
     let unread: Vec<&str> = checked.unread_dependencies().collect();
     assert_eq!(unread, ["charts"]);
 }

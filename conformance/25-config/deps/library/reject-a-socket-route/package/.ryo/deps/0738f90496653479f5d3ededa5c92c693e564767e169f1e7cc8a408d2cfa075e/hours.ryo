@@ -1,0 +1,3 @@
+pub let opens_at = 8
+
+ws "/bell" (conn: Socket<str, str>) with { public: true } { conn.send("open at {opens_at}") }

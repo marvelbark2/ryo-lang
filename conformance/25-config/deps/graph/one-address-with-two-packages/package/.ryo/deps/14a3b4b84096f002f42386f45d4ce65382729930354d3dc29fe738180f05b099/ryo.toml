@@ -1,0 +1,4 @@
+[package]
+name = "trays"
+kind = "lib"
+edition = "1"

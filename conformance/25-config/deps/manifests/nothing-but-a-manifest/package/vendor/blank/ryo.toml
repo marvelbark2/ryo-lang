@@ -1,0 +1,4 @@
+[package]
+name = "blank"
+kind = "lib"
+edition = "1"

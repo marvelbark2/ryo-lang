@@ -1,0 +1,1 @@
+job nightly() with { every: 1d } { attic.sweep.enqueue(30) }

@@ -1,0 +1,7 @@
+kind = "reject"
+title = "two entries for packages of one name"
+rules = ["R-25.5-2"]
+issues = ["SFI-515", "SFI-517"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

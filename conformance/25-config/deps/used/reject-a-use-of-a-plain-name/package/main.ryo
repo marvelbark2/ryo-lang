@@ -1,0 +1,3 @@
+use postage.{ domestic }
+
+fn price(grams: int) -> decimal { domestic(grams) }

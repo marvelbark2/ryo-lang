@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a tag with .lock in the middle of a part and a part that begins with an underscore"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]

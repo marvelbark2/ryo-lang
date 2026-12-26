@@ -1,0 +1,4 @@
+[package]
+name = "desk"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a path with a blank and capital letters"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]

@@ -1,0 +1,8 @@
+# The copy is no longer what was locked, and R-4.1-1 is not asked any more.
+kind = "reject"
+title = "the manifest of a stored copy was deleted"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

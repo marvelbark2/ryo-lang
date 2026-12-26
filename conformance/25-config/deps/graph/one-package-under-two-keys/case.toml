@@ -1,0 +1,4 @@
+kind = "accept"
+title = "two keys of one manifest lead to one package"
+rules = ["R-25.5-1", "R-25.5-2"]
+issues = ["SFI-515", "SFI-517"]

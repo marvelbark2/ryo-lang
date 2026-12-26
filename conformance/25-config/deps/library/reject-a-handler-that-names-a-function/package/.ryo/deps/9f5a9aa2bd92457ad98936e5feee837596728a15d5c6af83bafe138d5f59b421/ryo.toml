@@ -1,0 +1,4 @@
+[package]
+name = "attic"
+kind = "lib"
+edition = "1"

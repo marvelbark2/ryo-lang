@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:33: the name stamp.
+kind = "reject"
+title = "the module hides the package, even for a name that only the package has"
+rules = ["R-4.4-T1-5", "R-4.5-1"]
+issues = ["SFI-305", "SFI-515"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

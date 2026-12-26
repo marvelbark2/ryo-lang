@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "outlook"
+git = "https://code.example/post/outlook.git"
+tag = "v1.0.0"
+revision = "8394bd36e3ffdac772405a15a9e397cd5c41064c"
+hash = "sha256:b5d457283ae1d0dfe95f6c2d66a1402284a94ee429398ea637c0d01212ecae88"

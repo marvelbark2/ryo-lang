@@ -1,0 +1,6 @@
+version = 1
+
+[[package]]
+name = "postage"
+path = "vendor/postage"
+hash = "sha256:e09f6d3d4682e31fa9d87a4e2de9d68d8dea80f23365f666f9839960fd124420"

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "one key means one package in the application and another in its library"
+rules = ["R-25.5-3", "R-25.2-T1-20"]
+issues = ["SFI-515", "SFI-517"]

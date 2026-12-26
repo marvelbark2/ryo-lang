@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a route in a module below the root of a library"
+rules = ["R-25.5-4"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-4"]

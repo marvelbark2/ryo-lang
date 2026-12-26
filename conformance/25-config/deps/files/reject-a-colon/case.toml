@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a package that holds a file with a colon in its name"
+rules = ["R-25.5-2"]
+issues = ["SFI-515", "SFI-516"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library emits an event and the application has the handler"
+rules = ["R-25.5-4"]
+issues = ["SFI-515"]

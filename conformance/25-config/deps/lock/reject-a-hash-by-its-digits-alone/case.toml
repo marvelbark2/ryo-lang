@@ -1,0 +1,7 @@
+kind = "reject"
+title = "the hash of an entry does not say which kind it is"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

@@ -1,0 +1,4 @@
+get "/parcels/{grams}" (grams: int(1..2000)) with { public: true } {
+  let weight = postage.weigh(grams)
+  { heavy: weight.heavy, price: postage.stamp(weight) }
+}

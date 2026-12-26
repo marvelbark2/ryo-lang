@@ -1,0 +1,5 @@
+# The application names wax as well, since vendor.envelopes is a module of it and names wax.
+kind = "accept"
+title = "a library behind a path depends on a fetched one"
+rules = ["R-25.5-1", "R-25.5-2"]
+issues = ["SFI-515", "SFI-516", "SFI-517"]

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library says in its own manifest which directory holds its assets"
+rules = ["R-25.1-P1", "R-25.5-2"]
+issues = ["SFI-515"]

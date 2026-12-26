@@ -1,0 +1,3 @@
+pub let labels_wide = 40
+
+pub fn wider() -> int { labels_wide + racks.racks_wide }

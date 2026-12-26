@@ -1,0 +1,15 @@
+version = 1
+
+[[package]]
+name = "envelopes"
+git = "https://code.example/post/envelopes.git"
+tag = "v0.9.4"
+revision = "3fb4ac97ba992190a146c54b922503749c8d30f9"
+hash = "sha256:2d03e31bbc22174176811eadb6492a1b93cb00206ac471a91cd0823113c6cbbd"
+
+[[package]]
+name = "wax"
+git = "file:///srv/post/wax.git"
+tag = "v1.3.0"
+revision = "a921bcecd4f6b9ff067f976e5eeb3de1e0d1db6a"
+hash = "sha256:5697872a726f14489806a1a02b3e906651df5915d5c972fafd149d99d3b46df4"

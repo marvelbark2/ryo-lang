@@ -1,0 +1,4 @@
+[package]
+name = "counter"
+kind = "lib"
+edition = "1"

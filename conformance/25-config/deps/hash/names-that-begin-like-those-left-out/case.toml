@@ -1,0 +1,4 @@
+kind = "accept"
+title = "names that only begin like .git and .ryo count"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]

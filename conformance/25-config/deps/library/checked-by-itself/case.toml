@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library on its own that has a client, a table, a context, a test and a job"
+rules = ["R-25.5-4", "R-25.2-T1-2"]
+issues = ["SFI-36", "SFI-518"]

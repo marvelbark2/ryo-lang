@@ -1,0 +1,4 @@
+[package]
+name = "outlook"
+kind = "lib"
+edition = "1"

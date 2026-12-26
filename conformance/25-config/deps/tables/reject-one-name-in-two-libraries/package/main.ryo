@@ -1,0 +1,1 @@
+fn busy() -> bool { guestbook.signed() + doorbell.rings() > 100 }

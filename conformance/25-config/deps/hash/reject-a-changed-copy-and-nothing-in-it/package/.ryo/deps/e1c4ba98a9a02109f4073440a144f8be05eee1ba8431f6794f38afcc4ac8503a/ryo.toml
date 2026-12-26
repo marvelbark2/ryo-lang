@@ -1,0 +1,7 @@
+[package]
+name = "postage"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+wax = { path = "../wax" }

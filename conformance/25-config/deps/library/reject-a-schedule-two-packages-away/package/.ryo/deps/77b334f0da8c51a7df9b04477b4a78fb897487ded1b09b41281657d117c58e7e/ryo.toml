@@ -1,0 +1,7 @@
+[package]
+name = "postroom"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+attic = { git = "https://code.example/post/attic.git", tag = "v1.0.0" }

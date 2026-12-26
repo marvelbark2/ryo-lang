@@ -1,0 +1,7 @@
+kind = "reject"
+title = "the option every is written by its name alone"
+rules = ["R-25.5-4"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-4"]

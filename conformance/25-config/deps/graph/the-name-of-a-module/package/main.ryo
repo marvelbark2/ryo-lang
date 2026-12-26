@@ -1,0 +1,1 @@
+fn boards() -> int { racks.on_the_wall * shelving.height }

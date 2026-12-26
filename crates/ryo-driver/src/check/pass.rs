@@ -1,7 +1,8 @@
 //! The passes over the checked program: their list, and what each is given.
 
 use crate::config::Outline;
-use crate::{assets, config, literals, test};
+use crate::deps::LoadedPackage;
+use crate::{assets, config, deps, literals, test};
 use ryo_base::{Diagnostic, SourceDb};
 use ryo_sema::decl::Answers;
 use ryo_sema::hir::Program;
@@ -21,6 +22,7 @@ pub const PASSES: &[Pass] = &[
     Pass::new("test doubles", test::doubles::check),
     Pass::new("requests of tests", test::request::check),
     Pass::new("databases of tests", test::db::check),
+    Pass::new("what packages may declare", deps::check_declarations),
 ];
 
 /// A pass over the checked program.
@@ -50,6 +52,9 @@ pub struct View<'a> {
     pub outline: &'a Outline,
     /// The package's files with their trees.
     pub files: &'a PackageFiles,
+    /// The packages that it depends on, in their order in the program, which
+    /// begins with the package itself.
+    pub dependencies: &'a [LoadedPackage],
     /// What each name stands for.
     pub names: &'a Names,
     /// The program.

@@ -1,0 +1,1 @@
+fn heat() -> int { wax.melting_point(.red) }

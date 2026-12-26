@@ -1,0 +1,15 @@
+version = 1
+
+[[package]]
+name = "attic"
+git = "https://code.example/post/attic.git"
+tag = "v1.0.0"
+revision = "826e1a8fd6b2253d7c3f107aa07ad4914a5f1239"
+hash = "sha256:253f931ac4ae32451c3b56322365afdf9c788394e4e140894c6b9f97c48d470e"
+
+[[package]]
+name = "postroom"
+git = "https://code.example/post/postroom.git"
+tag = "v1.0.0"
+revision = "01f6c826c1bbb69f1eed6acb1b02567ce2f6e8ce"
+hash = "sha256:77b334f0da8c51a7df9b04477b4a78fb897487ded1b09b41281657d117c58e7e"

@@ -1,0 +1,8 @@
+# The mistake is at zones.ryo:2:14 of the library: the number with two units.
+kind = "reject"
+title = "a literal of a library is written in a form that does not exist"
+rules = ["R-2.6-6", "R-11.1-1"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-2.6-6"]

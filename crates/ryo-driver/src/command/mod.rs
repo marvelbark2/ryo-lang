@@ -105,7 +105,7 @@ impl Color {
 }
 
 /// The commands that this version has.
-const HERE: &[&str] = &["check", "fmt"];
+const HERE: &[&str] = &["check", "deps", "fmt"];
 
 /// The commands of §29.2 that this version does not have yet.
 const LATER: &[&str] = &[
@@ -150,9 +150,10 @@ pub fn elsewhere(arguments: &[String]) -> Option<String> {
         _ if OLD.contains(&command) => command.to_owned(),
         _ if LATER.contains(&command) => {
             let here: Vec<String> = HERE.iter().map(|one| format!("`ryo {one}`")).collect();
-            let here = here.join(" and ");
+            let (last, others) = here.split_last()?;
+            let others = others.join(", ");
             return Some(format!(
-                "`ryo {command}` is not there yet: this version has {here}."
+                "`ryo {command}` is not there yet: this version has {others} and {last}."
             ));
         }
         _ => return None,

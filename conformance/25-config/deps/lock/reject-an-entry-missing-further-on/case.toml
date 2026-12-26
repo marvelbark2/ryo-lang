@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a dependency of a dependency has no entry"
+rules = ["R-25.5-2"]
+issues = ["SFI-34", "SFI-515", "SFI-517"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

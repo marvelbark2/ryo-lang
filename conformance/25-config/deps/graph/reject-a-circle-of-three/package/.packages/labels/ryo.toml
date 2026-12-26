@@ -1,0 +1,7 @@
+[package]
+name = "labels"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+racks = { path = "../racks" }

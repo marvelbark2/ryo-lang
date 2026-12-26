@@ -1,0 +1,6 @@
+pub let opens_at = 8
+
+group "/office" with { public: true } {
+  get "/hours" { opens_at }
+  get "/days" { 5 }
+}

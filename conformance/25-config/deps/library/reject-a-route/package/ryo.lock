@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "counter"
+git = "https://code.example/post/counter.git"
+tag = "v1.0.0"
+revision = "e03cb0a9de2e26e570ed00ebd38f4b51acd3e1d0"
+hash = "sha256:9ac72d24dfaa5ed28570d891464c8c2038113f37f17f621b426a8ded395bca66"

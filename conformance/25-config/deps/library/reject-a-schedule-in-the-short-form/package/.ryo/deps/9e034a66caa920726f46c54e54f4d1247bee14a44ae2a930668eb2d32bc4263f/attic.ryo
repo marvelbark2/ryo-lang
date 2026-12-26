@@ -1,0 +1,5 @@
+pub type Swept { days: int }
+
+let every = 6h
+
+job sweep() with { retries: 1, every } { log.info("sweeping") }

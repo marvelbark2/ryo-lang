@@ -1,0 +1,1 @@
+fn hours() -> int { office.opens_at }

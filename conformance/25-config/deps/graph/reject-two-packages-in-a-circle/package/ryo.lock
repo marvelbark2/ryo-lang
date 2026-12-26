@@ -1,0 +1,15 @@
+version = 1
+
+[[package]]
+name = "racks"
+git = "https://code.example/post/racks.git"
+tag = "v1.0.0"
+revision = "025901133feb8a472a6cff5d2c96e990450935ab"
+hash = "sha256:b5c49405e845f5dc7a4fdd7f57302a6d789753c47855d83a40eeeef074798cff"
+
+[[package]]
+name = "trays"
+git = "https://code.example/post/trays.git"
+tag = "v1.0.0"
+revision = "2d314634e4e9eb460751c169eaff9e2a39295710"
+hash = "sha256:0747db92a6d189fa84090066088bcf8ac5b54a0856d727d9d92b4845b615c13a"

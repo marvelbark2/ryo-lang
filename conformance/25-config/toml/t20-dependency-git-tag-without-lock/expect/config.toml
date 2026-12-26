@@ -1,0 +1,11 @@
+# Expectations of crates/ryo-driver/tests/config.rs, which reads package/ryo.toml with the
+# configuration reader alone and compares the values that it gives. The suite's runner ignores
+# this file. Durations are in milliseconds; { env = "NAME" } is a value read at startup;
+# { absent = true } is a key with no value.
+
+[values]
+"dependencies.ui" = { git = "https://git.example/ui.git", tag = "v1.2.0" }
+
+[reader]
+rejected_by = []
+reason = "the reader does not look at ryo.lock; R-25.5-2 is told by the check of dependencies"

@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "postage"
+git = "https://code.example/post/postage.git"
+tag = "_old/v2.lock.1"
+revision = "ce10b96a429d52326ff9d08a765f2d4fe793be7a"
+hash = "sha256:e1c4ba98a9a02109f4073440a144f8be05eee1ba8431f6794f38afcc4ac8503a"

@@ -1,0 +1,3 @@
+pub let trays_wide = 40
+
+pub fn wider() -> int { trays_wide + labels.labels_wide }

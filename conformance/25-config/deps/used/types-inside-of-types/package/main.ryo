@@ -1,0 +1,3 @@
+type Round { letters: [postage.Letter], by_street: map<str, postage.Letter>, last: postage.Letter? }
+
+fn price_of(round: Round) -> decimal { round.letters.sum_of(letter => postage.stamp(letter)) }

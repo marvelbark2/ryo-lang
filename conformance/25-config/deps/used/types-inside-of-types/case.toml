@@ -1,0 +1,4 @@
+kind = "accept"
+title = "types of a package as parts of types of the application"
+rules = ["R-25.5-3", "R-4.3-T1-3"]
+issues = ["SFI-515"]

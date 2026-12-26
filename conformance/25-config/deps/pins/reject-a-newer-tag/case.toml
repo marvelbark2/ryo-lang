@@ -1,0 +1,8 @@
+# The stored copy is that of v2.0.1, which the lock still names.
+kind = "reject"
+title = "the manifest names a newer tag than the lock"
+rules = ["R-25.5-2"]
+issues = ["SFI-34", "SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

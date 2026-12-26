@@ -1,0 +1,1 @@
+get "/guests" with { public: true } { { guests: guestbook.signed() } }

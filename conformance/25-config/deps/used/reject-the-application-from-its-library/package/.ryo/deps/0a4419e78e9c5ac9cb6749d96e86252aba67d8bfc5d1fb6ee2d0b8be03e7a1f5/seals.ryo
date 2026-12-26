@@ -1,0 +1,5 @@
+pub enum Seal { red, black }
+
+pub fn melting_point(seal: Seal) -> int { if seal == .red { 62 } else { 68 } }
+
+pub fn boxes() -> int { mailroom.boxes }

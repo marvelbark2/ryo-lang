@@ -1,0 +1,1 @@
+fn room_for() -> int { racks.trays_in_all(3) }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a module of the application has the name of a package that is used by another key"
+rules = ["R-25.5-3", "R-4.4-T1-5"]
+issues = ["SFI-515", "SFI-517"]

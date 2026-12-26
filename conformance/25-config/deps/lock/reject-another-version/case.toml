@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a lock of a version that is not known"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

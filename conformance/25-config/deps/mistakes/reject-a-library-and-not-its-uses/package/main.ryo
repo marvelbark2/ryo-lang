@@ -1,0 +1,5 @@
+use postage.{ Letter, stamp }
+
+fn price(letter: Letter) -> decimal { stamp(letter) }
+
+fn one_of(letters: [postage.Letter]) -> postage.Letter? { letters.first() }

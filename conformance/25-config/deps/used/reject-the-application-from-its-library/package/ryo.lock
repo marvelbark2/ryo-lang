@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "wax"
+git = "https://code.example/post/wax.git"
+tag = "v1.3.0"
+revision = "05f5a4f7721afde6486f21658a3161fcbb9308f1"
+hash = "sha256:0a4419e78e9c5ac9cb6749d96e86252aba67d8bfc5d1fb6ee2d0b8be03e7a1f5"

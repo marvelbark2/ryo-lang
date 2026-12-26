@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library with a context, a let, an error and a test"
+rules = ["R-25.5-4"]
+issues = ["SFI-515", "SFI-518"]

@@ -60,9 +60,12 @@
 //!
 //! ## Dependencies
 //!
-//! Nothing loads the packages that `ryo.toml` names as dependencies yet. Their
-//! names are known, and nothing is said about what is behind them.
-//! [`Checked::unread_dependencies`] lists them.
+//! The packages that `ryo.toml` names, and those that they name in turn, are
+//! found, held against `ryo.lock` and loaded by [`crate::deps`], from what
+//! lies there already: a check fetches nothing. They are in
+//! [`Checked::dependencies`], and every stage has them as it has the
+//! application. One that is refused has its report, and nothing is said about
+//! what is used of it; [`Checked::unread_dependencies`] lists those.
 //!
 //! ## Rejected
 //!
@@ -82,6 +85,7 @@ pub use pass::{PASSES, Pass, View};
 pub use ryo_sema::package::{DiskLayer, FileLayer, MemoryLayer, OverlayLayer};
 
 use crate::config::{self, Config, Outline};
+use crate::deps::{self, LoadedPackage};
 use ryo_base::{Diagnostic, Severity, SourceDb, SourceError, Span, codes, sort_diagnostics};
 use ryo_sema::decl::{self, Answers, Declared, LibraryDefect};
 use ryo_sema::hir::Program;
@@ -89,6 +93,7 @@ use ryo_sema::names::{self, Input, Names, PreludeBody};
 use ryo_sema::package::{Dependency, LoadError, Package, PackageFiles, load};
 use ryo_sig::{Library, ManifestError};
 use ryo_std::prelude::PreludeFile;
+use std::path::Path;
 use std::{error, fmt, io};
 
 /// The file that describes a package.
@@ -158,8 +163,8 @@ impl Stage {
 #[non_exhaustive]
 pub struct Checked {
     /// Every text that was read: `ryo.toml`, the package's files by their
-    /// paths, the prelude's below `.std/prelude/`, and the manifests of the
-    /// library.
+    /// paths, those of its dependencies by theirs from its root, the prelude's
+    /// below `.std/prelude/`, and the manifests of the library.
     pub sources: SourceDb,
     /// What `ryo.toml` says that a check needs, whatever is wrong in it.
     pub outline: Outline,
@@ -167,6 +172,9 @@ pub struct Checked {
     pub config: Option<Config>,
     /// The package's files with their trees.
     pub files: PackageFiles,
+    /// The packages that it depends on, directly or through others, in their
+    /// order in the program, which begins with the package itself.
+    pub dependencies: Vec<LoadedPackage>,
     /// The prelude's files with their trees.
     pub prelude: PackageFiles,
     /// What each name stands for.
@@ -183,6 +191,7 @@ pub struct Checked {
     /// [`sort_diagnostics`], each once.
     pub diagnostics: Vec<Diagnostic>,
     ran: Vec<Stage>,
+    unread: Vec<String>,
 }
 
 impl Checked {
@@ -210,10 +219,10 @@ impl Checked {
         all.any(|one| one.severity() == Severity::Error)
     }
 
-    /// The names of the dependencies whose files nobody read.
+    /// The names of the package's own dependencies that were refused, so that
+    /// nothing is known of what is behind them.
     pub fn unread_dependencies(&self) -> impl Iterator<Item = &str> {
-        let all = self.outline.dependencies.iter();
-        all.map(|one| one.name.value.as_str())
+        self.unread.iter().map(String::as_str)
     }
 }
 
@@ -227,6 +236,18 @@ pub enum CheckError {
     Load(LoadError),
     /// The sources do not take a file.
     Source(SourceError),
+    /// `ryo.lock` is there and cannot be read.
+    Lock(io::Error),
+    /// A dependency is there and cannot be read.
+    Dependency {
+        /// Where it comes from, as `ryo.toml` has it.
+        source: String,
+        /// The file in it that cannot be read; `None` if its files cannot be
+        /// listed.
+        path: Option<String>,
+        /// Why.
+        error: io::Error,
+    },
     /// The manifest of the library, which is a part of this program, is wrong.
     Library(&'static ManifestError),
     /// The manifest can be read, and declares a type that is wrong.
@@ -239,6 +260,15 @@ impl fmt::Display for CheckError {
             CheckError::PackageFile(error) => write!(f, "`{PACKAGE_FILE}` cannot be read: {error}"),
             CheckError::Load(error) => error.fmt(f),
             CheckError::Source(error) => error.fmt(f),
+            CheckError::Lock(error) => write!(f, "`{}` cannot be read: {error}", deps::LOCK_FILE),
+            CheckError::Dependency {
+                source,
+                path,
+                error,
+            } => match path {
+                Some(path) => write!(f, "`{path}` of {source} cannot be read: {error}"),
+                None => write!(f, "the files of {source} cannot be listed: {error}"),
+            },
             CheckError::Library(error) => write!(f, "the library is damaged: {error}"),
             CheckError::LibraryTypes(error) => error.fmt(f),
         }
@@ -248,7 +278,9 @@ impl fmt::Display for CheckError {
 impl error::Error for CheckError {
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match self {
-            CheckError::PackageFile(error) => Some(error),
+            CheckError::PackageFile(error)
+            | CheckError::Lock(error)
+            | CheckError::Dependency { error, .. } => Some(error),
             CheckError::Load(error) => Some(error),
             CheckError::Source(error) => Some(error),
             CheckError::Library(error) => Some(*error),
@@ -277,15 +309,40 @@ impl From<LibraryDefect> for CheckError {
 /// package is in [`Checked::diagnostics`]. Without `ryo.toml` there is no
 /// package (§4.1(1)): that is the one diagnostic then, and no other file is
 /// read.
+///
+/// A dependency by a path that leads out of the package cannot be reached: it
+/// takes a directory to start from ([`check_at`]).
 pub fn check(package: &dyn FileLayer) -> Result<Checked, CheckError> {
     let library = ryo_sig::std_library().map_err(CheckError::Library)?;
     check_with(package, library, ryo_std::prelude::FILES, PASSES)
+}
+
+/// [`check`], for a package that lies in the directory `root`. The path of a
+/// dependency that begins with `..` starts from there and is read from the
+/// disk; whatever is in the package is still read through `package`.
+///
+/// # Errors
+///
+/// Those of [`check`].
+pub fn check_at(package: &dyn FileLayer, root: &Path) -> Result<Checked, CheckError> {
+    let library = ryo_sig::std_library().map_err(CheckError::Library)?;
+    check_all(package, Some(root), library, ryo_std::prelude::FILES, PASSES)
 }
 
 /// [`check`], with the library and the lists of the prelude's files and of the
 /// passes.
 fn check_with(
     package: &dyn FileLayer,
+    library: &Library<'_>,
+    prelude: &[PreludeFile],
+    passes: &[Pass],
+) -> Result<Checked, CheckError> {
+    check_all(package, None, library, prelude, passes)
+}
+
+fn check_all(
+    package: &dyn FileLayer,
+    root: Option<&Path>,
     library: &Library<'_>,
     prelude: &[PreludeFile],
     passes: &[Pass],
@@ -301,19 +358,27 @@ fn check_with(
     } = read_package_file(package, &mut sources)?;
 
     // Stage::Syntax.
-    let about = describe(&outline);
+    let mut about = describe(&outline);
     // What lies below a directory that is no package belongs to nothing.
     let nothing = MemoryLayer::new();
     let package: &dyn FileLayer = if missing { &nothing } else { package };
     let files = load(package, &about.without_modules, "", &mut sources)?;
+    let loaded = deps::load(&outline, package, root, &mut sources)?;
+    found.extend(loaded.diagnostics);
+    for (one, place) in about.dependencies.iter_mut().zip(&loaded.direct) {
+        one.package = *place;
+    }
+    let dependencies = loaded.packages;
     let prelude: MemoryLayer = prelude.iter().map(|one| (one.path, one.text)).collect();
     let prelude = load(&prelude, &[], PRELUDE, &mut sources)?;
     found.extend(files.diagnostics().chain(prelude.diagnostics()).cloned());
     ran.push(Stage::Syntax);
 
     // Stage::Names.
+    let mut packages = vec![(&about, &files)];
+    packages.extend(dependencies.iter().map(|one| (&one.package, &one.files)));
     let input = Input {
-        packages: &[(&about, &files)],
+        packages: &packages,
         prelude: &prelude,
         library,
     };
@@ -344,6 +409,7 @@ fn check_with(
         sources: &sources,
         outline: &outline,
         files: &files,
+        dependencies: &dependencies,
         names: &resolved.names,
         program: &program,
         answers: &answers,
@@ -353,11 +419,14 @@ fn check_with(
     }
 
     in_order(&mut found, &sources);
+    let unread = about.dependencies.into_iter();
+    let unread = unread.filter(|one| one.package.is_none());
     Ok(Checked {
         sources,
         outline,
         config,
         files,
+        dependencies,
         prelude,
         names: resolved.names,
         bodies: resolved.bodies,
@@ -365,6 +434,7 @@ fn check_with(
         answers,
         diagnostics: found,
         ran,
+        unread: unread.map(|one| one.name).collect(),
     })
 }
 
@@ -424,8 +494,9 @@ pub(crate) fn directories_without_modules(outline: &Outline) -> Option<Vec<Strin
     Some(vec![assets, MIGRATIONS.to_owned()])
 }
 
-/// The package as far as names depend on it.
-fn describe(outline: &Outline) -> Package {
+/// The package as far as names depend on it. What is behind its dependencies
+/// is not known yet.
+pub(crate) fn describe(outline: &Outline) -> Package {
     let named = |one: &config::Dependency| Dependency {
         name: one.name.value.clone(),
         key: one

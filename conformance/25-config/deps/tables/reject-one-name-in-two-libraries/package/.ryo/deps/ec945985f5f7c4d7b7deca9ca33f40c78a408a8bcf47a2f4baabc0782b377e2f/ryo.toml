@@ -1,0 +1,4 @@
+[package]
+name = "guestbook"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,3 @@
+table Visitor { name: str(1..80) }
+
+fn guests() -> int { guestbook.signed() }

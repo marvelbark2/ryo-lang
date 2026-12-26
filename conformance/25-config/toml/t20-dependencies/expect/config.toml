@@ -1,0 +1,8 @@
+# Expectations of crates/ryo-driver/tests/config.rs, which reads package/ryo.toml with the
+# configuration reader alone and compares the values that it gives, for the cases of
+# 25-config/toml. The suite's runner ignores this file.
+
+[values]
+"dependencies.postage" = { git = "https://code.example/post/postage.git", tag = "v2.0.1" }
+"dependencies.racks" = { git = "https://code.example/post/racks.git", rev = "5c1f9ab27d3e84b60a95cf1287e4d30b6fa2c918" }
+"dependencies.wax" = { path = "vendor/wax" }

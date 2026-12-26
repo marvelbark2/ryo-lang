@@ -1,0 +1,1 @@
+get "/" with { public: true } { { first: desk.first_price() } }

@@ -1,0 +1,7 @@
+[package]
+name = "trays"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+labels = { path = "../labels" }

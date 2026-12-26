@@ -1,0 +1,7 @@
+kind = "reject"
+title = "two libraries that know nothing of each other have tables of one stored name"
+rules = ["R-25.5-5"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-5"]

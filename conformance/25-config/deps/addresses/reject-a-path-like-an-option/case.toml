@@ -1,0 +1,7 @@
+kind = "reject"
+title = "the short form with a path that begins with a hyphen"
+rules = ["R-25.5-1"]
+issues = ["SFI-516"]
+
+[expect]
+rejected_by = ["R-25.5-1"]

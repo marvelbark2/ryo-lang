@@ -224,7 +224,7 @@ fn a_dependency_that_was_not_read_is_named() {
     let toml = format!("{TOML}\n[dependencies]\ncharts = {{ path = \"../charts\" }}\n");
     let package = package(&[("ryo.toml", &toml)]);
     let (exit, _, err) = check(package.path(), &Options::default());
-    assert_eq!(exit, Exit::Good, "{err}");
+    assert_eq!(exit, Exit::Refused, "there is no `ryo.lock`: {err}");
     assert!(
         err.contains("what is used of `charts` was not checked"),
         "{err}"

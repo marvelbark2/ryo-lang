@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a library has its routes in a group"
+rules = ["R-25.5-4"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-4"]

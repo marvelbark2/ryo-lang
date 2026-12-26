@@ -1,0 +1,8 @@
+# The mistake is in seals.ryo of the package wax: the name mailroom.
+kind = "reject"
+title = "a library does not know the application that uses it"
+rules = ["R-4.4-T1-5", "R-4.4-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-4.4-2"]

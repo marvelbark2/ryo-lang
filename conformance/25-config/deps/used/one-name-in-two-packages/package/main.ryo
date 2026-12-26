@@ -1,0 +1,7 @@
+type Letter { from: str, to: str }
+
+fn stamp(letter: Letter) -> str { "from {letter.from} to {letter.to}" }
+
+get "/labels" (town: str) with { public: true } {
+  { text: stamp({ from: "Harbour", to: town }), price: postage.stamp({ grams: 20, abroad: false }) }
+}

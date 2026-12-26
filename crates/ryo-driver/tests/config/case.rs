@@ -10,6 +10,9 @@
 //!   table of §25.2 (see `expect.rs` for the vocabulary);
 //! - `[program]`: what the package's sources declare that needs a setting,
 //!   given by hand because the reader does not see the sources;
+//! - `[reader]`: for a package that is refused by what the reader does not
+//!   see, such as its `ryo.lock`: `rejected_by`, the rules by which the reader
+//!   alone refuses it, and the `reason`;
 //! - `[startup]` and `[startup.values]`: what reading the environment at
 //!   startup gives, with the variables of `case.toml`'s `[setup] env`.
 //!
@@ -65,6 +68,9 @@ pub struct Lane {
     pub values: Vec<(String, toml::Value)>,
     /// `[program]`.
     pub program: Program,
+    /// `[reader] rejected_by`, sorted, if the reader does not see all that is
+    /// wrong.
+    pub reader_rejected_by: Option<Vec<String>>,
     /// `[startup] rejected_by`.
     pub startup_rejected_by: Option<Vec<String>>,
     /// `[startup.values]`, in the order written.
@@ -255,6 +261,12 @@ fn load(dir: &Path) -> Case {
     {
         fail("only a script case has [startup]");
     }
+    if let Some(seen) = &lane.reader_rejected_by {
+        let fewer = seen.len() < rejected_by.len();
+        if !fewer || !seen.iter().all(|rule| rejected_by.contains(rule)) {
+            fail("[reader] rejected_by is some of expect.rejected_by, and not all");
+        }
+    }
     if lane.program.is_empty() != sources.is_empty() {
         fail("a case has .ryo sources exactly when expect/config.toml has [program]");
     }
@@ -278,7 +290,7 @@ fn lane(table: &toml::Table, id: &str) -> Lane {
     let fail = |what: &str| -> ! { panic!("{id}: expect/config.toml: {what}") };
     only(
         table,
-        &["values", "program", "startup"],
+        &["values", "program", "reader", "startup"],
         "expect/config.toml",
         id,
     );
@@ -343,6 +355,19 @@ fn lane(table: &toml::Table, id: &str) -> Lane {
         if out.program.is_empty() {
             fail("[program] declares nothing");
         }
+    }
+    if let Some(reader) = table.get("reader") {
+        let reader = reader
+            .as_table()
+            .unwrap_or_else(|| fail("[reader] is not a table"));
+        only(reader, &["rejected_by", "reason"], "[reader]", id);
+        let reason = reader.get("reason").and_then(toml::Value::as_str);
+        if reason.is_none_or(str::is_empty) {
+            fail("[reader] gives no reason");
+        }
+        let mut seen = strings(reader.get("rejected_by"), "reader.rejected_by", id);
+        seen.sort();
+        out.reader_rejected_by = Some(seen);
     }
     if let Some(startup) = table.get("startup") {
         let startup = startup

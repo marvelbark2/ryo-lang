@@ -1,0 +1,3 @@
+pub type Swept { days: int }
+
+on Swept (e) { log.info("swept after {e.days} days") }

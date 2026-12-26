@@ -1,0 +1,7 @@
+kind = "reject"
+title = "the entry is there and the stored copy is not"
+rules = ["R-25.5-2"]
+issues = ["SFI-514", "SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

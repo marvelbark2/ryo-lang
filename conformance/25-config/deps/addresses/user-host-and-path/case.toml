@@ -1,0 +1,4 @@
+kind = "accept"
+title = "the short form with a user, a host and a path"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]

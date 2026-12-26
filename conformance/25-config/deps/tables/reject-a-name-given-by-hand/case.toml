@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a name given with as is the stored name of a table of the library"
+rules = ["R-25.5-5", "R-17.8-1"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-5"]

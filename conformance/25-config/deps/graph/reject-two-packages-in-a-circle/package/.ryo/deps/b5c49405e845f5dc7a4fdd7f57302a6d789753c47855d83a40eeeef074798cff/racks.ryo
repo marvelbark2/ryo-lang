@@ -1,0 +1,3 @@
+pub let height = 4
+
+pub fn trays_in_all(racks: int) -> int { racks * height * trays.per_shelf }

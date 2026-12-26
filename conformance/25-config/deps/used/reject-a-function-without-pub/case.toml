@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:43: the name domestic.
+kind = "reject"
+title = "another package names a function without pub"
+rules = ["R-25.5-3", "R-4.3-T1-2", "R-4.3-3"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

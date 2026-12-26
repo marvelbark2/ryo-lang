@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a package whose lines end with CR LF"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]

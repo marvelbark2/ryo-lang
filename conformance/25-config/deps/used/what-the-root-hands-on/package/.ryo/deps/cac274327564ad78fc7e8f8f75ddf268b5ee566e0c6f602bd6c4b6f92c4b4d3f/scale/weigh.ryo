@@ -1,0 +1,3 @@
+pub type Weight { grams: int, heavy: bool }
+
+pub fn weigh(grams: int) -> Weight { { grams, heavy: grams > 500 } }

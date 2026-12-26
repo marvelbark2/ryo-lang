@@ -1,0 +1,8 @@
+# R-4.3-3 at main.ryo:1:43: the name domestic. R-4.4-2 at scale/weigh.ryo:1:47 of the library: the name limit.
+kind = "reject"
+title = "the application and its library have a mistake each"
+rules = ["R-4.3-3", "R-4.4-2", "R-11.1-1"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-4.3-3", "R-4.4-2"]

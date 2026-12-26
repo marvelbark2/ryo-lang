@@ -1,0 +1,8 @@
+# The last string is not closed, so the file is no TOML.
+kind = "reject"
+title = "a lock that ends in the middle of a line"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

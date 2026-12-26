@@ -1,0 +1,3 @@
+table Entry { hour: int }
+
+pub fn rings() -> int { Entry.count() }

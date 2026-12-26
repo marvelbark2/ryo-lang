@@ -4,6 +4,7 @@ pub mod build;
 pub mod check;
 pub mod client;
 pub mod db;
+pub mod deps;
 pub mod dev;
 pub mod env;
 pub mod fix;

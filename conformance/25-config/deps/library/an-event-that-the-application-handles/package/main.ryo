@@ -1,0 +1,1 @@
+on attic.Swept (e) { log.info("swept after {e.days} days") }

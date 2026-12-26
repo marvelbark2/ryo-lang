@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a function that a use brings in may follow its first argument"
+rules = ["R-25.5-3", "R-4.5-2", "R-4.6-2"]
+issues = ["SFI-515"]

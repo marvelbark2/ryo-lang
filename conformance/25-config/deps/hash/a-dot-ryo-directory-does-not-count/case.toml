@@ -1,0 +1,4 @@
+kind = "accept"
+title = "what a library keeps in .ryo is not a part of it"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]

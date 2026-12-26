@@ -1,0 +1,3 @@
+pub let sides = 4
+
+pub fn all_sides() -> int { sides + drawer.all_sides() }

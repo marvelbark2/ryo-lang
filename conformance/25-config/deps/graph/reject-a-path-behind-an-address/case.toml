@@ -1,0 +1,7 @@
+kind = "reject"
+title = "a library from an address depends on a directory"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]
+
+[expect]
+rejected_by = ["R-25.5-1"]

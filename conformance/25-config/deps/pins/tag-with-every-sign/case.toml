@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a tag with slashes, a plus, a hyphen and an underscore"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]

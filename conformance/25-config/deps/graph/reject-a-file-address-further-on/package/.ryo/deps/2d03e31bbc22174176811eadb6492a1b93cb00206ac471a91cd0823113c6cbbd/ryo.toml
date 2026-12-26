@@ -1,0 +1,7 @@
+[package]
+name = "envelopes"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+wax = { git = "file:///srv/post/wax.git", tag = "v1.3.0" }

@@ -1,0 +1,3 @@
+pub let opens_at = 8
+
+get "/hours" with { public: true } { opens_at }

@@ -1,0 +1,3 @@
+table Entry { hour: int }
+
+fn guests() -> int { guestbook.signed() }

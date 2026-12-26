@@ -1,0 +1,4 @@
+[package]
+name = "postage"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,7 @@
+kind = "reject"
+title = "the manifest of a library lacks a quotation mark"
+rules = ["R-25.1-T1-1"]
+issues = ["SFI-33", "SFI-515"]
+
+[expect]
+rejected_by = ["R-25.1-T1-1"]

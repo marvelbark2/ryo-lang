@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library declares a job without a schedule, and a job of the application stores its runs"
+rules = ["R-25.5-4"]
+issues = ["SFI-515"]

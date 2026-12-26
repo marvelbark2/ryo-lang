@@ -1,0 +1,4 @@
+kind = "accept"
+title = "names of files with a blank inside and with letters beyond ASCII"
+rules = ["R-25.5-2"]
+issues = ["SFI-515", "SFI-516"]

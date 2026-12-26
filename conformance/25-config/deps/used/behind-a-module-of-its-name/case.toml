@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a module below the root is nearer than a package of the same name"
+rules = ["R-4.4-T1-5"]
+issues = ["SFI-305", "SFI-515"]

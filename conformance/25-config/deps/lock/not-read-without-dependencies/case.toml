@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an application without dependencies has no use for a lock"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]

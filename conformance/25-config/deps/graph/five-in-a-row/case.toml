@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a chain of five packages"
+rules = ["R-25.5-1", "R-25.5-2", "R-4.1-4"]
+issues = ["SFI-515", "SFI-517"]

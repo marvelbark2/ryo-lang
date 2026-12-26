@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "attic"
+git = "https://code.example/post/attic.git"
+tag = "v1.0.0"
+revision = "826e1a8fd6b2253d7c3f107aa07ad4914a5f1239"
+hash = "sha256:9f5a9aa2bd92457ad98936e5feee837596728a15d5c6af83bafe138d5f59b421"

@@ -1,0 +1,8 @@
+# What it is comes before what it is called, so R-25.2-T1-1 is no second reason.
+kind = "reject"
+title = "an application depends on another one that has its name"
+rules = ["R-25.2-T1-2"]
+issues = ["SFI-515", "SFI-517"]
+
+[expect]
+rejected_by = ["R-25.2-T1-2"]

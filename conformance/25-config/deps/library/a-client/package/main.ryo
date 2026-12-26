@@ -1,0 +1,1 @@
+fn is_cold(place: str) -> bool { outlook.weather.today(place).degrees < 5 }

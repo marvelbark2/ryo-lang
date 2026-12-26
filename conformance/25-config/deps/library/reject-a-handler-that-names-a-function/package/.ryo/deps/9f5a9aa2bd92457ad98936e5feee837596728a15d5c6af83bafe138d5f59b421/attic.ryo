@@ -1,0 +1,5 @@
+pub type Swept { days: int }
+
+fn note(event: Swept) { log.info("swept after {event.days} days") }
+
+on Swept => note

@@ -1,0 +1,1 @@
+fn is_near(zone: postage.Zone) -> bool { zone.number < 3 }

@@ -1,0 +1,7 @@
+kind = "reject"
+title = "only the library has a table, and the application names no database"
+rules = ["R-25.2-T1-12"]
+issues = ["SF-20", "SFI-36", "SFI-515"]
+
+[expect]
+rejected_by = ["R-25.2-T1-12"]

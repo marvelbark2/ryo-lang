@@ -1,0 +1,8 @@
+version = 1
+
+[[package]]
+name = "guestbook"
+git = "https://code.example/post/guestbook.git"
+tag = "v1.0.0"
+revision = "d17fc3129cc65d856ee9ddec7dd878e34c63bb94"
+hash = "sha256:ec945985f5f7c4d7b7deca9ca33f40c78a408a8bcf47a2f4baabc0782b377e2f"

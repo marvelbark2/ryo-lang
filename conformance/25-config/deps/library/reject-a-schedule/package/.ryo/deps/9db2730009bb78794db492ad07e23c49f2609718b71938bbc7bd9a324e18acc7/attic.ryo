@@ -1,0 +1,3 @@
+pub type Swept { days: int }
+
+job sweep() with { every: 1d } { log.info("sweeping") }

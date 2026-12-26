@@ -1,0 +1,6 @@
+get "/windows/{window}" (window: counter.Window, hour: int(0..23)) with { public: true } {
+  if hour < counter.opens_at { throw counter.Shut(counter.opens_at) }
+  { minutes: counter.wait(counter.Visit(window: window, hour: hour)) }
+}
+
+get "/" with { public: true } { <counter.Sign><b>{counter.shift}</b></counter.Sign> }

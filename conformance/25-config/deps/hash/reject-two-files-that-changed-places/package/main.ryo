@@ -1,0 +1,1 @@
+fn both(grams: int) -> decimal { postage.near(grams) + postage.far(grams) }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a package and the application may declare the same names"
+rules = ["R-4.2-2", "R-4.5-1", "R-25.5-3"]
+issues = ["SFI-515"]

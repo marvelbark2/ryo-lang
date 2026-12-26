@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a use brings in names of a package"
+rules = ["R-25.5-3", "R-4.5-2"]
+issues = ["SFI-515"]

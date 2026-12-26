@@ -1,0 +1,8 @@
+# In rates.ryo of the copy 0.95 became 0.85. The program would still be right.
+kind = "reject"
+title = "one digit of a stored copy was changed"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

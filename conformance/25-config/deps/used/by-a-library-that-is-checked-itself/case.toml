@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library has a lock of its own while it is the package that is checked"
+rules = ["R-25.5-2", "R-25.2-T1-2"]
+issues = ["SFI-515"]

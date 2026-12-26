@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:26: the name Zone.
+kind = "reject"
+title = "another package names a private type"
+rules = ["R-25.5-3", "R-4.3-T1-1", "R-4.3-3"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-4.3-3"]

@@ -1,0 +1,4 @@
+[package]
+name = "racks"
+kind = "lib"
+edition = "1"

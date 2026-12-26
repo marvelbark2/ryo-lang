@@ -1,0 +1,8 @@
+# In labels.ryo of the library slug hides a standard function.
+kind = "accept"
+title = "a library hides a name of the standard library"
+rules = ["R-4.4-1", "R-11.1-1"]
+issues = ["SFI-515"]
+
+[expect]
+warnings = ["R-4.4-1"]

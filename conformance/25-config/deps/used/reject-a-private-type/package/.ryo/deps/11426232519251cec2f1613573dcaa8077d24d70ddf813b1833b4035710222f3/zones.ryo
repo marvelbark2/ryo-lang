@@ -1,0 +1,3 @@
+private type Zone { number: int, abroad: bool }
+
+pub fn zones() -> int { 4 }

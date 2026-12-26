@@ -1,0 +1,3 @@
+use postage.{ Letter, stamp }
+
+fn both(first: Letter, second: Letter) -> decimal { first.stamp() + second.stamp() }

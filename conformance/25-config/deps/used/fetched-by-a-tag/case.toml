@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library that was fetched for a tag is used by its key"
+rules = ["R-25.5-1", "R-25.5-2", "R-25.5-3", "R-4.3-T1-3"]
+issues = ["SFI-515"]

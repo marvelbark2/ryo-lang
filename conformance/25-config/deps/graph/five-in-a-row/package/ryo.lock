@@ -1,0 +1,36 @@
+version = 1
+
+[[package]]
+name = "cabinet"
+git = "https://code.example/post/cabinet.git"
+tag = "v1.0.0"
+revision = "b71f212a78a129616056c2ea5acc42498ebe6c3e"
+hash = "sha256:faa77c0e02acfadfa5980600c45b946ac14c3d86bd2c4bc38fb1ec78f003f8ca"
+
+[[package]]
+name = "corner"
+git = "https://code.example/post/corner.git"
+tag = "v1.0.0"
+revision = "3d50f2b1c55d890c5f34fd83a562d6f0d933d378"
+hash = "sha256:1a5c6ddf8509818c73ab80ad82f73d013fbd0cbcc1639ba315c660470a071d84"
+
+[[package]]
+name = "drawer"
+git = "https://code.example/post/drawer.git"
+tag = "v1.0.0"
+revision = "83ba2ec82417c40c9310ee3bc7766271f7b5b63a"
+hash = "sha256:6ada1d90e22e4e9f7dad67da66053198d8e9f1da8d1331623b45ff3a7157699e"
+
+[[package]]
+name = "folder"
+git = "https://code.example/post/folder.git"
+tag = "v1.0.0"
+revision = "78017dff59a097acea44e31c60897529222476fe"
+hash = "sha256:a09aa261c269f087a424d5539af9facc1e73edefc195b099a834e13bcb515e0b"
+
+[[package]]
+name = "sheet"
+git = "https://code.example/post/sheet.git"
+tag = "v1.0.0"
+revision = "fe465be4f66b331a0535d61d6f4955e2404dfdf3"
+hash = "sha256:df750df33cc6e80ca5529849efae8f6ca60589d144e0a94b06133c30c4527e24"

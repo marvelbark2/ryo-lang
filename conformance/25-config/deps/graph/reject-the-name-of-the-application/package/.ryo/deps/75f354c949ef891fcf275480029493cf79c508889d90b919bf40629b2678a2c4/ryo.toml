@@ -1,0 +1,4 @@
+[package]
+name = "mailroom"
+kind = "lib"
+edition = "1"

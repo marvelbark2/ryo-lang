@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:13: the name scale.
+kind = "reject"
+title = "a use does not lead below the root of a package"
+rules = ["R-25.5-3", "R-4.5-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-4.5-2"]

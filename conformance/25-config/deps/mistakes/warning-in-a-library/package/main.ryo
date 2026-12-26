@@ -1,0 +1,1 @@
+fn label(town: str) -> str { labels.slug(town) }

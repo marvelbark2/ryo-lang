@@ -1,0 +1,5 @@
+# Sorted by hand.
+package = [
+  { hash = 'sha256:e1c4ba98a9a02109f4073440a144f8be05eee1ba8431f6794f38afcc4ac8503a', revision = 'c6f6b340f25b449590e5050ea6a1a4c490e57df0', tag = 'v2.0.1', git = 'https://code.example/post/postage.git', name = 'postage' },
+]
+version = 1

@@ -1,0 +1,4 @@
+[package]
+name = "ui"
+kind = "lib"
+edition = "1"

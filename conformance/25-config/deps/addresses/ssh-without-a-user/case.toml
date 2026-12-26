@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an ssh address without a user"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]

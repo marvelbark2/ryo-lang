@@ -1,0 +1,1 @@
+pub fn heat_of(seal: wax.Seal) -> int { wax.melting_point(seal) + 5 }

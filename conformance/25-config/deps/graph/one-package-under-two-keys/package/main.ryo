@@ -1,0 +1,3 @@
+fn heat(seal: seals.Seal) -> int { wax.melting_point(seal) }
+
+get "/heat" with { public: true } { { red: heat(.red), black: heat(wax.Seal.black) } }

@@ -1,0 +1,4 @@
+[package]
+name = "postroom"
+kind = "lib"
+edition = "1"

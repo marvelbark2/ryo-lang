@@ -1,0 +1,8 @@
+# The unknown name is rebate. The path that begins with postage is no second mistake.
+kind = "reject"
+title = "a dependency is refused and the rest of the program is checked all the same"
+rules = ["R-25.5-2", "R-4.4-2", "R-29.1-3"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2", "R-4.4-2"]

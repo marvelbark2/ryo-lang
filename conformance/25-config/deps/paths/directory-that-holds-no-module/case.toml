@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library in a directory whose name begins with a dot"
+rules = ["R-25.5-1", "R-25.5-3"]
+issues = ["SFI-515", "SFI-516"]

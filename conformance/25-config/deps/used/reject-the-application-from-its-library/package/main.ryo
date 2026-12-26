@@ -1,0 +1,3 @@
+pub let boxes = 40
+
+fn heat() -> int { wax.melting_point(.black) }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a library declares a table and the application asks it"
+rules = ["R-25.5-4"]
+issues = ["SFI-515"]

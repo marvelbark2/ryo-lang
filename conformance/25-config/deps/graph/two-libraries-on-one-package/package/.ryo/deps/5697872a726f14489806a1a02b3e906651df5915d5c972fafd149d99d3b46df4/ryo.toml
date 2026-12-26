@@ -1,0 +1,4 @@
+[package]
+name = "wax"
+kind = "lib"
+edition = "1"

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an address with the number of a host and no ending"
+rules = ["R-25.5-1"]
+issues = ["SFI-515", "SFI-516"]

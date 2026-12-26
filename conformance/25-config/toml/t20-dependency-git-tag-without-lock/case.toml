@@ -1,0 +1,9 @@
+# The entry in ryo.toml is right, as expect/config.toml says. What is missing is the entry in
+# ryo.lock that it would be held against.
+kind = "reject"
+title = "a dependency by address and tag, and no ryo.lock"
+rules = ["R-25.2-T1-20", "R-25.5-1", "R-25.5-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

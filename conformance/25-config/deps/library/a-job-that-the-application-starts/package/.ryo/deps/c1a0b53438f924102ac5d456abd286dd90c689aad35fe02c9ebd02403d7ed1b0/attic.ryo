@@ -1,0 +1,1 @@
+pub job sweep(days: int) with { retries: 2 } { log.info("letters older than {days} days") }

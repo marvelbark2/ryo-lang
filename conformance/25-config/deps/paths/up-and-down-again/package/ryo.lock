@@ -1,0 +1,11 @@
+version = 1
+
+[[package]]
+name = "envelopes"
+path = ".tools/envelopes"
+hash = "sha256:31ea8f410d2abb271ca3ea0f8d9a2d9a2248a2ab50083ae6adce824b37e0909d"
+
+[[package]]
+name = "wax"
+path = "vendor/wax"
+hash = "sha256:5697872a726f14489806a1a02b3e906651df5915d5c972fafd149d99d3b46df4"

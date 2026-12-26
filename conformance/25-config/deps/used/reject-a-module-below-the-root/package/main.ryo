@@ -1,0 +1,1 @@
+fn heavy(grams: int) -> bool { postage.scale.is_heavy(grams) }

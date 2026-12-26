@@ -1,0 +1,7 @@
+[package]
+name = "annex"
+edition = "1"
+
+[app]
+origin = "https://annex.example"
+secret = "env:APP_SECRET"

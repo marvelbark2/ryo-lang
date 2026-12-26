@@ -1,0 +1,7 @@
+[package]
+name = "racks"
+kind = "lib"
+edition = "1"
+
+[dependencies]
+trays = { path = "../trays" }

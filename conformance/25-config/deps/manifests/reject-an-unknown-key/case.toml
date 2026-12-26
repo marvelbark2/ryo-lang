@@ -1,0 +1,8 @@
+# The mistake is package.author in ryo.toml of the library.
+kind = "reject"
+title = "a key in the manifest of a library that no manifest has"
+rules = ["R-25.2-2"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-25.2-2"]

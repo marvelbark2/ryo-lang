@@ -1,0 +1,9 @@
+pub let opens_at = 8
+
+pub context shift: str { "day" }
+
+pub error Shut(opens: int) -> 409
+
+pub fn check_open(hour: int) -> void { require hour >= opens_at else Shut(opens_at) }
+
+test "too early" { expect_throws(Shut) { check_open(5) } }

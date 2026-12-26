@@ -1,0 +1,5 @@
+# In order: Zones.txt, then scale-notes.txt, scale.txt, scale/Table.txt and scale0.txt.
+kind = "accept"
+title = "a directory whose name is the beginning of the names of three files"
+rules = ["R-25.5-2"]
+issues = ["SFI-515"]

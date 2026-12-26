@@ -1,0 +1,16 @@
+version = 1
+
+[[package]]
+name = "labels"
+path = ".packages/labels"
+hash = "sha256:019ecfc1b169c5e7541b0a47a322dcd1082b287bba615c5e97ef7ae0a6ca2f5b"
+
+[[package]]
+name = "racks"
+path = ".packages/racks"
+hash = "sha256:795344af9eebb1d974282184fc5433cfb26d5be2f346fe0bc18975367824f3bb"
+
+[[package]]
+name = "trays"
+path = ".packages/trays"
+hash = "sha256:933b12780525c219c709ceb6e45b46bebe0cb59c713be8b608037ac334e0f0a1"

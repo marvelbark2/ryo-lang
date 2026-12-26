@@ -1,0 +1,6 @@
+pub type Swept { days: int }
+
+pub job sweep(days: int) {
+  log.info("letters older than {days} days")
+  emit(Swept(days: days))
+}

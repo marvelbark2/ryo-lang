@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a path in a library starts from the directory of that library"
+rules = ["R-25.5-1", "R-25.5-2"]
+issues = ["SFI-515", "SFI-516", "SFI-517"]

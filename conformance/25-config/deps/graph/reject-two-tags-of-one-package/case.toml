@@ -1,0 +1,8 @@
+# The mistake is in ryo.toml of envelopes: v1.4.0, where the lock has v1.3.0.
+kind = "reject"
+title = "the application and its library want one package by two tags"
+rules = ["R-25.5-2"]
+issues = ["SFI-515", "SFI-517"]
+
+[expect]
+rejected_by = ["R-25.5-2"]

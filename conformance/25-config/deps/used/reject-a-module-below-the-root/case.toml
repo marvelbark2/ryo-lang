@@ -1,0 +1,8 @@
+# The mistake is at main.ryo:1:40: the name scale. The function behind it is pub.
+kind = "reject"
+title = "what a package declares below its root is out of reach, pub or not"
+rules = ["R-25.5-3", "R-4.3-T1-3", "R-4.5-1"]
+issues = ["SFI-515"]
+
+[expect]
+rejected_by = ["R-4.5-1"]

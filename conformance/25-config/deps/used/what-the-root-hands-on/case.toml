@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a value whose type is declared below the root of the package comes out through its root"
+rules = ["R-25.5-3", "R-4.3-T1-3"]
+issues = ["SFI-515"]

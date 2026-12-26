@@ -1,0 +1,3 @@
+let waiting = [120, 700, 40]
+
+pub fn first_price() -> decimal { postage.stamp({ grams: 120, abroad: waiting.len() > 5 }) }

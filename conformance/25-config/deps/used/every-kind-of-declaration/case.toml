@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a let, an enum, a type, an error, a context, a function and a component of a package"
+rules = ["R-25.5-3", "R-4.3-1", "R-4.3-T1-3", "R-4.5-1"]
+issues = ["SFI-515"]

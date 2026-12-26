@@ -1,0 +1,1 @@
+fn guests() -> int { guestbook.signed() }

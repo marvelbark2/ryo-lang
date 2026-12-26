@@ -1,0 +1,7 @@
+kind = "reject"
+title = "an address that names a program"
+rules = ["R-25.5-1"]
+issues = ["SFI-516"]
+
+[expect]
+rejected_by = ["R-25.5-1"]

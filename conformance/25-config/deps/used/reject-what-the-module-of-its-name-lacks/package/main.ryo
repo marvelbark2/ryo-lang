@@ -1,0 +1,1 @@
+fn price() -> decimal { postage.stamp({ grams: 120, abroad: false }) }

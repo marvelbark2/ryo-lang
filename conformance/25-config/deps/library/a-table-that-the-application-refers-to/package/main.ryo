@@ -1,0 +1,5 @@
+table Reply { entry: guestbook.Entry, text: str(1..500) }
+
+fn answer(entry: guestbook.Entry, text: str(1..500)) -> void {
+  Reply.insert({ entry, text })
+}
