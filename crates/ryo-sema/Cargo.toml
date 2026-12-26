@@ -31,3 +31,8 @@ harness = false
 [[bench]]
 name = "sig_read"
 harness = false
+
+# Whether the error sets of a program are found in a time that grows like it.
+[[bench]]
+name = "errors"
+harness = false

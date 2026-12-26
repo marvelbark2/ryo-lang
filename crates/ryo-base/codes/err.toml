@@ -1,0 +1,14 @@
+# Area ERR: errors and what throws them (§9, and the limit of §1.4 on error
+# types), as checked by `ryo_sema::errors` (task T-SE-06).
+
+[[code]]
+id = "ERR0001"
+rule = "R-9.5-3"
+severity = "error"
+title = "a `require` that names no error, with a condition that depends on no context"
+
+[[code]]
+id = "ERR0002"
+rule = "R-1.4-P1"
+severity = "error"
+title = "more error types than the implementation's limit"

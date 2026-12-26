@@ -1,5 +1,16 @@
 //! Whether a set has an error, and what is written into a program.
 
+mod acts;
+mod by_hand;
+mod catches;
+mod limits;
+mod nodes;
+mod policies;
+mod random;
+mod requires;
+mod world;
+mod written;
+
 use super::{Inferred, can_contain};
 use crate::hir::{DefKind, ErrorSet, LambdaId, Slots, fixtures};
 use crate::ty::DefId;

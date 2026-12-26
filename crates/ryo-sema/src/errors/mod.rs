@@ -14,16 +14,120 @@
 //!
 //! Who asks whether a set has an error asks [`can_contain`], never
 //! [`ErrorSet::contains`], which looks for the name alone (§9.8(6)).
+//!
+//! | Module | Has |
+//! |---|---|
+//! | here | what others ask |
+//! | `sets` | [`infer`]: reads the program once and makes the graph |
+//! | `flow` | the graph of units and `catch`es, and the least fixpoint over it |
+//! | `scopes` | which `catch` is around a node, what an arm takes, and the ways of a stream out of an operand |
+//! | `leaves` | what a node throws by itself, and what the parameters of a route do |
+//! | `known` | the errors by numbers, those of the library, and [`MAX_ERROR_TYPES`] |
+//! | `requires` | [`check_bare_requires`] |
+//! | `written` | [`written()`] |
+//!
+//! # Four sets
+//!
+//! A unit is a body or a lambda. What it throws is kept in four sets, and the slot
+//! is their union: its own errors; those of policies that a `sudo` around the unit
+//! switches off; those of policies that nothing switches off; and the later ones,
+//! of streams. The first three come out of a call at once, and a `catch` takes
+//! from them alike. From the later ones it takes the same if nobody can still
+//! read the stream when the `catch` is over, and nothing if somebody can. `scopes`
+//! has the five ways in which a stream leaves an operand. In doubt the errors
+//! pass, so a set may have one that no run throws, and lacks none (§9.8(4)).
+//!
+//! # How the sets are found
+//!
+//! Whether a `catch` or a use lets an error through depends on that error and on
+//! which of the four sets it is in, and on nothing else that is thrown. So the
+//! errors never meet, and the least fixpoint is a question of reachability, asked
+//! for one error after the other. The graph has a spot for each unit and for each
+//! `catch`. A leaf throws at the innermost `catch` around it, or at its unit.
+//! A use says that what comes out of a unit arrives at a spot, and into which of
+//! the sets there; the same unit at the same spot is one use, however often it
+//! stands there. From a `catch` an error goes on to the one around it, or to the
+//! unit, if it is not taken. A spot remembers in which sets the error has been
+//! there, so each use and each `catch` is passed at most once for each error and
+//! set: with N nodes, U uses, C `catch`es and E errors this takes O(N + (U + C)·E)
+//! steps, and O(N + U) memory beside the sets. Rings need no care, since what
+//! arrives again is dropped. That the sets start empty is what makes them the
+//! least ones.
+//!
+//! The marks of an error are taken back by a list of what was marked. An error
+//! that few functions throw costs little, however large the program is.
+//!
+//! A `defer` stands at its unit, past every `catch` around it (§9.6(1)). A lambda is
+//! a unit of its own, so what it throws comes out where its act stands.
+//!
+//! # Interim readings
+//!
+//! These are not settled, and each stands in one place of the code:
+//!
+//! - A stream throws to whoever reads it, and its errors count for whoever makes
+//!   it, calls or names what makes it. Who only reads one that it was given adds
+//!   nothing. Where a call of the library or of a `client` function yields a
+//!   stream, `Overflow` and `Upstream` are the errors of reading.
+//! - What an entry throws that runs every job of the program is *any*.
+//! - Of an `sql` literal only `one` throws, `NotFound`.
+//! - What the server refuses before it binds a parameter is in no set, and
+//!   neither are the errors of the guards of a route's groups, and of what
+//!   `use` names.
+//! - What `expect_throws` and `stub` run is counted by its [`Place`], as for any
+//!   function of the library.
+//! - What a `sudo` leaves of the contexts in the condition of a `require`, and
+//!   what counts of them where policies are off, is said in `requires`.
+//! - What [`written()`] follows is less than what [`infer`] does.
+//!
+//! One leniency is known and left as it is: if a function of the program built the
+//! query of a stream of rows, a `catch` around the call takes what the policies of
+//! that function throw, though the statements are sent later. `calls` has a
+//! second act for such a function, but at [`Place::Kept`], which throws nothing.
+//!
+//! # Who builds on this
+//!
+//! Guards, middleware and the documented answers of a route ask [`can_contain`] of
+//! its slots; the contexts that make a guard ask [`written()`]; the surface takes the
+//! slot of a route's body as it is, *any* included (§9.8(1)).
+//!
+//! # Considered and rejected
+//!
+//! - **Going through [`Order::groups`], round by round.** A ring of n functions that
+//!   throw n errors would take n rounds over n sets. Going on only from what is
+//!   new in a set keeps the bound, but needs the marks above anyway, and then the
+//!   order of the units does not matter: it is not read.
+//! - **Joining sets.** `ErrorSet::add` sorts both lists anew. It is used by nobody
+//!   here; each set is made once, when all that is in it is known, in the order of
+//!   the errors.
+//! - **A row of bits for each unit.** Four sets of up to [`MAX_ERROR_TYPES`] bits are
+//!   2 KiB for a unit, and most units throw few errors. A set that grows by one
+//!   error at a time, as in a ring, would be passed on as a whole each time.
+//! - **One set for a unit, and `catch` as a list of what it takes, subtracted when the
+//!   set is asked for.** A stream that leaves the operand, a `sudo` around a call
+//!   and a policy that was only named need to know where an error came from.
+//! - **Strongly connected components with one set for all of their units.** Two that
+//!   call each other have different sets if one of them catches.
+//! - **Keeping later errors in the type of a stream.** It would say what a reader
+//!   throws, but two streams of the same items would have two types.
+//! - **Reading the slots of callees that are filled.** A second run would then say
+//!   something else than the first where a body was changed between them.
 
+mod flow;
+mod known;
+mod leaves;
+mod requires;
+mod scopes;
+mod sets;
 #[cfg(test)]
 mod tests;
+mod written;
 
 #[cfg(doc)]
 use crate::calls::{Act, Place, Unit};
 use crate::calls::{Calls, Gaps, Order};
 use crate::hir::{BodyId, DefKind, ErrorSet, LambdaId, Program};
 use crate::ty::DefId;
-use ryo_base::Diagnostic;
+use ryo_base::{Diagnostic, codes};
 
 /// What [`infer`] found.
 #[derive(Debug, Default)]
@@ -53,11 +157,13 @@ impl Inferred {
     }
 }
 
-/// Finds the error sets. No slot is read, and no other pass is needed.
+/// Finds the error sets: of every body and lambda, also of those with error
+/// nodes, and of every `client` function. No slot is read, and no other pass is
+/// needed. The order is not needed either: see the notes of this module.
 #[must_use]
 pub fn infer(calls: &Calls<'_>, order: &Order) -> Inferred {
-    let _ = (calls, order);
-    Inferred::default()
+    let _ = order;
+    sets::infer(calls)
 }
 
 /// How many error types a program may declare, beside those that the library
@@ -70,8 +176,16 @@ pub const MAX_ERROR_TYPES: usize = 4096;
 /// is left to [`check_bare_requires`].
 #[must_use]
 pub fn check(calls: &Calls<'_>) -> Vec<Diagnostic> {
-    let _ = calls;
-    Vec::new()
+    let program = calls.program();
+    let too_many = known::first_too_many(program).map(|id| {
+        let def = program.def(id);
+        let at = def.name.map_or(def.span, |name| name.span);
+        let message = format!("a program declares at most {MAX_ERROR_TYPES} error types");
+        Diagnostic::new(codes::ERR0002, at, message).with_hint(
+            "give one error type a field that tells its cases apart, in place of a type for each",
+        )
+    });
+    too_many.into_iter().collect()
 }
 
 /// A `require` without `else` where no context is read (§9.5(3)). It reads
@@ -82,8 +196,7 @@ pub fn check(calls: &Calls<'_>) -> Vec<Diagnostic> {
 /// report, and further ones do not repeat it.
 #[must_use]
 pub fn check_bare_requires(calls: &Calls<'_>, gaps: &Gaps) -> Vec<Diagnostic> {
-    let _ = (calls, gaps);
-    Vec::new()
+    requires::check(calls, gaps)
 }
 
 /// Whether something with this set can throw the error (§9.8(6)).
@@ -109,6 +222,5 @@ pub fn can_contain(set: &ErrorSet, error: DefId) -> bool {
 /// of another context, or of a function of the library.
 #[must_use]
 pub fn written(calls: &Calls<'_>, body: BodyId) -> ErrorSet {
-    let _ = (calls, body);
-    ErrorSet::new()
+    written::of_body(calls, body)
 }
