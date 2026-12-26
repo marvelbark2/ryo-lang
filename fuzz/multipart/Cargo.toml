@@ -1,0 +1,30 @@
+# The fuzz target of the parser for multipart forms (T-CD-03), a package and a
+# workspace of its own. Run it with
+#
+#   cargo +nightly fuzz run --fuzz-dir fuzz/multipart parts
+#
+# or, as CI does, with `.github/scripts/gate.sh fuzz fuzz/multipart:parts`.
+[package]
+name = "ryo-fuzz-multipart"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ryo-codec = { path = "../../crates/ryo-codec" }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "parts"
+path = "fuzz_targets/parts.rs"
+test = false
+doc = false
+bench = false
