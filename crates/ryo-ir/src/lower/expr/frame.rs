@@ -22,7 +22,7 @@
 //! ([`crate::lower::flow`]).
 //!
 //! Three more things end with what is around them, and are entries as well
-//! ([`Held`]): the open mark of a `catch`, a variable whose value deferred code
+//! (`Held`): the open mark of a `catch`, a variable whose value deferred code
 //! wants when its scope ends, and what is deferred. Each of them began a
 //! handler or stands around one. So an entry knows the handler that was there
 //! before it, under which it ends and which is there again behind it.
@@ -39,7 +39,7 @@
 //! | declare a register | [`Cx::plain`], [`Cx::owned`], [`Cx::fresh`], [`Cx::part_of`]: never [`FuncBuilder`]'s own, of which nothing here would know |
 //! | say that an owned register was filled | [`Cx::keep`]: it is released when what is around it ends |
 //! | have a count of a value | [`Cx::take`], and [`Cx::settle`] when the instruction has it |
-//! | say that something else ends with what is around it | [`Cx::push`] |
+//! | say that something else ends with what is around it | `Cx::push` |
 //! | release all that was kept since | [`Cx::settle`], or [`Cx::release_down_to`], which leaves the stack as it is, for code that goes elsewhere |
 //! | go on in a block that is entered with less | [`Cx::forget_down_to`], which writes nothing |
 //!

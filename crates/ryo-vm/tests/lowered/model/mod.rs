@@ -14,6 +14,11 @@
 //! Nothing is left behind, and a program that gives a value has ended every mark
 //! that it has begun.
 //!
+//! Signals unwind some of them. The turn has a time, and a program can wait for
+//! longer than that. And while one branch of a `parallel` waits, another one runs,
+//! and if it fails, the first one is cancelled. The time is that of the simulation,
+//! so nothing here takes as long.
+//!
 //! What fails is made smaller by making the list of numbers smaller: runs of
 //! them are left out, long ones first, and then each is made less.
 //!
@@ -38,6 +43,7 @@ use std::time::{Duration, Instant};
 use ryo_ir::image::Image;
 use ryo_ir::lir::abi::FaultKind::{Conversion, DivisionByZero, Index, Overflow, Refinement};
 use ryo_rt::abi::testing::EffectEvent;
+use ryo_rt::task::testing::Orders;
 
 use crate::cases;
 use crate::natives::NATIVES;
@@ -47,8 +53,10 @@ use crate::programs;
 /// Where the numbers of the first program begin; each other one has the next
 /// seed.
 const SEED: u64 = 20_261_226;
-/// How many programs are drawn: in a debug build, half a minute's worth.
+/// How many programs are drawn: in a debug build, less than a minute's worth.
 const CASES: u64 = 300;
+/// How many stalls the end of a turn has the time for: more than one can have.
+const GRACE: u32 = 1_000_000;
 /// For how many seconds a program is made smaller.
 const PATIENCE: u64 = 20;
 
@@ -130,7 +138,7 @@ fn compare(numbers: &[u32]) -> Result<Option<eval::Did>, String> {
     };
     let out = quietly(|| {
         let (image, missing) =
-            programs::lower(&programs::program("drawn", &text)).expect("an image");
+            programs::lower(&programs::inferred("drawn", &text)).expect("an image");
         assert_eq!(missing, []);
         let image = image.finish().expect("an image");
         ryo_ir::verify::verify(&image).expect("it holds");
@@ -188,10 +196,13 @@ fn run(image: &Image, did: &eval::Did) -> (Out, usize) {
     let func = cases::function(image, "main");
     let world = World::with_natives(image.clone(), func, &[], &[&RECORDS, &NATIVES]);
     let setup = Setup {
+        timeout: Some(tree::TIMEOUT),
         marks: Some(Vec::new()),
         ..Setup::default()
     };
-    let out = world.run(&world.sim(), &setup);
+    // What unwinds may wait for as long as it likes.
+    let sim = world.sim_with(&Orders::first(), |b| b.grace(tree::STALL * GRACE));
+    let out = world.run(&sim, &setup);
     let (depth, objects) = world.left.get();
     let is_error = out.end.starts_with("error ");
     assert!(
@@ -240,6 +251,7 @@ fn without_numbers(trace: &str) -> String {
 fn drawn_programs_do_what_the_model_does() {
     let (first, cases) = (number("RYO_SEED", SEED), number("RYO_CASES", CASES));
     let mut ends = BTreeMap::<String, u32>::new();
+    let mut cancelled = 0;
     // What a program that is wrong says is told once, at the end. The tests on
     // other threads are heard.
     let (hook, own) = (std::panic::take_hook(), std::thread::current().id());
@@ -256,8 +268,14 @@ fn drawn_programs_do_what_the_model_does() {
                 return Some(format!("RYO_SEED={seed}, {} numbers: {why}", numbers.len()));
             }
             Ok(None) => "given up".into(),
-            Ok(Some(did)) if did.is_value => "a value".into(),
-            Ok(Some(did)) => did.end,
+            Ok(Some(did)) => {
+                cancelled += did.cancelled;
+                if did.is_value {
+                    "a value".into()
+                } else {
+                    did.end
+                }
+            }
         };
         *ends.entry(end).or_default() += 1;
         None
@@ -266,7 +284,7 @@ fn drawn_programs_do_what_the_model_does() {
     if let Some(wrong) = wrong {
         panic!("{wrong}");
     }
-    println!("ends: {ends:?}");
+    println!("ends: {ends:?}, {cancelled} branches cancelled");
     if cases >= CASES {
         // Enough of them come to their end, and the others fail in every way.
         assert!(u64::from(ends["a value"]) * 5 > cases * 2, "{ends:?}");
@@ -274,6 +292,8 @@ fn drawn_programs_do_what_the_model_does() {
             let end = format!("fault {}", kind.name());
             assert!(ends.contains_key(&end), "none fails by {kind:?}");
         }
+        assert!(ends.contains_key("signal Deadline"), "none waits too long");
+        assert!(cancelled > 0, "no branch is cancelled");
         for name in ["Gone", "Refused", "Invalid", "Forbidden"] {
             let end = format!("error {name}");
             assert!(ends.contains_key(&end), "none throws `{name}`");

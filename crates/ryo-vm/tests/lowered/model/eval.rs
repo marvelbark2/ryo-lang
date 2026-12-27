@@ -11,8 +11,10 @@ use super::tree::{
     Arm, At, BY, BY_DEFAULT, Block, CONTEXTS, Cmp, E, Expr, Handler, Kind, NOTE, Name, Op,
     Otherwise, Pat, Place, Program, S, Step, Stmt, Ty,
 };
+use crate::on_task::NESTED;
 use crate::programs::LIBRARY;
 use ryo_ir::lir::abi::FaultKind;
+use ryo_rt::abi::SignalKind;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::mem::{replace, take};
@@ -62,6 +64,8 @@ impl Closure<'_> {
 pub enum Thrown<'p> {
     Fault(FaultKind),
     Error(E, Vec<V<'p>>),
+    /// Nothing in a program takes it.
+    Signal(SignalKind),
 }
 
 /// A chain of functions, the innermost first, each with its place.
@@ -80,11 +84,16 @@ impl Failed<'_> {
         match &self.thrown {
             Thrown::Fault(kind) => format!("fault {}", kind.name()),
             Thrown::Error(error, _) => format!("error {}", error.name()),
+            Thrown::Signal(kind) => format!("signal {kind:?}"),
         }
     }
 
     fn told(&self) -> (String, Trace) {
         (self.end(), self.trace.clone())
+    }
+
+    fn is_signal(&self) -> bool {
+        matches!(self.thrown, Thrown::Signal(_))
     }
 }
 
@@ -123,11 +132,10 @@ pub struct Did {
     pub sent: usize,
     /// How many objects the contexts keep.
     pub kept: u64,
+    /// How often a branch was cancelled while it waited.
+    pub cancelled: u32,
 }
 
-/// How many `parallel`s stand in one another at most. The tests of the interpreter
-/// count the waits of no task that is further in.
-const TASKS: u32 = 2;
 /// How many nodes a run evaluates at most.
 const PATIENCE: u32 = 40_000;
 /// How long a list or a text becomes at most.
@@ -148,6 +156,26 @@ struct Run<'p> {
     left: u32,
     /// How many `parallel`s are around.
     tasks: u32,
+    /// Whether the time of the turn is over. That is told once: what unwinds then
+    /// can wait for as long as it likes.
+    is_late: bool,
+    /// The other branch of a [`S::Race`], until the first one waits.
+    other: Option<Other<'p>>,
+    /// For each [`S::Race`] around, the innermost last, what the other branch has
+    /// come to.
+    met: Vec<Option<Ends<'p, V<'p>>>>,
+    /// Whether another branch waits meanwhile, so that nothing may wait for as
+    /// long.
+    is_watched: bool,
+}
+
+/// A branch that has not begun.
+struct Other<'p> {
+    value: &'p Expr,
+    /// The name of its function, what that gives, and what is captured.
+    own: (String, Ty, Locals<'p>),
+    /// Who starts it, and where.
+    from: (String, At),
 }
 
 /// Runs the last function of a program. `None` if it takes too long.
@@ -162,6 +190,10 @@ pub fn run(program: &Program) -> Option<Did> {
         did: Did::default(),
         left: PATIENCE,
         tasks: 0,
+        is_late: false,
+        other: None,
+        met: Vec::new(),
+        is_watched: false,
     };
     let last = program.funcs.len() - 1;
     let ended = run.call(last, &program.args, (0, 0));
@@ -216,7 +248,8 @@ impl<'p> Run<'p> {
 
     /// Runs what is a body of its own: a function, or deferred code. Then all that
     /// was registered in it runs, the last one first, however it has ended. The
-    /// first failure is the one that goes on.
+    /// first failure is the one that goes on, but for a signal, which goes on
+    /// before any other **(I)**.
     fn body<T>(&mut self, go: impl FnOnce(&mut Self) -> Ends<'p, T>) -> Ends<'p, T> {
         let before = take(&mut self.deferred);
         let mut ended = go(self);
@@ -229,8 +262,15 @@ impl<'p> Run<'p> {
             self.locals = own;
             match after {
                 Ok(_) => {}
-                Err(Stop::Failed(later)) => match ended {
-                    Err(Stop::Failed(_)) => self.did.logged.push(later.told()),
+                Err(Stop::Failed(later)) => match &ended {
+                    Err(Stop::Failed(_)) if !later.is_signal() => {
+                        self.did.logged.push(later.told());
+                    }
+                    Err(Stop::Failed(first)) => {
+                        assert!(!first.is_signal(), "a second signal is held back");
+                        self.did.logged.push(first.told());
+                        ended = Err(Stop::Failed(later));
+                    }
                     _ => ended = Err(Stop::Failed(later)),
                 },
                 Err(Stop::Tired) => return Err(Stop::Tired),
@@ -331,6 +371,7 @@ impl<'p> Run<'p> {
             return value.clone();
         }
         self.did.said.push(CONTEXTS[n].0.into());
+        self.did.sent += 1;
         let value = match n {
             0 => V::Str("Ann".into()),
             _ => match self.context(0) {
@@ -345,6 +386,7 @@ impl<'p> Run<'p> {
     /// The default of the field that has one.
     fn by(&mut self) -> V<'p> {
         self.did.said.push(format!("default {BY_DEFAULT}"));
+        self.did.sent += 1;
         V::Int(BY_DEFAULT)
     }
 
@@ -734,6 +776,9 @@ impl<'p> Run<'p> {
         handler: &'p Handler,
         want: Ty,
     ) -> Ends<'p, V<'p>> {
+        if failed.is_signal() {
+            return Err(Stop::Failed(failed));
+        }
         let is_fault = matches!(failed.thrown, Thrown::Fault(_));
         let arms = match handler {
             Handler::All(..) if is_fault => return Err(Stop::Failed(failed)),
@@ -775,6 +820,7 @@ impl<'p> Run<'p> {
             (_, Thrown::Error(error, values)) => {
                 self.matches(pat, &V::Error(*error, values.clone()))
             }
+            (_, Thrown::Signal(_)) => false,
         }
     }
 
@@ -980,7 +1026,7 @@ impl<'p> Run<'p> {
             S::Parallel(branches) => {
                 // None of them waits, so each comes to its end in its turn.
                 let mut values = Vec::new();
-                if self.tasks == TASKS {
+                if self.tasks == NESTED {
                     return Err(Stop::Tired);
                 }
                 self.tasks += 1;
@@ -995,6 +1041,8 @@ impl<'p> Run<'p> {
                     self.set(name, value);
                 }
             }
+            S::Race(branches) => self.race(branches, at)?,
+            S::Stall => self.stall(at)?,
             S::Log(ty, value) => {
                 let value = self.expr(value, *ty)?;
                 self.did.said.push(told(*ty, &value));
@@ -1062,6 +1110,70 @@ impl<'p> Run<'p> {
             S::Continue => return Err(Stop::Continue),
         }
         Ok(())
+    }
+
+    /// The first branch begins, and the other one runs as soon as that waits.
+    fn race(&mut self, both: &'p [(Name, Expr); 2], at: At) -> Ends<'p, ()> {
+        // The waits of three branches would take turns.
+        if self.tasks == NESTED || self.is_watched {
+            return Err(Stop::Tired);
+        }
+        let [(first, value), (second, other)] = both;
+        let own = (self.lambda(), value.ty, places(self.values()));
+        self.other = Some(Other {
+            value: other,
+            own: (own.0.clone(), other.ty, places(self.values())),
+            from: (self.name.clone(), at),
+        });
+        self.tasks += 1;
+        self.met.push(None);
+        let ended = self.within(own, (By::Native, at), |run| run.expr(value, value.ty));
+        self.tasks -= 1;
+        self.is_watched = false;
+        // If the first one has failed before it waits, the other one never begins.
+        let is_first = self.other.take().is_some();
+        let met = self.met.pop().expect("its own");
+        if matches!(ended, Err(Stop::Tired)) {
+            return Err(Stop::Tired);
+        }
+        // The first failure is that of the whole.
+        if let Some(Err(stop)) = met {
+            return Err(stop);
+        }
+        let value = ended?;
+        assert!(!is_first, "the first one waits");
+        self.set(*first, value);
+        self.set(*second, met.expect("the other one has run")?);
+        Ok(())
+    }
+
+    /// Waits for longer than the turn has.
+    fn stall(&mut self, at: At) -> Ends<'p, ()> {
+        if let Some(Other { value, own, from }) = self.other.take() {
+            self.is_watched = true;
+            let name = replace(&mut self.name, from.0);
+            let of = |run: &mut Self| run.expr(value, value.ty);
+            let met = self.within(own, (By::Native, from.1), of);
+            self.name = name;
+            if matches!(met, Err(Stop::Tired)) {
+                return Err(Stop::Tired);
+            }
+            let is_cancelled = met.is_err();
+            *self.met.last_mut().expect("its race") = Some(met);
+            if is_cancelled {
+                self.did.cancelled += 1;
+                // If it waits now, the time of the turn may be over before that.
+                self.is_watched = !self.is_late;
+                return self.ends(Thrown::Signal(SignalKind::Cancel), at);
+            }
+            self.is_watched = false;
+        } else if self.is_watched {
+            return Err(Stop::Tired);
+        }
+        if replace(&mut self.is_late, true) {
+            return Ok(());
+        }
+        self.ends(Thrown::Signal(SignalKind::Deadline), at)
     }
 
     /// Goes once through the body of a loop. Whether that ends the loop.

@@ -66,7 +66,7 @@ struct Local {
     /// is not.
     is_var: bool,
     /// Whether deferred code assigns it, which is done after all else: no lambda
-    /// can capture it from then on.
+    /// can capture it from then on, but for those in the same code.
     is_held: bool,
     /// In how many loops it is declared, those around a lambda included.
     loops: u32,
@@ -113,6 +113,8 @@ struct Draw<'a> {
     loops: u32,
     statements: i32,
     expressions: i32,
+    /// What the deferred code that is drawn assigns.
+    held: Vec<Name>,
 }
 
 /// The program that these numbers say.
@@ -133,6 +135,7 @@ pub fn program(numbers: &[u32]) -> Program {
         loops: 0,
         statements: STATEMENTS,
         expressions: EXPRESSIONS,
+        held: Vec::new(),
     };
     let count = 1 + draw.below(3);
     let funcs = (0..count).map(|_| draw.func()).collect();
@@ -223,6 +226,7 @@ impl Draw<'_> {
 
     fn func(&mut self) -> Func {
         self.scope.clear();
+        self.held.clear();
         let count = self.below(4);
         let mut params = Vec::new();
         for _ in 0..count {
@@ -233,7 +237,7 @@ impl Draw<'_> {
                 first: self.scope.len(),
                 result: None,
                 loops: 0,
-                may: May::Call,
+                may: May::All,
                 is_deferred: false,
             };
             self.result = ty;
@@ -1084,8 +1088,7 @@ impl Draw<'_> {
     /// Notes that something is assigned here.
     fn hold(&mut self, name: Name) {
         if self.unit.is_deferred {
-            let local = self.scope.iter_mut().find(|local| local.name == name);
-            local.expect("a name in reach").is_held = true;
+            self.held.push(name);
         }
     }
 
@@ -1365,11 +1368,16 @@ impl Draw<'_> {
             if stmts.is_empty() || draw.chance(2) {
                 stmts.push(draw.log(depth.min(1)));
             }
-            if draw.chance(6) {
-                stmts.push(stmt(S::Unused(draw.throw(Ty::Int, depth))));
+            match draw.below(24) {
+                20..23 => stmts.push(stmt(S::Unused(draw.throw(Ty::Int, depth)))),
+                23 => stmts.push(stmt(S::Stall)),
+                _ => {}
             }
             node(Ty::Int, Kind::Block(Block { stmts, value: None }))
         });
+        for local in &mut self.scope {
+            local.is_held |= self.held.contains(&local.name);
+        }
         S::Defer(expr)
     }
 
@@ -1496,7 +1504,7 @@ impl Draw<'_> {
 
     fn stmt(&mut self, depth: u32) -> Stmt {
         let inner = depth.saturating_sub(1);
-        let kind = match self.below(30) {
+        let kind = match self.below(32) {
             0 | 1 => return self.log(depth),
             2 | 3 => return self.variable(true),
             4 => return self.variable(false),
@@ -1622,12 +1630,41 @@ impl Draw<'_> {
                 }
                 S::Parallel(branches)
             }
+            30 if self.chance(4) => S::Stall,
+            31 => self.race(depth.min(2)),
             _ => {
                 let ty = self.of(&[Ty::MaybeInt, Ty::Int, Ty::Str, Ty::Ints]);
                 S::Unused(self.expr(ty, Slot::Exact, depth))
             }
         };
         stmt(kind)
+    }
+
+    /// Two branches, of which the first one waits until the other one is done.
+    fn race(&mut self, depth: u32) -> S {
+        let first = self.lambda(None, |draw| {
+            // Nothing else in front may wait.
+            let mut stmts = Vec::new();
+            for _ in 0..1 + draw.below(3) {
+                stmts.push(match draw.below(4) {
+                    0 | 1 => stmt(draw.defer(depth)),
+                    2 => draw.log(0),
+                    _ => {
+                        let ty = draw.kind_of_variable();
+                        let value = draw.leaf(ty, Slot::Known);
+                        stmt(S::Var(draw.declare(ty, true), ty, value))
+                    }
+                });
+            }
+            stmts.push(stmt(S::Stall));
+            stmts.append(&mut draw.stmts(1, depth));
+            let value = Some(boxed(draw.leaf(Ty::Int, Slot::Exact)));
+            node(Ty::Int, Kind::Block(Block { stmts, value }))
+        });
+        let ty = self.of(&[Ty::Int, Ty::Str, Ty::Ints]);
+        let second = self.lambda(None, |draw| draw.risky(ty, Slot::Exact, depth));
+        let first = (self.declare(Ty::Int, false), first);
+        S::Race(Box::new([first, (self.declare(ty, false), second)]))
     }
 
     /// The head of a `for`, with its names in reach.

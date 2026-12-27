@@ -1,6 +1,7 @@
 //! The programs of the model: a small part of the language with types.
 
 use std::cell::Cell;
+use std::time::Duration;
 
 /// The line and the column at which something begins, from 0, in characters.
 pub type At = (u32, u32);
@@ -70,10 +71,10 @@ type Crate {
 }
 enum Shape { dot, circle(radius: int), box(item: Item, high: int), owned(shape: Shape, by: str?) }
 
-context title: str { log.info("title") "An" + "n" }
-context width: int { log.info("width") title.len() }
+context title: str { log.info("title") write_row("t") "An" + "n" }
+context width: int { log.info("width") emit_event("w") title.len() }
 
-fn noted(x: int) -> int { log.info("default {x}") x }
+fn noted(x: int) -> int { log.info("default {x}") enqueue_job("d") x }
 fn tell_int(x: int) -> str { "{x}" }
 fn tell_str(x: str) -> str { x }
 fn tell_bool(x: bool) -> str { if x { "yes" } else { "no" } }
@@ -292,6 +293,11 @@ pub const SENDERS: [&str; 4] = ["write_row", "emit_event", "enqueue_job", "publi
 
 pub const CONTEXTS: [(&str, Ty); 2] = [("title", Ty::Str), ("width", Ty::Int)];
 
+/// The time that a turn has. No program waits for so long without a stall.
+pub const TIMEOUT: Duration = Duration::from_secs(100);
+/// How long [`S::Stall`] waits.
+pub const STALL: Duration = Duration::from_secs(200);
+
 /// A name: a number of its own in the function.
 pub type Name = u32;
 
@@ -483,6 +489,12 @@ pub enum S {
     Require(Expr, Otherwise),
     /// The names, and what each branch gives.
     Parallel(Vec<(Name, Expr)>),
+    /// Two branches. The first one registers something, and then waits for longer
+    /// than the turn has. All that the other one does is done meanwhile, and if it
+    /// fails, the first one is cancelled.
+    Race(Box<[(Name, Expr); 2]>),
+    /// Waits for longer than the turn has.
+    Stall,
     /// Writes a value of a type down.
     Log(Ty, Expr),
     /// An expression whose value is not used.

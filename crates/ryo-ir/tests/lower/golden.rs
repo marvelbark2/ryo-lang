@@ -1,10 +1,11 @@
 //! The code of each program, as it is written down.
 
 use crate::programs::{self, Case};
+use ryo_base::Span;
 use ryo_ir::lir::func::FuncKind;
 use ryo_ir::lir::ty::{Kind, TyRef};
 use ryo_ir::text;
-use ryo_sema::hir::BodyKind;
+use ryo_sema::hir::{BodyId, BodyKind, ExprKind};
 use std::path::PathBuf;
 
 /// Holds a text against the file with this name. `RYO_GOLDEN=1` writes the file
@@ -162,4 +163,73 @@ fn a_row_has_its_fields_whoever_asks_first() {
     assert_eq!(rows(&table), own);
     assert_eq!(rows(&format!("{body}\n{table}")), own);
     assert_eq!(rows(&format!("{table}\n{body}")), own);
+}
+
+/// Deferred code is there twice, and what is missing in it is noted once.
+#[test]
+fn what_is_missing_in_deferred_code_is_noted_once() {
+    let text = r#"fn opened(to: str) { log.info("a") }
+
+fn of_a_path(path: Path) { log.info("a") }
+
+fn at_the_top(n: int) -> int { defer opened("/a/{n}") n }
+
+fn in_a_branch(n: int) -> int { if n > 0 { defer opened("/b/{n}") } n }
+
+fn inside(n: int) -> int { defer { defer opened("/c/{n}") log.info("b") } n }
+
+fn in_a_row(n: int) -> int {
+  defer opened("/d/{n}")
+  for i in 1..n { defer opened("/e/{i}") defer opened("/f/{i}") }
+  defer { let f = () => opened("/g/{n}") f() }
+  n
+}
+
+fn by_the_library(n: int) -> int { defer sent("a", "b") defer sent("c", "d") n }
+
+fn beside(n: int) -> int { defer log.info("{n}") n }
+"#;
+    let of = |span: Span| &text[span.start() as usize..span.end() as usize];
+    let mut fixture = programs::program("lacking", text);
+    let program = &mut fixture.program;
+    let bodies: Vec<BodyId> = program.bodies().ids().collect();
+    let path = bodies.iter().find_map(|&id| {
+        let local = program.body(id).locals().iter().next()?.1;
+        (program.types.text(local.name) == "path").then_some(local.ty)
+    });
+    let path = path.expect("the parameter");
+    // The reader has no templates for paths.
+    for id in bodies {
+        let done = program.edit(id, |edit, _| {
+            let exprs = edit.body().exprs().iter();
+            let paths = exprs.filter_map(|(expr, node)| match &node.kind {
+                kind @ ExprKind::Template(_) if of(node.span).contains('/') => {
+                    Some((expr, kind.clone()))
+                }
+                _ => None,
+            });
+            for (expr, kind) in paths.collect::<Vec<_>>() {
+                edit.replace(expr, path, kind);
+            }
+        });
+        done.expect("a tree");
+    }
+    let (_, missing) = programs::lower(&fixture).expect("an image");
+    let lacks = |what: &str| {
+        let own = missing.iter().filter(|one| one.what == what);
+        let places = own.map(|one| of(one.span));
+        let mut places: Vec<&str> = places.collect();
+        places.sort_unstable();
+        places
+    };
+    let paths = [
+        "a/{n}", "b/{n}", "c/{n}", "d/{n}", "e/{i}", "f/{i}", "g/{n}",
+    ];
+    let paths = paths.map(|path| format!("\"/{path}\""));
+    assert_eq!(lacks("a path with holes"), paths);
+    assert_eq!(
+        lacks("a function of the library in Ryo"),
+        ["sent(\"a\", \"b\")"]
+    );
+    assert_eq!(missing.len(), paths.len() + 1, "{missing:?}");
 }

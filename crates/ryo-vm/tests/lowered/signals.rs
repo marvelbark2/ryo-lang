@@ -108,6 +108,26 @@ fn passes_all() -> int {
   log.info("no")
   found
 }
+
+fn cancelled() -> int {
+  {
+    parallel {
+      let a = {
+        defer failing("last")
+        for i in 1..2 {
+          var n = i
+          defer { log.info("{n}") n += 1 }
+          defer log.info("{n}")
+          n *= 10
+          if i == 2 { wait() }
+        }
+        1
+      }
+      let b = { pause(10ms) failing("b") }
+    }
+    a
+  } catch { Gone => 7 }
+}
 "#;
 
 fn by_timeout() -> Setup {
@@ -200,4 +220,20 @@ fn no_arm_takes_a_signal() {
         (seen, open),
         (vec!["mark 1".to_owned(), "mark 2".into(), "kept".into()], 2)
     );
+}
+
+/// The other branch has failed while this one waits, in an operand with a mark.
+#[test]
+fn a_branch_that_is_cancelled_runs_what_it_has_registered() {
+    let image = image_of("signals", TEXT);
+    let (out, seen, open) = with_marks(&image, "cancelled", &Setup::default());
+    assert_eq!(out.end, "7", "{out:?}");
+    assert_eq!(out.said, ["b", "20", "20", "10", "10", "last"]);
+    let [logged] = &out.logged[..] else {
+        panic!("{:?}", out.logged);
+    };
+    assert!(logged.starts_with("error Gone at failing:4:46, cancelled.lambda"));
+    let events = ["mark 1", "mark 2", "kept", "back to 1, 1 gone"];
+    assert_eq!(seen, events);
+    assert_eq!(open, 0);
 }

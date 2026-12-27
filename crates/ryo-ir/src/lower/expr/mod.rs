@@ -34,7 +34,7 @@
 //! # For `lower::fail`
 //!
 //! Its functions are on the list like those here, and ask their
-//! [`Fx`] for what is in their nodes. Who has only a [`Cx`] calls [`value`] and
+//! `Fx` for what is in their nodes. Who has only a [`Cx`] calls [`value`] and
 //! [`unused`], or [`condition`](super::flow::condition), each of which begins a
 //! list of its own.
 //!

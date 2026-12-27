@@ -29,8 +29,9 @@ use ryo_ir::lir::ty::TyRef;
 use ryo_ir::lower::call::{LowerError, Made, close, functions};
 use ryo_ir::lower::{Lowering, Missing};
 use ryo_plan::Plans;
-use ryo_sema::calls::Calls;
 use ryo_sema::calls::library::Library;
+use ryo_sema::calls::{Calls, Order};
+use ryo_sema::effects::infer;
 use ryo_sema::hir::fixtures::Fixture;
 use ryo_sema::hir::{Value, ValueSlot};
 use ryo_sema::ty::Ty;
@@ -222,6 +223,17 @@ pub fn library(fixture: &Fixture) -> Library {
         library.insert(fact.entry, info);
     }
     library
+}
+
+/// A program whose slots say what the analysis of effects finds. Those of
+/// [`program`] lack the default of a field that a conversion fills.
+pub fn inferred(name: &'static str, text: &str) -> Fixture {
+    let mut fixture = program(name, text);
+    let library = library(&fixture);
+    let calls = Calls::new(&fixture.program, &library);
+    let inferred = infer(&calls, &Order::of(&calls));
+    inferred.fill(&mut fixture.program);
+    fixture
 }
 
 /// Before anything of the program is lowered.

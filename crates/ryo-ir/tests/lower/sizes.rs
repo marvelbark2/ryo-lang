@@ -11,6 +11,7 @@ use ryo_ir::lower::call::{close, functions};
 use ryo_ir::lower::{Lowering, Missing};
 use ryo_sema::calls::Calls;
 use ryo_sema::hir::fixtures::Fixture;
+use std::fmt::Write as _;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -210,6 +211,40 @@ fn is_linear(
     panic!("{name}: {seen:?}");
 }
 
+/// Whether a `catch` is a savepoint hangs on all that is in its operand, and that
+/// is looked at once for all those around it.
+#[test]
+fn operands_in_operands_take_linear_time() {
+    for (name, call) in [
+        ("operands that do not wait", "s.len()"),
+        ("operands that wait", "fetch(s)"),
+        ("operands that send", "write_row(s)"),
+    ] {
+        is_linear(name, 2_000, programs::program, |n| {
+            let open = format!("{{ {call}\n ").repeat(n);
+            let close = " } catch _ => 1".repeat(n);
+            format!("fn it(n: int, s: str) -> int {{ {open}n{close} }}\n")
+        });
+    }
+}
+
+/// What the functions of a program do is found once, not for each `catch`.
+#[test]
+fn a_catch_in_each_function_takes_linear_time() {
+    is_linear("functions with a catch", 1_000, programs::program, |n| {
+        let mut text = String::from("fn all(s: str) -> int { 0");
+        for k in 0..n {
+            write!(text, " + f{k}(s)").expect("a string takes everything");
+        }
+        text.push_str(" }\n");
+        for k in 0..n {
+            let one = "(s: str) -> int { write_row(s) catch _ => 1 }";
+            writeln!(text, "fn f{k}{one}").expect("a string takes everything");
+        }
+        text
+    });
+}
+
 #[test]
 fn chains_need_no_stack() {
     is_deep("+", |n| {
@@ -375,6 +410,15 @@ fn handlers_need_no_stack() {
         ),
         ("{ write_row(\"a\")\n ", " } catch { Late => a }"),
         ("{ throw { defer log.info(\"a\") made(", ") } }"),
+        ("{ while (one(", ") catch _ => a) > 1 { break } a }"),
+        (
+            "one(a) catch { Gone if (one(",
+            ") catch _ => 1) > 0 => 1, Fault => 2 }",
+        ),
+        (
+            "{ defer { parallel { let b = one(",
+            ") let c = 1 } log.info(\"{b}\") } a }",
+        ),
         mixed,
     ] {
         let (open, close) = (open.repeat(n), close.repeat(n));

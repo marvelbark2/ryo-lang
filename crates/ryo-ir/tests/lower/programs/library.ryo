@@ -62,6 +62,19 @@ put<T>(var xs: [T], x: T, at: int = xs.len()) -> int
 prelude abilities
 
 write_row(text: str) -> int waits effects db.write
+find_row(text: str) -> int waits effects db.read
 emit_event(text: str) -> int waits effects emit
 enqueue_job(text: str) -> int waits effects emit
 publish_text(text: str) -> int waits effects publish
+
+prelude held
+
+after_commit<T>(body: () -> T)
+
+prelude json
+
+decode<T>(text: str, t: type<T>) -> T throws Invalid waits
+
+prelude lines
+
+lines_of(text: str) -> stream<str>

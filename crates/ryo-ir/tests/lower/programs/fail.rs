@@ -2,7 +2,7 @@
 
 use super::{Case, case, fails, run};
 
-pub const CASES: [Case; 9] = [
+pub const CASES: [Case; 11] = [
     case(
         "thrown",
         r#"error Gone -> 410
@@ -104,6 +104,41 @@ fn refused(n: int) -> str {
             run("text_of(0)", "str", "422|1||custom|only more"),
             run("text_of(1)", "str", "fine"),
             run("refused(0)", "str", "403|"),
+        ],
+    ),
+    case(
+        "required_or_left",
+        r#"error Full(at: int) -> 409
+
+fn or_back(xs: [int], by: int) -> int {
+  require xs is [first, ...rest] && first > by else {
+    if by == 3 { return xs.len() }
+    Full(at: by)
+  }
+  first * 10 + rest.len()
+}
+
+fn or_on(rows: [[int]]) -> int {
+  var sum = 0
+  for row in rows {
+    require row is [first, ...rest] && first > 0 else {
+      if row.len() == 2 { continue }
+      if row.len() == 3 { break }
+      Full(at: sum)
+    }
+    sum += first * 10 + rest.len()
+  }
+  sum
+}
+"#,
+        &[
+            run("or_back([4, 5], 3)", "int", "41"),
+            run("or_back([1, 5], 3)", "int", "2"),
+            run("or_back([], 3)", "int", "0"),
+            fails("or_back([1], 2)", "int", "error Full", &["or_back:3:2"]),
+            run("or_on([[1, 2], [0, 2], [3]])", "int", "41"),
+            run("or_on([[1, 2], [0, 2, 2], [3]])", "int", "11"),
+            fails("or_on([[1], [0]])", "int", "error Full", &["or_on:13:4"]),
         ],
     ),
     case(
@@ -714,6 +749,111 @@ fn of_two_scopes(n: int) -> int {
             )
             .says(&["acb"]),
             run("of_two_scopes(2)", "int", "2").says(&["20 4", "20 300", "10 3", "10 200"]),
+        ],
+    ),
+    case(
+        "deferred_and_shared",
+        r#"error Gone -> 410
+
+fn checked(n: int) -> int { if n == 3 { throw Gone() } n }
+
+fn a_list(n: int) -> int {
+  let xs = if n > 0 {
+    var made = [n]
+    defer { log.info("{made.len()} {made[0]}") made.push(5) }
+    made.push(7)
+    made
+  } else { [1, 2, 3] }
+  log.info("{xs.len()}")
+  xs[0]
+}
+
+fn a_part(n: int) -> str {
+  let xs = if n > 0 {
+    var rows = [["a"], ["b", "c"]]
+    defer log.info("{rows.len()} {rows[0].len()}")
+    rows[0] = ["d", "e", "f"]
+    rows[0]
+  } else { ["x", "y"] }
+  xs[1]
+}
+
+fn a_text(n: int) -> str {
+  if n > 0 {
+    var text = "a"
+    defer { text += "z" log.info(text) }
+    text += "b"
+    if n == 1 { return text }
+    text += "c"
+  }
+  "none"
+}
+
+fn or_null(name: str?) -> str {
+  let found = if name != "x" {
+    var last = name
+    defer { log.info(last ?? "none") last = "never" }
+    if last == "a" { last = "b" }
+    last
+  } else { "y" }
+  found ?? "null"
+}
+
+fn a_number(n: int) -> int {
+  let found = {
+    var at = n
+    defer { log.info("{at}") at = 0 }
+    at += 1
+    checked(at)
+    at
+  } catch { Gone => 100 }
+  log.info("behind")
+  found
+}
+
+fn of_an_arm(n: int) -> str {
+  let found = match n {
+    1 => { var text = "m" defer log.info(text) text += "n" text }
+    _ => "none"
+  }
+  log.info("behind")
+  found
+}
+
+fn by_a_lambda(xs: [str]) -> int {
+  for x in xs {
+    var text = x
+    defer { let say = () => log.info("{x} {text}") say() }
+    text += "!"
+  }
+  xs.len()
+}
+
+fn two_deep(xs: [str]) -> int {
+  for x in xs {
+    var text = x
+    defer { for i in 1..2 { defer log.info("{x} {text} {i}") } }
+    text += "!"
+  }
+  xs.len()
+}
+"#,
+        &[
+            run("a_list(4)", "int", "4").says(&["2", "2 4"]),
+            run("a_list(0)", "int", "1").says(&["3"]),
+            run("a_part(1)", "str", "e").says(&["2 3"]),
+            run("a_text(1)", "str", "ab").says(&["abz"]),
+            run("a_text(2)", "str", "none").says(&["abcz"]),
+            run("or_null(\"a\")", "str", "b").says(&["b"]),
+            run("or_null(null)", "str", "null").says(&["none"]),
+            run("or_null(\"x\")", "str", "y").says(&[]),
+            run("a_number(1)", "int", "2").says(&["behind", "2"]),
+            run("a_number(2)", "int", "100").says(&["behind", "3"]),
+            run("of_an_arm(1)", "str", "mn").says(&["behind", "mn"]),
+            run("of_an_arm(2)", "str", "none").says(&["behind"]),
+            run("by_a_lambda([\"a\", \"b\"])", "int", "2").says(&["b b!", "a a!"]),
+            run("two_deep([\"a\", \"b\"])", "int", "2")
+                .says(&["b b! 2", "b b! 1", "a a! 2", "a a! 1"]),
         ],
     ),
     case(

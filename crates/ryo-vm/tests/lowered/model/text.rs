@@ -2,8 +2,8 @@
 //! node begins.
 
 use super::tree::{
-    Arm, At, Block, CASES, CONTEXTS, Cmp, Expr, Handler, Kind, Op, Otherwise, Param, Pat, Place,
-    Program, S, SENDERS, Step, Stmt, TYPES, Ty,
+    Arm, At, Block, CASES, CONTEXTS, Cmp, Expr, Handler, Kind, Name, Op, Otherwise, Param, Pat,
+    Place, Program, S, SENDERS, STALL, Step, Stmt, TYPES, Ty,
 };
 
 struct Out<'a> {
@@ -322,6 +322,19 @@ impl Out<'_> {
         }
     }
 
+    fn parallel(&mut self, branches: &[(Name, Expr)]) {
+        self.put("parallel {");
+        self.depth += 1;
+        for (name, value) in branches {
+            self.line();
+            self.put(&format!("let v{name} = "));
+            self.expr(value);
+        }
+        self.depth -= 1;
+        self.line();
+        self.put("}");
+    }
+
     fn matched(&mut self, subject: &Expr, arms: &[Arm]) {
         self.put("match ");
         self.expr(subject);
@@ -492,18 +505,9 @@ impl Out<'_> {
                     }
                 }
             }
-            S::Parallel(branches) => {
-                self.put("parallel {");
-                self.depth += 1;
-                for (name, value) in branches {
-                    self.line();
-                    self.put(&format!("let v{name} = "));
-                    self.expr(value);
-                }
-                self.depth -= 1;
-                self.line();
-                self.put("}");
-            }
+            S::Parallel(branches) => self.parallel(branches),
+            S::Race(branches) => self.parallel(&branches[..]),
+            S::Stall => self.put(&format!("pause({}s)", STALL.as_secs())),
             S::Log(ty, value) => {
                 self.put(&format!("log.info({}(", ty.teller()));
                 self.expr(value);

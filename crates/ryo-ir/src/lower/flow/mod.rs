@@ -24,8 +24,7 @@
 //! # For who has only a [`Cx`]
 //!
 //! [`condition`] lowers a condition on a list of its own. What is a part of a
-//! node that is lowered here asks its [`Fx`](super::expr::work::Fx) instead, and
-//! costs no stack.
+//! node that is lowered here asks its `Fx` instead, and costs no stack.
 //!
 //! ## Alternatives rejected
 //!

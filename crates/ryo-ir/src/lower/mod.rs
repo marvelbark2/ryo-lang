@@ -109,7 +109,7 @@ pub struct Cx<'c, 'a, 'p> {
     pub func: FuncBuilder,
     /// Where the locals are.
     pub locals: HashMap<LocalId, Reg>,
-    /// The handler around the code that comes next. Only [`Cx::guard`] changes
+    /// The handler around the code that comes next. Only `Cx::guard` changes
     /// it, together with [`FuncBuilder::protect`].
     pub handler: Option<HandlerId>,
     /// What [`fail`] keeps for the function.
