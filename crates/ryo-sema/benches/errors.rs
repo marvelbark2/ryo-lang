@@ -1,13 +1,17 @@
 //! The time in which the error sets of a program are found grows like the
-//! program.
+//! program, and so does the time in which every function is asked whether it turns
+//! callers away.
 //!
 //! Two programs have 10,000 functions and 40,000. In each a function calls five
 //! others: the next in its ring of five, and four of rings before its own,
 //! anywhere in the program. It throws one of 60 errors, the same 60 in both
 //! programs, and in every fourth function a `catch` with two arms takes two of
 //! them from one of the calls. So nearly each set has nearly all errors, which is
-//! the most that there is to do. What is timed is `errors::infer` alone: the
-//! acts of the program and its order are made before.
+//! the most that there is to do. One of the 60 is the library's `Forbidden`, so
+//! nearly each function turns callers away. What is timed is `errors::infer` alone,
+//! and then `errors::Refusals` alone, with one question for each function: the acts
+//! of the program and its order are made before. No function is a value here; the
+//! tests of the module count the steps for programs that hand functions on.
 //!
 //! The large program may take at most [`FACTOR`] times as long as the small one,
 //! or the binary panics and `cargo bench` fails. Four would be the same for each
@@ -29,7 +33,7 @@ use criterion::{Criterion, criterion_group, criterion_main};
 use ryo_base::{SourceDb, Span, TextRange};
 use ryo_sema::calls::library::Library;
 use ryo_sema::calls::{Calls, Order};
-use ryo_sema::errors::infer;
+use ryo_sema::errors::{Refusal, Refusals, infer};
 use ryo_sema::hir::{
     Arm, Block, BodyBuilder, BodyKind, BodyOwner, Call, CallForm, Callee, DefKind, ExprId,
     ExprKind, FunctionDecl, Handler, HeaderPart, Literal, LiteralKind, ModuleFile, ModuleId,
@@ -107,8 +111,8 @@ impl Draft {
         ty
     }
 
-    fn error(&mut self, name: &str) -> DefId {
-        let def = self.define(Parent::Module(self.module), name);
+    fn error(&mut self, parent: Parent, name: &str) -> DefId {
+        let def = self.define(parent, name);
         let types = self.p.types_mut();
         types.declare(def, DeclKind::Error, name, &[]);
         let fields = types.record(&[]);
@@ -186,7 +190,10 @@ impl Random {
 fn program(count: usize) -> Program {
     let mut draft = Draft::new(count + ERRORS + 1);
     let any = draft.any_error();
-    let errors: Vec<DefId> = (0..ERRORS).map(|n| draft.error(&format!("E{n}"))).collect();
+    let library = Parent::Library(LibraryPart::Prelude(draft.p.name("errors")));
+    let mut errors = vec![draft.error(library, "Forbidden")];
+    let module = Parent::Module(draft.module);
+    errors.extend((1..ERRORS).map(|n| draft.error(module, &format!("E{n}"))));
     let made = errors.iter().map(|&error| {
         let types = draft.p.types_mut();
         types.declared(error, &[])
@@ -263,13 +270,44 @@ fn members(calls: &Calls<'_>, order: &Order) -> usize {
     sets.map(|(_, set)| set.errors().len()).sum()
 }
 
-/// Seconds that one run takes.
-fn once(calls: &Calls<'_>, order: &Order) -> f64 {
+/// Asks for each body, and says how many turn callers away.
+fn ask(calls: &Calls<'_>) -> usize {
+    let mut refusals = Refusals::new(calls);
+    let bodies = calls.program().bodies().iter();
+    let answers = bodies.map(|(body, _)| refusals.of(body));
+    answers.filter(|&answer| answer == Refusal::Can).count()
+}
+
+/// Seconds that this takes once. What it yields is dropped later.
+fn once<T>(run: impl FnOnce() -> T) -> f64 {
     let start = Instant::now();
-    let inferred = black_box(infer(black_box(calls), black_box(order)));
+    let found = black_box(run());
     let time = start.elapsed().as_secs_f64();
-    drop(inferred);
+    drop(found);
     time
+}
+
+/// Fails if this takes more than [`FACTOR`] times as long for the large program.
+fn assert_linear(name: &str, small: impl Fn() -> f64, large: impl Fn() -> f64) {
+    let is_linear = (0..ATTEMPTS).any(|attempt| {
+        if attempt > 0 {
+            sleep(PAUSE);
+        }
+        let (small, large) = (0..RUNS).fold((f64::MAX, f64::MAX), |(least, most), _| {
+            (least.min(small()), most.min(large()))
+        });
+        let factor = large / small;
+        eprintln!(
+            "errors: {name}: {:.2} ms for {SMALL} functions, {:.2} ms for {LARGE}, factor {factor:.1} (at most {FACTOR})",
+            small * 1e3,
+            large * 1e3,
+        );
+        factor <= FACTOR
+    });
+    assert!(
+        is_linear,
+        "the time of `{name}` grows by more than {FACTOR} for a program four times as large"
+    );
 }
 
 /// The processor, where the system says it.
@@ -296,35 +334,23 @@ fn linear_time(c: &mut Criterion) {
     for ((calls, order), count) in [(few, SMALL), (many, LARGE)] {
         let mean = members(calls, order) as f64 / count as f64;
         assert!(mean > 0.9 * ERRORS as f64, "a set has {mean:.1} errors");
+        let refusing = ask(calls) as f64 / count as f64;
+        assert!(refusing > 0.9, "{refusing:.2} of the functions refuse");
     }
     eprintln!("errors: local figures, {}", machine());
-    let is_linear = (0..ATTEMPTS).any(|attempt| {
-        if attempt > 0 {
-            sleep(PAUSE);
-        }
-        let (small, large) = (0..RUNS).fold((f64::MAX, f64::MAX), |(small, large), _| {
-            (
-                small.min(once(few.0, few.1)),
-                large.min(once(many.0, many.1)),
-            )
-        });
-        let factor = large / small;
-        eprintln!(
-            "errors: infer: {:.2} ms for {SMALL} functions, {:.2} ms for {LARGE}, factor {factor:.1} (at most {FACTOR})",
-            small * 1e3,
-            large * 1e3,
-        );
-        factor <= FACTOR
-    });
-    assert!(
-        is_linear,
-        "the time grows by more than {FACTOR} for a program four times as large"
-    );
+    let sets =
+        |(calls, order): (&Calls<'_>, &Order)| once(|| infer(black_box(calls), black_box(order)));
+    assert_linear("infer", || sets(few), || sets(many));
+    let asks = |(calls, _): (&Calls<'_>, &Order)| once(|| ask(black_box(calls)));
+    assert_linear("refusals", || asks(few), || asks(many));
     let mut group = c.benchmark_group("errors");
     group.sample_size(20);
     for ((calls, order), count) in [(few, SMALL), (many, LARGE)] {
         group.bench_function(format!("infer/{count}"), |b| {
             b.iter(|| infer(calls, order));
+        });
+        group.bench_function(format!("refusals/{count}"), |b| {
+            b.iter(|| ask(calls));
         });
     }
     group.finish();

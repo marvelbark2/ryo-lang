@@ -6,8 +6,10 @@
 //! What is expected is not told: [`fold`](super::fold) reads the same program and
 //! has to find the same sets. The seeds are fixed, and a failure names its own.
 
-use super::fold::{agrees_on_written, fold_requires};
+use super::fold::fold_requires;
 use super::random::Random;
+use super::refusals::kind;
+use super::rules::agree;
 use super::world::{Draw, Has, Made, P, Tabled, World, col, positional};
 use crate::calls::{Gaps, Order};
 use crate::errors::check_bare_requires;
@@ -1212,7 +1214,7 @@ fn what_is_decoded_counts_by_the_rules() {
         made.inferred();
         with_slots(&mut made, random);
         let calls = made.calls();
-        agrees_on_written(&calls);
+        agree(&calls);
         let gaps = Gaps::of(&calls, &Order::of(&calls));
         let found = check_bare_requires(&calls, &gaps);
         let found: Vec<Span> = found.iter().map(Diagnostic::span).collect();
@@ -1223,13 +1225,26 @@ fn what_is_decoded_counts_by_the_rules() {
     assert!(some > all / 5 && some < all * 4 / 5, "{some} of {all}");
 }
 
-/// What is written in programs like these is what the rules say.
+/// Who turns callers away in programs like these is what the rules say, also if
+/// some expressions were refused. Each answer is given often.
 #[test]
-fn what_is_written_is_what_the_rules_say() {
-    each_seed("written", 300, |random| {
-        let made = program(random, 0);
-        agrees_on_written(&made.calls());
+fn who_refuses_is_what_the_rules_say() {
+    let counts = [const { Cell::new(0) }; 3];
+    each_seed("refusals", 400, |random| {
+        let wrong_once_in = if random.once_in(4) { 12 } else { 0 };
+        let made = program(random, wrong_once_in);
+        for answer in agree(&made.calls()).into_values() {
+            let n = ["can", "unclear", "-"]
+                .iter()
+                .position(|&own| own == kind(answer));
+            let count = &counts[n.expect("one of three")];
+            count.set(count.get() + 1);
+        }
     });
+    let counts = counts.map(|count| count.get());
+    let all: usize = counts.iter().sum();
+    eprintln!("can, unclear, never: {counts:?}");
+    assert!(counts.iter().all(|&count| count > all / 20), "{counts:?}");
 }
 
 /// It is all the same whether the results of routes are converted yet: a later

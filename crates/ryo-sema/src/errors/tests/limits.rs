@@ -3,13 +3,15 @@
 
 use super::random::Random;
 use super::world::{Draw, Has, Made, P, World, col};
+use crate::calls::library::library_def;
 use crate::calls::{Act, Calls, Gaps, Order};
 use crate::errors::flow::STEPS;
 use crate::errors::{
-    Inferred, MAX_ERROR_TYPES, can_contain, check, check_bare_requires, infer, written,
+    Inferred, MAX_ERROR_TYPES, Refusal, Refusals, can_contain, check, check_bare_requires, infer,
 };
 use crate::hir::{
-    ArgValue, BinaryOp, DefKind, ErrorSet, ExprId, ExprKind, Handler, Node, WalkEvent,
+    ArgValue, BinaryOp, BodyKind, BodyOwner, DefKind, ErrorSet, ExprId, ExprKind, Handler, Node,
+    SiteKind, WalkEvent,
 };
 use crate::ty::{DefId, ParamForm, Ty, TypeRef};
 use rustc_hash::FxHashSet;
@@ -88,9 +90,6 @@ fn one_error_type_too_many() {
     let found = sets(&made, defs);
     assert_eq!(found, expected);
     assert!(found.iter().all(|set| can_contain(set, last)));
-    // What is written is not numbered, and has it.
-    let found = written(&made.calls(), made.body(defs[0]));
-    assert_eq!(found, ErrorSet::of([other, last], false));
 }
 
 /// Many more: still one report, at the first of them.
@@ -191,7 +190,7 @@ impl Size {
 }
 
 /// How many steps this takes.
-fn steps<T>(of: impl FnOnce() -> T) -> (T, usize) {
+pub(super) fn steps<T>(of: impl FnOnce() -> T) -> (T, usize) {
     let before = STEPS.get();
     let answer = of();
     (answer, STEPS.get() - before)
@@ -222,27 +221,41 @@ fn hostile(name: &'static str, draw: fn() -> (World, Vec<DefId>), asks: Asks) {
         assert_eq!(check(&calls), []);
         let (reports, asking) = steps(|| check_bare_requires(&calls, &gaps));
         assert_eq!(reports, []);
-        let (found, writing) = steps(|| written(&calls, made.body(defs[0])));
+        let (refused, refusing) = steps(|| everybody(&calls));
+        // In these programs nothing is stored, and the library throws none of the two
+        // errors. So whoever has one of them in its set turns callers away: those with
+        // a bare `require`, which throws `Forbidden`, and those that call them.
+        let errors = ["Unauthorized", "Forbidden"];
+        let errors = errors.map(|name| library_def(&made.program, name));
+        for ((id, set), &answer) in inferred.bodies.iter().zip(&refused) {
+            let has_one = errors.iter().flatten().any(|&error| set.contains(error));
+            let expected = if has_one {
+                Refusal::Can
+            } else {
+                Refusal::Never
+            };
+            assert_eq!(answer, expected, "{name}: {id:?}");
+        }
         let time = start.elapsed();
-        eprintln!("{name}: {inferring}, {writing} and {asking} steps for {size:?}");
+        eprintln!("{name}: {inferring}, {refusing} and {asking} steps for {size:?}");
         eprintln!("{name}: {time:.2?}");
         assert!(time < LIMIT, "{name} took too long");
         assert!(inferring >= size.parts, "{name}: steps are not counted");
         assert!(inferring <= FOR_EACH * size.bound(), "{name}: infer");
-        assert!(writing <= FOR_EACH * size.bound(), "{name}: written");
+        assert!(refusing <= FOR_EACH * size.parts, "{name}: who refuses");
         assert!(asking <= FOR_EACH * size.parts, "{name}: the reports");
-        let whole = &inferred.bodies[0].1;
-        let first = inferred
-            .bodies
-            .iter()
-            .find(|(id, _)| *id == made.body(defs[0]));
-        let first = &first.map_or(whole, |(_, set)| set);
-        assert!(found.errors().iter().all(|&error| first.contains(error)));
         asks(&made, &inferred, &defs);
     };
     let thread = std::thread::Builder::new().stack_size(1 << 20);
     let thread = thread.spawn(run).expect("a thread can be started");
     thread.join().expect("the thread ends");
+}
+
+/// Asks who turns callers away for all bodies, by one that remembers.
+pub(super) fn everybody(calls: &Calls<'_>) -> Vec<Refusal> {
+    let mut refusals = Refusals::new(calls);
+    let ids = calls.program().bodies().ids();
+    ids.map(|id| refusals.of(id)).collect()
 }
 
 /// The size of each set.
@@ -405,8 +418,8 @@ fn each_step_is_counted() {
     let least = 4 * COUNT * COUNT + 2 * nodes;
     let (_, inferring) = steps(|| infer(&calls, &order));
     assert!(inferring >= least, "infer: {inferring} of {least}");
-    let (_, writing) = steps(|| written(&calls, made.body(all[0])));
-    assert!(writing >= least, "written: {writing} of {least}");
+    let (_, refusing) = steps(|| Refusals::new(&calls).of(made.body(all[0])));
+    assert!(refusing >= 2 * nodes, "who refuses: {refusing} steps");
     let gaps = Gaps::of(&calls, &order);
     let (_, asking) = steps(|| check_bare_requires(&calls, &gaps));
     assert!(
@@ -416,28 +429,536 @@ fn each_step_is_counted() {
     );
 }
 
-/// What is written in a body and in what it calls does not cost more because there
-/// are 1,000 other functions, which call it.
+// ── Who turns callers away ─────────────────────────────────────────────────
+
+/// Does something on a thread with a stack of 1 MiB, within the limit.
+fn with_little_stack(name: &'static str, run: fn()) {
+    let start = Instant::now();
+    let thread = std::thread::Builder::new().stack_size(1 << 20);
+    let thread = thread.spawn(run).expect("a thread can be started");
+    thread.join().expect("the thread ends");
+    let time = start.elapsed();
+    eprintln!("{name}: {time:.2?}");
+}
+
+/// The most steps for each part when somebody asks who turns callers away: a node is
+/// entered and left, its act and its link are looked at, and the link hands
+/// something on.
+pub(super) const FOR_EACH_PART: usize = 5;
+
+/// What a program has: definitions, nodes and acts.
+pub(super) fn parts(calls: &Calls<'_>) -> usize {
+    let program = calls.program();
+    let mut parts = program.defs().len();
+    for (id, body) in program.bodies().iter() {
+        for event in body.walk() {
+            if let WalkEvent::Enter(node) = event {
+                parts += 1 + calls.acts(id, node).len();
+            }
+        }
+    }
+    parts
+}
+
+/// 100,000 functions, each of which calls the next with the function that it was
+/// given. The last calls it. So for each there is a call, a function that is handed
+/// on and a parameter that comes out, and all of them wait for the end of the chain.
 #[test]
-fn what_is_written_costs_what_can_be_reached() {
+fn a_function_is_handed_on_100_000_times() {
+    const COUNT: usize = 100_000;
+    with_little_stack("a chain of 100,000 functions", || {
+        let mut w = World::with_room(COUNT + 100);
+        let forbidden = w.lib("Forbidden");
+        let thunk = w.types().function(&[], Ty::INT);
+        let own = [("f", thunk)];
+        let of = |n| {
+            let def = w.define(&format!("f{n}"));
+            w.header(def, &own, &[], Ty::INT);
+            def
+        };
+        let all: Vec<DefId> = (0..COUNT).map(of).collect();
+        for (n, &def) in all.iter().enumerate() {
+            w.function_at(def, &own, Ty::INT, |d| {
+                let f = d.param(0);
+                match all.get(n + 1) {
+                    Some(&next) => d.call(next, vec![f]),
+                    None => d.call_value(f, vec![]),
+                }
+            });
+        }
+        let refuses = w.thrower("refuses", forbidden);
+        let starts = w.function("starts", &[], Ty::INT, |d| {
+            let refuses = d.named(refuses);
+            d.call(all[0], vec![refuses])
+        });
+        let made = w.finish();
+        let calls = made.calls();
+        let start = Instant::now();
+        let mut refusals = Refusals::new(&calls);
+        let (answer, taken) = steps(|| refusals.of(made.body(starts)));
+        assert_eq!(answer, Refusal::Can);
+        assert!(start.elapsed() < LIMIT);
+        let bound = FOR_EACH_PART * parts(&calls);
+        eprintln!("a chain of 100,000 functions: {taken} steps of {bound}");
+        assert!(taken <= bound, "{taken} steps of {bound}");
+        // Each of the others is asked in no time, since it is known.
+        let (_, again) = steps(|| {
+            for &def in &all {
+                assert_eq!(refusals.of(made.body(def)), Refusal::Never);
+            }
+        });
+        assert!(again <= COUNT, "{again} steps for {COUNT} known answers");
+    });
+}
+
+/// 10,000 functions, each of which calls and hands on others of its hundred, and
+/// 1,000 contexts that call one each. All contexts together are asked in one pass.
+#[test]
+fn a_thousand_contexts_are_asked_in_one_pass() {
+    const COUNT: usize = 10_000;
+    let mut w = World::with_room(COUNT + 2_000);
+    let forbidden = w.lib("Forbidden");
+    let thunk = w.types().function(&[], Ty::INT);
+    let apply = w.function("apply", &[("f", thunk)], Ty::INT, |d| {
+        let f = d.param(0);
+        d.call_value(f, vec![])
+    });
+    let all = functions(&mut w, COUNT);
+    let mut random = Random(1);
+    for (n, &def) in all.iter().enumerate() {
+        // Those before it in its hundred, or a few refusals would reach everybody.
+        let first = n - n % 100;
+        let before = [(); 3].map(|()| all[first + random.below((n - first).max(1))]);
+        let (throws, is_doubt) = (random.once_in(100), random.once_in(50));
+        w.function_at(def, &[], Ty::INT, |d| {
+            let called = d.call(before[0], vec![]);
+            let called = match n % 3 {
+                0 => {
+                    let one = d.int();
+                    d.catch(called, one)
+                }
+                _ => called,
+            };
+            let named = d.named(before[1]);
+            let handed = d.call(apply, vec![named]);
+            let third = d.call(before[2], vec![]);
+            let block = d.thunk(third);
+            let mut stmts = vec![d.stmt(called), d.stmt(handed)];
+            let last = if is_doubt {
+                let some = d.some_of(block);
+                d.call_value(some, vec![])
+            } else {
+                stmts.push(d.stmt(block));
+                match throws {
+                    true => d.throws(forbidden),
+                    false => d.int(),
+                }
+            };
+            d.then(stmts, last)
+        });
+    }
+    let contexts: Vec<DefId> = (0..1_000)
+        .map(|n| w.context("desk", Ty::INT, |d| d.call(all[n * 10], vec![])))
+        .collect();
+    let made = w.finish();
+    let calls = made.calls();
+    let bound = FOR_EACH_PART * parts(&calls);
+    let start = Instant::now();
+    let (answers, taken) = steps(|| {
+        let mut refusals = Refusals::new(&calls);
+        let all = contexts.iter().map(|&def| refusals.of(made.body(def)));
+        all.collect::<Vec<Refusal>>()
+    });
+    let time = start.elapsed();
+    let mut counts = [0; 3];
+    for answer in answers {
+        counts[match answer {
+            Refusal::Never => 0,
+            Refusal::Unclear { .. } => 1,
+            Refusal::Can => 2,
+        }] += 1;
+    }
+    eprintln!("1,000 contexts: {taken} steps of {bound}, {time:.2?}, {counts:?}");
+    assert!(counts.iter().all(|&count| count > 50), "{counts:?}");
+    assert!(taken <= bound, "{taken} steps of {bound}");
+    assert!(time < LIMIT);
+}
+
+/// A question costs what can be reached from the body, and not more because there
+/// are 1,000 other functions, which call it. The names of the errors are looked for
+/// once, when nothing is asked yet.
+#[test]
+fn a_question_costs_what_can_be_reached() {
     let of = |others: usize| {
         let mut w = World::with_room(1_100);
-        let errors = w.errors(["A", "B", "C"]);
+        let forbidden = w.lib("Forbidden");
         let all = functions(&mut w, 3);
         for (n, &def) in all.iter().enumerate() {
             let next = all.get(n + 1).copied();
-            w.function_at(def, &[], Ty::INT, |d| throws_and_calls(d, errors[n], next));
+            w.function_at(def, &[], Ty::INT, |d| throws_and_calls(d, forbidden, next));
         }
         for _ in 0..others {
             w.function("other", &[], Ty::INT, |d| d.call(all[0], vec![]));
         }
         let made = w.finish();
         let calls = made.calls();
-        let (found, steps) = steps(|| written(&calls, made.body(all[0])));
-        assert_eq!(found.errors(), errors);
-        steps
+        let mut refusals = Refusals::new(&calls);
+        let body = made.body(all[0]);
+        let (found, first) = steps(|| refusals.of(body));
+        assert_eq!(found, Refusal::Can);
+        assert!(first >= 10, "{first} steps");
+        let (_, again) = steps(|| refusals.of(body));
+        assert_eq!(again, 0, "it is known");
+        first
     };
     assert_eq!(of(0), of(1_000));
+}
+
+/// A body is read once, however many of its lambdas run: four times as many take
+/// four times the steps.
+#[test]
+fn a_body_is_read_once_for_all_its_lambdas() {
+    let of = |lambdas: usize| {
+        let mut w = World::new();
+        let forbidden = w.lib("Forbidden");
+        let runs = w.runner("app", "retry");
+        let many = w.function("many", &[], Ty::INT, |d| {
+            let mut stmts = Vec::new();
+            for _ in 0..lambdas {
+                let one = d.int();
+                let block = d.thunk(one);
+                let run = d.run(runs, block);
+                stmts.push(d.stmt(run));
+            }
+            let last = d.throws(forbidden);
+            d.then(stmts, last)
+        });
+        let made = w.finish();
+        let calls = made.calls();
+        let mut refusals = Refusals::new(&calls);
+        let (answer, taken) = steps(|| refusals.of(made.body(many)));
+        assert_eq!(answer, Refusal::Can);
+        taken
+    };
+    let (few, many) = (of(50), of(200));
+    assert!(many <= 4 * few, "{few} steps, and then {many}");
+}
+
+/// Asks about one body of a program, and takes no more than this many steps for each
+/// of its parts.
+#[track_caller]
+fn asked(name: &str, for_each: usize, w: World, def: DefId) -> Refusal {
+    let made = w.finish();
+    let calls = made.calls();
+    let bound = for_each * parts(&calls);
+    let start = Instant::now();
+    let mut refusals = Refusals::new(&calls);
+    let (answer, taken) = steps(|| refusals.of(made.body(def)));
+    let time = start.elapsed();
+    eprintln!("{name}: {taken} steps of {bound}, {time:.2?}");
+    assert!(taken <= bound, "{name}: {taken} steps of {bound}");
+    assert!(time < LIMIT);
+    answer
+}
+
+/// `let g1 = () => f1(); let g2 = () => { g1(); f2() }; …`, and the last one is
+/// called. Each lambda lets out what all those before it call, so what is known of
+/// each lambda and each parameter together would grow with the square.
+#[test]
+fn lets_that_run_each_other_use_all_parameters() {
+    const COUNT: usize = 500;
+    let mut w = World::with_room(300);
+    let forbidden = w.lib("Forbidden");
+    let thunk = w.types().function(&[], Ty::INT);
+    let own = vec![("f", thunk); COUNT];
+    let chain = w.function("chain", &own, Ty::INT, |d| {
+        let mut stmts = Vec::new();
+        let mut last = None;
+        for n in 0..COUNT {
+            let f = d.param(n);
+            let mut body = d.call_value(f, vec![]);
+            if let Some(before) = last {
+                let before = d.local(before);
+                let before = d.call_value(before, vec![]);
+                let before = d.stmt(before);
+                body = d.then(vec![before], body);
+            }
+            let block = d.thunk(body);
+            let (stmt, local) = d.let_("g", block);
+            stmts.push(stmt);
+            last = Some(local);
+        }
+        let last = d.local(last.expect("there is one"));
+        let last = d.call_value(last, vec![]);
+        d.then(stmts, last)
+    });
+    let quiet = w.function("quiet", &[], Ty::INT, |d| d.int());
+    let refuses = w.thrower("refuses", forbidden);
+    // Only the first of them gets one that refuses.
+    let starts = w.function("starts", &[], Ty::INT, |d| {
+        let mut given = vec![d.named(refuses)];
+        given.extend((1..COUNT).map(|_| d.named(quiet)));
+        d.call(chain, given)
+    });
+    let answer = asked("lets that run each other", FOR_EACH_PART, w, starts);
+    assert_eq!(answer, Refusal::Can);
+}
+
+/// The same lambdas out of a list, and each parameter has a type of its own. Of one
+/// of these types there is a function that refuses.
+#[test]
+fn values_with_a_type_for_each_parameter() {
+    const COUNT: usize = 300;
+    let mut w = World::with_room(3 * COUNT + 300);
+    let forbidden = w.lib("Forbidden");
+    let other = w.error("Other");
+    // Records with the same fields would be one type.
+    let results: Vec<Ty> = (0..COUNT)
+        .map(|n| {
+            let field = w.field(&format!("f{n}"), Ty::INT);
+            w.record(&format!("R{n}"), &[field])
+        })
+        .collect();
+    let types = results
+        .iter()
+        .map(|&result| w.types().function(&[], result));
+    let own: Vec<(&str, Ty)> = types
+        .collect::<Vec<Ty>>()
+        .into_iter()
+        .map(|ty| ("f", ty))
+        .collect();
+    let given: Vec<DefId> = (0..COUNT)
+        .map(|n| {
+            let error = if n == 7 { forbidden } else { other };
+            w.function("given", &[], results[n], |d| d.throws(error))
+        })
+        .collect();
+    let lists = w.function("lists", &own, Ty::INT, |d| {
+        let (mut stmts, mut items) = (Vec::new(), Vec::new());
+        let mut last = None;
+        for n in 0..COUNT {
+            let mut body = Vec::new();
+            if let Some(before) = last {
+                let before = d.local(before);
+                let before = d.call_value(before, vec![]);
+                body.push(d.stmt(before));
+            }
+            let f = d.param(n);
+            let called = d.call_value(f, vec![]);
+            let (called, one) = (d.stmt(called), d.int());
+            body.push(called);
+            let body = d.then(body, one);
+            let block = d.thunk(body);
+            let (stmt, local) = d.let_("g", block);
+            stmts.push(stmt);
+            items.push(d.local(local));
+            last = Some(local);
+        }
+        let all = d.list(items);
+        stmts.push(d.stmt(all));
+        let last = d.local(last.expect("there is one"));
+        let some = d.some_of(last);
+        let called = d.call_value(some, vec![]);
+        d.then(stmts, called)
+    });
+    let starts = w.function("starts", &[], Ty::INT, |d| {
+        let given = given.iter().map(|&def| d.named(def)).collect();
+        d.call(lists, given)
+    });
+    let answer = asked("values with a type for each", FOR_EACH_PART, w, starts);
+    assert!(matches!(answer, Refusal::Unclear { .. }), "{answer:?}");
+}
+
+/// `type T1 { f1: str, below: T0 }`, `type T2 { f2: str, below: T1 }` and so on, each
+/// with a stream of its own and with one of lists of it, which somebody reads. The types
+/// are in each other, so whoever looked at each as a whole would need steps that grow
+/// with the square. The lowest is wide, and stands in few of them as far as one looks.
+#[test]
+fn streams_of_types_that_are_in_each_other() {
+    for count in [50, 200] {
+        let mut w = World::with_room(6 * count + 300);
+        let forbidden = w.lib("Forbidden");
+        let other = w.error("Other");
+        let fields: Vec<_> = (0..count)
+            .map(|n| w.field(&format!("w{n}"), Ty::INT))
+            .collect();
+        let mut below = w.record("T0", &fields);
+        let mut reads = Vec::new();
+        for n in 1..=count {
+            let fields = [w.field(&format!("f{n}"), Ty::STR), w.field("below", below)];
+            below = w.record(&format!("T{n}"), &fields);
+            let list = w.types().list(below);
+            for (place, item) in [below, list].into_iter().enumerate() {
+                let error = if (n, place) == (3, 1) {
+                    forbidden
+                } else {
+                    other
+                };
+                let all = w.types().stream(item);
+                let sink = w.lib_ty("Sink", &[item]);
+                let gives = w.function("gives", &[], all, |d| {
+                    let block = d.lambda(&[("out", sink)], |d, _| d.throws(error));
+                    d.stream_with(item, block)
+                });
+                reads.push(w.function("reads", &[], Ty::VOID, |d| {
+                    let all = d.call(gives, vec![]);
+                    d.read(all)
+                }));
+            }
+        }
+        let made = w.finish();
+        let calls = made.calls();
+        let start = Instant::now();
+        let mut refusals = Refusals::new(&calls);
+        let bodies: Vec<_> = reads.iter().map(|&def| made.body(def)).collect();
+        let (answers, taken) = steps(|| {
+            let answers = bodies.iter().map(|&body| refusals.of(body));
+            answers.collect::<Vec<_>>()
+        });
+        let time = start.elapsed();
+        eprintln!("streams of {count} types in each other: {taken} steps, {time:.2?}");
+        assert!(time < LIMIT);
+        // Of the type that is third from below, the lists refuse.
+        for (n, answer) in answers.iter().enumerate() {
+            let is_clear = *answer == Refusal::Never;
+            assert_eq!(is_clear, n != 5, "{n}: {answer:?}");
+        }
+        assert!(taken <= 150 * count, "{taken} steps for {count} types");
+    }
+}
+
+/// The default of each parameter calls the one before it, and a call leaves all but
+/// the first of them out. Two things are asked of a default: what it does with the
+/// parameters before it when it runs, and what its value does with them later.
+#[test]
+fn defaults_that_use_each_other() {
+    const COUNT: usize = 500;
+    let mut w = World::with_room(300);
+    let forbidden = w.lib("Forbidden");
+    let thunk = w.types().function(&[], Ty::INT);
+    let own = vec![("f", thunk); COUNT];
+    let last = w.define("last");
+    let places = 1..u32::try_from(COUNT).expect("a small number");
+    let sites: Vec<_> = places
+        .clone()
+        .map(|n| w.p.site(last, SiteKind::ParamDefault(n), w.span))
+        .collect();
+    w.header(last, &own, &sites, Ty::INT);
+    w.body(
+        BodyOwner::Def(last),
+        BodyKind::Function,
+        &[],
+        Ty::INT,
+        |d| {
+            d.take(&own);
+            let f = d.param(COUNT - 1);
+            d.call_value(f, vec![])
+        },
+    );
+    for (n, &site) in places.zip(&sites) {
+        w.default_after(site, thunk, &[(n - 1, thunk)], |d| {
+            let before = d.param(0);
+            let called = d.call_value(before, vec![]);
+            d.thunk(called)
+        });
+    }
+    let refuses = w.thrower("refuses", forbidden);
+    let starts = w.function("starts", &[], Ty::INT, |d| {
+        let refuses = d.named(refuses);
+        d.call(last, vec![refuses])
+    });
+    let answer = asked("defaults that use each other", 2 * FOR_EACH_PART, w, starts);
+    assert_eq!(answer, Refusal::Can);
+}
+
+/// Lambdas in each other, each of which calls every parameter of the function around
+/// all of them. A call goes out through each lambda around it, so this takes the calls
+/// times the depth, for which the parser has a limit, and no more for more parameters.
+#[test]
+fn lambdas_in_each_other_use_all_parameters() {
+    const DEPTH: usize = 200;
+    let of = |params: usize| {
+        let mut w = World::new();
+        let forbidden = w.lib("Forbidden");
+        let thunk = w.types().function(&[], Ty::INT);
+        let own = vec![("f", thunk); params];
+        let runs = w.runner("app", "retry");
+        let deep = w.function("deep", &own, Ty::INT, |d| {
+            let mut last = d.int();
+            for _ in 0..DEPTH {
+                let mut stmts = Vec::new();
+                for n in 0..params {
+                    let f = d.param(n);
+                    let called = d.call_value(f, vec![]);
+                    stmts.push(d.stmt(called));
+                }
+                let block = d.then(stmts, last);
+                let block = d.thunk(block);
+                last = d.run(runs, block);
+            }
+            last
+        });
+        let refuses = w.thrower("refuses", forbidden);
+        let starts = w.function("starts", &[], Ty::INT, |d| {
+            let given = (0..params).map(|_| d.named(refuses)).collect();
+            d.call(deep, given)
+        });
+        let made = w.finish();
+        let calls = made.calls();
+        let mut refusals = Refusals::new(&calls);
+        let (answer, taken) = steps(|| refusals.of(made.body(starts)));
+        assert_eq!(answer, Refusal::Can);
+        let bound = FOR_EACH_PART * parts(&calls) + 2 * DEPTH * DEPTH * params;
+        eprintln!("{params} parameters, {DEPTH} deep: {taken} steps of {bound}");
+        assert!(taken <= bound, "{taken} steps of {bound}");
+        taken
+    };
+    let (few, many) = (of(3), of(12));
+    assert!(many <= 5 * few, "{few} and {many} steps");
+}
+
+/// The same, but only the innermost lambda calls the parameters, each many times. What
+/// is known of the lambdas comes from inside outwards, and no call begins again when
+/// there is more of it.
+#[test]
+fn the_innermost_of_many_lambdas_calls_a_parameter() {
+    const DEPTH: usize = 200;
+    const CALLS: usize = 300;
+    let mut w = World::new();
+    let forbidden = w.lib("Forbidden");
+    let thunk = w.types().function(&[], Ty::INT);
+    let runs = w.runner("app", "retry");
+    let deep = w.function("deep", &[("f", thunk)], Ty::INT, |d| {
+        let mut stmts = Vec::new();
+        for _ in 0..CALLS {
+            let f = d.param(0);
+            let called = d.call_value(f, vec![]);
+            // Each lets something else through, or they would be the same.
+            let called = d.thunk(called);
+            let called = d.run(runs, called);
+            stmts.push(d.stmt(called));
+        }
+        let one = d.int();
+        let mut last = d.then(stmts, one);
+        for _ in 0..DEPTH {
+            let block = d.thunk(last);
+            last = d.run(runs, block);
+        }
+        last
+    });
+    let refuses = w.thrower("refuses", forbidden);
+    let starts = w.function("starts", &[], Ty::INT, |d| {
+        let refuses = d.named(refuses);
+        d.call(deep, vec![refuses])
+    });
+    let made = w.finish();
+    let calls = made.calls();
+    let mut refusals = Refusals::new(&calls);
+    let (answer, taken) = steps(|| refusals.of(made.body(starts)));
+    assert_eq!(answer, Refusal::Can);
+    let bound = FOR_EACH_PART * parts(&calls) + 4 * DEPTH * CALLS;
+    eprintln!("{CALLS} calls, {DEPTH} deep: {taken} steps of {bound}");
+    assert!(taken <= bound, "{taken} steps of {bound}");
 }
 
 /// `f() + 1 + 1 …`, 100,000 times.

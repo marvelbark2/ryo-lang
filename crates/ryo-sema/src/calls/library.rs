@@ -55,6 +55,13 @@ pub enum Known {
 }
 
 impl Known {
+    /// Whether a call of it yields a stream that runs what the call was given,
+    /// or reads it, when somebody reads the stream.
+    #[must_use]
+    pub const fn makes_a_stream(self) -> bool {
+        matches!(self, Known::Stream | Known::StreamStep)
+    }
+
     /// Which of them an entry is.
     #[must_use]
     pub fn of(types: &Types, entry: EntryRef) -> Option<Known> {

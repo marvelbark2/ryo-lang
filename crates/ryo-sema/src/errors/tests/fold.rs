@@ -11,11 +11,11 @@
 use crate::calls::acts::is_library_type;
 use crate::calls::library::library_def;
 use crate::calls::{Act, Calls, Doer, Gaps, Known, Place, Unit, can_hold};
-use crate::errors::{Inferred, MAX_ERROR_TYPES, written};
+use crate::errors::{Inferred, MAX_ERROR_TYPES};
 use crate::hir::{
-    Arg, ArgParam, ArgValue, Body, BodyId, BodyKind, BodyOwner, Callee, Conversion, DefKind,
-    ErrorSet, ExprId, ExprKind, Handler, LambdaId, LocalId, Node, Origin, Otherwise, Parent, PatId,
-    PatKind, PlaceRoot, Program, StmtKind, Subject, WalkEvent,
+    Arg, ArgParam, ArgValue, Body, BodyId, BodyOwner, Callee, Conversion, DefKind, ErrorSet,
+    ExprId, ExprKind, Handler, LambdaId, LocalId, Node, Origin, Otherwise, Parent, PatId, PatKind,
+    PlaceRoot, StmtKind, Subject, WalkEvent,
 };
 use crate::ty::{ColumnKind, DefId, Scalar, TableKey, Ty, TyKind};
 use crate::web::routes::origin;
@@ -611,169 +611,6 @@ fn exposed(mut four: Four) -> Four {
     four
 }
 
-/// What [`written`](crate::errors::written()) has to say of each body: the same
-/// loop with the few leaves and acts that count there.
-pub(super) fn fold_written(calls: &Calls<'_>, asked: BodyId) -> ErrorSet {
-    let mut fold = Fold {
-        calls,
-        unfit: BTreeSet::new(),
-        units: BTreeMap::new(),
-    };
-    loop {
-        let all: Vec<Unit> = fold.units.keys().copied().collect();
-        let before = fold.units.clone();
-        for unit in all.into_iter().chain([Unit::Body(asked)]) {
-            let mut met = Vec::new();
-            let found = fold.written_unit(asked, unit, &mut met);
-            for unit in met {
-                fold.units.entry(unit).or_default();
-            }
-            let own = found;
-            fold.units.insert(
-                unit,
-                Four {
-                    own,
-                    ..Four::default()
-                },
-            );
-        }
-        if fold.units == before {
-            let own = &fold.units[&Unit::Body(asked)].own;
-            return ErrorSet::of(own.iter().copied().flatten(), own.contains(&None));
-        }
-    }
-}
-
-impl Fold<'_, '_> {
-    fn written_unit(&self, asked: BodyId, unit: Unit, met: &mut Vec<Unit>) -> Set {
-        let calls = self.calls;
-        let (id, root) = match unit {
-            Unit::Body(id) => (id, calls.program().body(id).root),
-            Unit::Lambda(id, lambda) => (id, calls.program().body(id).lambda(lambda).body),
-            Unit::Decoder(id) => {
-                let acts = calls.decoder(id).iter();
-                return acts
-                    .flat_map(|act| self.written_act(asked, act, false, met))
-                    .collect();
-            }
-            Unit::Values(_) => unreachable!("nobody follows it"),
-        };
-        let mut late = Set::new();
-        let mut all = self.written_node(asked, id, Node::Expr(root), met, &mut late);
-        all.append(&mut late);
-        all
-    }
-
-    fn written_node(
-        &self,
-        asked: BodyId,
-        id: BodyId,
-        node: Node,
-        met: &mut Vec<Unit>,
-        late: &mut Set,
-    ) -> Set {
-        let calls = self.calls;
-        let body = calls.program().body(id);
-        let mut all = Set::new();
-        let mut stores = false;
-        match node {
-            Node::Expr(expr) => match &body.expr(expr).kind {
-                ExprKind::Throw(_) => all = self.leaf(body, node),
-                ExprKind::Call(call) | ExprKind::Update { call, .. } => {
-                    stores = matches!(
-                        call.callee,
-                        Callee::Record(_) | Callee::Error(_) | Callee::Case(_)
-                    );
-                }
-                _ => {}
-            },
-            Node::Stmt(_) => all = self.leaf(body, node),
-            Node::Pat(_) | Node::Lambda(_) => {}
-        }
-        // What has the type `Error` was not written down by its name.
-        all.remove(&None);
-        for act in calls.acts(id, node) {
-            all.extend(self.written_act(asked, act, stores, met));
-        }
-        if let Node::Stmt(stmt) = node
-            && let StmtKind::Defer(value) = body.stmt(stmt).kind
-        {
-            let inner = self.written_node(asked, id, Node::Expr(value), met, late);
-            late.extend(inner);
-            return all;
-        }
-        let mut parts = Vec::new();
-        body.each_child(node, &mut |part| parts.push(part));
-        for part in parts {
-            if matches!(part, Node::Lambda(_)) {
-                continue;
-            }
-            let mut found = self.written_node(asked, id, part, met, late);
-            if let Node::Expr(expr) = node
-                && let ExprKind::Catch { operand, handler } = &body.expr(expr).kind
-                && part == Node::Expr(*operand)
-            {
-                let own = found;
-                let thrown = Four {
-                    own,
-                    ..Four::default()
-                };
-                found = self.caught(body, *operand, handler, thrown).own;
-            }
-            all.append(&mut found);
-        }
-        all
-    }
-
-    fn written_act(&self, asked: BodyId, act: &Act<'_>, stores: bool, met: &mut Vec<Unit>) -> Set {
-        let program = self.calls.program();
-        let (unit, follows) = match act {
-            Act::Runs(Doer::Unit(unit)) => {
-                (*unit, matches!(unit, Unit::Body(_) | Unit::Decoder(_)))
-            }
-            Act::Given {
-                place,
-                what: Doer::Unit(unit),
-            } => {
-                let follows = match unit {
-                    Unit::Body(_) => place.throws() && place.is_over(),
-                    Unit::Lambda(..) => place.throws() && *place != Place::Producer && !stores,
-                    Unit::Values(_) | Unit::Decoder(_) => false,
-                };
-                (*unit, follows)
-            }
-            _ => return Set::new(),
-        };
-        let is_apart = |id: BodyId| {
-            let body = program.body(id);
-            let of_library = match body.owner {
-                BodyOwner::Def(def) => is_of_library(program, def),
-                BodyOwner::Site(site) => is_of_library(program, program.sites()[site].owner),
-                BodyOwner::EntryDefault { .. } => true,
-            };
-            of_library || body.kind == BodyKind::Context
-        };
-        match unit {
-            _ if !follows => return Set::new(),
-            Unit::Body(id) if id != asked && is_apart(id) => return Set::new(),
-            _ => {}
-        }
-        met.push(unit);
-        let known = self.units.get(&unit);
-        known.map(|four| four.own.clone()).unwrap_or_default()
-    }
-}
-
-fn is_of_library(program: &Program, mut def: DefId) -> bool {
-    loop {
-        match program.def(def).parent {
-            Parent::Def(parent) => def = parent,
-            Parent::Module(_) => return false,
-            Parent::Library(_) => return true,
-        }
-    }
-}
-
 /// Where [`check_bare_requires`](crate::errors::check_bare_requires) has to
 /// report something: each `require` for itself, and each question anew.
 pub(super) fn fold_requires(calls: &Calls<'_>, gaps: &Gaps) -> Vec<Span> {
@@ -904,15 +741,4 @@ pub(super) fn agrees(calls: &Calls<'_>, inferred: &Inferred) {
     assert_eq!(inferred.bodies, by_rules.bodies);
     assert_eq!(inferred.lambdas, by_rules.lambdas);
     assert_eq!(inferred.clients, by_rules.clients);
-}
-
-/// Checks what [`written`](crate::errors::written()) says of each body.
-#[track_caller]
-pub(super) fn agrees_on_written(calls: &Calls<'_>) {
-    let show = |set: &ErrorSet| super::by_hand::shown(calls.program(), set);
-    for id in calls.program().bodies().ids() {
-        let (found, expected) = (written(calls, id), fold_written(calls, id));
-        assert_eq!(show(&found), show(&expected), "what is written for {id:?}");
-        assert_eq!(found, expected);
-    }
 }

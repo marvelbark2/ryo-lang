@@ -15,6 +15,7 @@
 //! | [`acts`] | the acts of each node: the only match over every kind of node |
 //! | `header` | those of a route beside its body |
 //! | `tables` | what a deletion reaches, and which policy governs an action |
+//! | [`follow`] | who runs where a function value is called or given, and what a stream runs |
 //! | [`held`] | what may be found in the values of a type |
 //! | `later` | which streams of rows may be read when what is around them is over, and what is sent then |
 //! | [`order`] | the strongly connected components, and what is not known |
@@ -77,6 +78,7 @@
 //! is written (§10.3(2)): to the function the row is one at hand.
 
 pub mod acts;
+pub mod follow;
 mod header;
 pub mod held;
 mod later;
@@ -86,7 +88,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 
-use crate::hir::{BodyId, ContextRef, IdVec, LambdaId, LocalId, Node, Program, WalkEvent};
+use crate::hir::{BodyId, ContextRef, ExprId, IdVec, LambdaId, LocalId, Node, Program, WalkEvent};
 use crate::ty::{DefId, EntryRef, Id, SiteId, Ty, TypeId};
 use acts::{Acts, Shared};
 use library::Library;
@@ -268,6 +270,7 @@ pub struct Calls<'p> {
     library: &'p Library,
     bodies: IdVec<BodyId, Acts<'p>>,
     values: FxHashMap<TypeId, Vec<Doer<'p>>>,
+    streams: FxHashMap<TypeId, Vec<(BodyId, ExprId)>>,
     decoders: IdVec<DecoderId, Vec<Act<'p>>>,
     /// Which of them can wait, by the slots. Found when somebody asks.
     decoders_wait: OnceLock<IdVec<DecoderId, bool>>,
@@ -296,6 +299,7 @@ impl<'p> Calls<'p> {
             library,
             bodies,
             values: shared.values,
+            streams: shared.streams,
             decoders,
             decoders_wait: OnceLock::new(),
             tables: shared.tables,
@@ -343,6 +347,27 @@ impl<'p> Calls<'p> {
     #[must_use]
     pub fn values(&self, ty: TypeId) -> &[Doer<'p>] {
         self.values.get(&ty).map_or(&[], Vec::as_slice)
+    }
+
+    /// The calls of the library that make a stream of this type out of what they
+    /// are given: of a producer, or of other streams. Where such a function is
+    /// used as a value, its name is here and stands for all calls of the value. A
+    /// stream that comes from the library as it is has none.
+    ///
+    /// The type is the one that they are made with. Whoever has a stream may know it by
+    /// another one, which lacks refinements of the items (§5.11, row 6), and has to ask
+    /// for all types that can have become that.
+    #[must_use]
+    pub fn streams(&self, ty: TypeId) -> &[(BodyId, ExprId)] {
+        self.streams.get(&ty).map_or(&[], Vec::as_slice)
+    }
+
+    /// The types of those streams, in the order of their numbers.
+    #[must_use]
+    pub fn stream_types(&self) -> Vec<TypeId> {
+        let mut types: Vec<TypeId> = self.streams.keys().copied().collect();
+        types.sort_unstable();
+        types
     }
 
     /// The types of all functions that are used as values, or are called

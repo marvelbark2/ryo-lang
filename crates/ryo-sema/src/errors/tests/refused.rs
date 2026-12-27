@@ -3,10 +3,11 @@
 //! parts that it has looked at or without any.
 
 use super::by_hand::shown;
-use super::fold::{agrees, agrees_on_written, fold_requires};
+use super::fold::{agrees, fold_requires};
+use super::rules::agree;
 use crate::calls::library::Library;
 use crate::calls::{Calls, Gaps, Order};
-use crate::errors::{Inferred, check_bare_requires, infer};
+use crate::errors::{Inferred, Refusal, Refusals, check_bare_requires, infer};
 use crate::hir::fixtures::{self, Fixture};
 use crate::hir::{BodyId, ErrorSet, ExprId, ExprKind, Node, Program, WalkEvent};
 use crate::ty::Ty;
@@ -51,6 +52,18 @@ fn asked(calls: &Calls<'_>) -> Inferred {
     inferred
 }
 
+/// Who turns callers away: 0 for nobody, 1 if it is not clear, and 2.
+fn answers(calls: &Calls<'_>) -> Vec<u8> {
+    let mut refusals = Refusals::new(calls);
+    let ids = calls.program().bodies().ids();
+    let all = ids.map(|id| match refusals.of(id) {
+        Refusal::Never => 0,
+        Refusal::Unclear { .. } => 1,
+        Refusal::Can => 2,
+    });
+    all.collect()
+}
+
 /// Whether `calls` itself finds something in the second program that was not in
 /// the first. Behind an error node it does not know of a `sudo` that a lambda is
 /// given to, nor which columns a new row has. So policies and defaults may count
@@ -86,6 +99,7 @@ fn one_error_node(fixture: &Fixture, first: usize, one_in: usize) {
     let library = Library::of_fixture(&fixture.program, &fixture.library);
     let calls_before = Calls::new(&fixture.program, &library);
     let before = asked(&calls_before);
+    let refused_before = answers(&calls_before);
     let (mut tried, mut compared) = (0, 0);
     let places = places(&fixture.program);
     let places = places.iter().skip(first).step_by(one_in);
@@ -102,8 +116,16 @@ fn one_error_node(fixture: &Fixture, first: usize, one_in: usize) {
         assert_eq!(before.lambdas.len(), after.lambdas.len());
         assert_eq!(before.clients, after.clients);
         if tried % 8 == 0 {
-            agrees_on_written(&calls);
+            agree(&calls);
         }
+        // No body refuses that did not, nor is one in doubt that was in none.
+        let refused = answers(&calls);
+        assert!(
+            refused
+                .iter()
+                .zip(&refused_before)
+                .all(|(after, before)| after <= before)
+        );
         tried += 1;
         if finds_more(&calls_before, &calls) {
             continue;

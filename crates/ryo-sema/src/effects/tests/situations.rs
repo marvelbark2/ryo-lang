@@ -294,6 +294,23 @@ fn a_call_of_a_value_does_what_any_of_its_type_does() {
     assert_eq!(lab.effects(user), ["publish, net.read, env", NONE, NONE]);
 }
 
+/// To name an entry that makes a stream of others does what the entry does, as the
+/// name of any other.
+#[test]
+fn the_name_of_what_maps_a_stream_has_its_effects() {
+    let mut w = World::new();
+    let numbers = w.p.types_mut().stream(Ty::INT);
+    let step = w.p.types_mut().function(&[Ty::INT], Ty::INT);
+    let map = w.entry("streams", "map", &[numbers, step], numbers);
+    w.change(map, |info| info.effects = set(&[Effect::Time]));
+    let names = w.plain("names", |d| {
+        let map = d.named_entry(map);
+        d.all(vec![map])
+    });
+    let lab = Lab::new(w);
+    assert_eq!(lab.effects(names), ["time", NONE, NONE]);
+}
+
 /// What a policy reads stands apart from what the function reads.
 #[test]
 fn the_contexts_of_policies_stand_apart() {

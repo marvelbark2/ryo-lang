@@ -24,7 +24,9 @@
 //! | `leaves` | what a node throws by itself, and what the parameters of a route do |
 //! | `known` | the errors by numbers, those of the library, and [`MAX_ERROR_TYPES`] |
 //! | `requires` | [`check_bare_requires`] |
-//! | `written` | [`written()`] |
+//! | `refusals` | [`Refusals`]: who turns callers away, and what the program says about it |
+//! | `facts` | the least facts that follow from that, as far as somebody asks |
+//! | `alike` | which streams can be one another, where only their types are known |
 //!
 //! # Four sets
 //!
@@ -87,7 +89,22 @@
 //!   function of the library.
 //! - What a `sudo` leaves of the contexts in the condition of a `require`, and
 //!   what counts of them where policies are off, is said in `requires`.
-//! - What [`written()`] follows is less than what [`infer`] does.
+//! - [`Refusals`] is in doubt about every stream that somebody reads, even in the
+//!   body that made it, and about every function that was an element, a field or one
+//!   of two branches: either can be any one of its type that is a value somewhere. A
+//!   stream that the library or a `client` function makes by itself is none of them. One
+//!   of the program can have lost refinements of its items since it was made, so there
+//!   the types count that differ in nothing else: `alike` says how that is found, and
+//!   where it is a doubt too many. The functions given to a constructor, to a job, or to
+//!   an entry that puts them off are nothing to it. It is in doubt, too, about what the
+//!   defaults do with the parameters before them if a call leaves out some that use very
+//!   many: `refusals` has the limit.
+//! - A `throw` in a policy makes nobody a guard. The database runs the condition with
+//!   the statement (§21.2(1)), so a refusal there belongs to the library, whatever the
+//!   program wrote. The sets have it all the same, by [`Act::Policy`]. The contexts
+//!   that a policy reads are not lost by that: whoever sends the statement reads them
+//!   (§21.2(2)), and each is a question of its own. The test for it is
+//!   `neither_policies_nor_parameters_are_followed`.
 //!
 //! Two leniencies are known and left as they are:
 //!
@@ -103,9 +120,13 @@
 //!
 //! # Who builds on this
 //!
-//! Guards, middleware and the documented answers of a route ask [`can_contain`] of
-//! its slots; the contexts that make a guard ask [`written()`]; the surface takes the
-//! slot of a route's body as it is, *any* included (§9.8(1)).
+//! Whether something is a guard is asked of [`Refusals`] and of nothing else: for the
+//! guard lines of a group, for the functions that `use` names, and for the contexts
+//! that a route or a guard reads (§12.6(2)). [`can_contain`] is not the question
+//! there, since a set also has what the library throws, what is only stored, and
+//! *any*. It is for the documented answers of a route, whose slots say what can be
+//! thrown. The surface takes the slot of a route's body as it is, *any* included
+//! (§9.8(1)).
 //!
 //! # Considered and rejected
 //!
@@ -129,18 +150,22 @@
 //! - **Reading the slots of callees that are filled.** A second run would then say
 //!   something else than the first where a body was changed between them.
 
+mod alike;
+mod facts;
 mod flow;
 mod known;
 mod leaves;
+mod refusals;
 mod requires;
 mod scopes;
 mod sets;
 #[cfg(test)]
 mod tests;
-mod written;
+
+pub use refusals::{Refusal, Refusals};
 
 #[cfg(doc)]
-use crate::calls::{Act, Place, Unit};
+use crate::calls::{Act, Place};
 use crate::calls::{Calls, Gaps, Order};
 use crate::hir::{BodyId, DefKind, ErrorSet, LambdaId, Program};
 use crate::ty::DefId;
@@ -220,24 +245,4 @@ pub fn check_bare_requires(calls: &Calls<'_>, gaps: &Gaps) -> Vec<Diagnostic> {
 #[must_use]
 pub fn can_contain(set: &ErrorSet, error: DefId) -> bool {
     set.any() || set.contains(error)
-}
-
-/// The errors of a body that somebody wrote down: whose `throw` or `require` is
-/// in the body, or in what it calls of the same program (§12.6(2)). A `catch`
-/// on their way takes them as usual, and `any` is never set.
-///
-/// Of the acts of a node it follows
-/// - `Runs` of a [`Unit::Body`], and of a [`Unit::Decoder`], whose acts are
-///   followed in the same way;
-/// - `Given` of a [`Unit::Body`] where the place both throws and is over with
-///   the call;
-/// - `Given` of a [`Unit::Lambda`] where the place throws and is not
-///   [`Place::Producer`], but not at a call of a record, an error or a case,
-///   which only stores it.
-///
-/// It follows no `Names` and no [`Unit::Values`], and never leads into the body
-/// of another context, or of a function of the library.
-#[must_use]
-pub fn written(calls: &Calls<'_>, body: BodyId) -> ErrorSet {
-    written::of_body(calls, body)
 }

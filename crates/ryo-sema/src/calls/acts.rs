@@ -51,6 +51,8 @@ pub(super) struct Shared<'p> {
     /// The functions that are used as values, by their type.
     pub(super) values: FxHashMap<TypeId, Vec<Doer<'p>>>,
     listed: FxHashSet<(TypeId, Doer<'p>)>,
+    /// The nodes that make a stream or are a function that does, by its type.
+    pub(super) streams: FxHashMap<TypeId, Vec<(BodyId, ExprId)>>,
     /// The units in which something is not known.
     pub(super) unknown: FxHashSet<Unit>,
     /// Whether a value can hold something whose statements are sent when
@@ -88,6 +90,7 @@ impl<'p> Shared<'p> {
             tables: Tables::of(program),
             values: FxHashMap::default(),
             listed: FxHashSet::default(),
+            streams: FxHashMap::default(),
             unknown: FxHashSet::default(),
             sent_later: Holds::new(&program.types, sent_later),
             functions: Holds::new(&program.types, functions),
@@ -158,27 +161,26 @@ impl<'p> Shared<'p> {
         gets
     }
 
-    /// The function type that a value has. `None` if an error is in it: that
-    /// would be one type with each other function whose type has one.
-    fn function_type(&self, ty: Ty) -> Option<TypeId> {
-        let types = self.types();
-        let ty = types.without_null(ty);
-        (!types.has_error(ty)).then(|| types.try_identity(ty))?
-    }
-
     /// Adds a function that is used as a value of this type.
     fn list(&mut self, ty: Ty, doer: &Doer<'p>) {
-        if let Some(ty) = self.function_type(ty)
+        if let Some(ty) = type_of_value(self.types(), ty)
             && self.listed.insert((ty, doer.clone()))
         {
             self.values.entry(ty).or_default().push(doer.clone());
         }
     }
 
+    /// Adds a node that makes a stream of this type, or a value that does.
+    fn list_stream(&mut self, ty: Ty, made: (BodyId, ExprId)) {
+        if let Some(ty) = type_of_value(self.types(), ty) {
+            self.streams.entry(ty).or_default().push(made);
+        }
+    }
+
     /// What a function value of this type may be: all that the program uses as
     /// one, which may be nothing (§10.3(4)). `None` if the type is not known.
     pub(super) fn summary(&mut self, ty: Ty) -> Option<Doer<'p>> {
-        let ty = self.function_type(ty)?;
+        let ty = type_of_value(self.types(), ty)?;
         self.values.entry(ty).or_default();
         Some(Doer::Unit(Unit::Values(ty)))
     }
@@ -477,12 +479,8 @@ impl<'p> Nodes<'_, 'p> {
 
     /// The value behind the conversions around it, and behind a test for
     /// `null`.
-    fn behind(&self, mut id: ExprId) -> ExprId {
-        while let ExprKind::Convert { operand: inner, .. } | ExprKind::Narrow(inner) = self.kind(id)
-        {
-            id = *inner;
-        }
-        id
+    fn behind(&self, id: ExprId) -> ExprId {
+        behind(self.body, id)
     }
 
     fn is_query(&self, id: ExprId) -> bool {
@@ -657,6 +655,7 @@ impl<'p> Nodes<'_, 'p> {
             ExprKind::Name(name) => {
                 if let Some(doer) = self.finder.named(name) {
                     self.finder.shared.list(expr.ty, &doer);
+                    self.stream_maker(id, name);
                     if !self.given.contains(&id) {
                         self.finder.found.push(Act::Names(doer));
                     }
@@ -669,10 +668,10 @@ impl<'p> Nodes<'_, 'p> {
                     self.finder.found.push(Act::Names(doer));
                 }
             }
-            ExprKind::Call(call) => self.call(expr.ty, call),
+            ExprKind::Call(call) => self.call(id, call),
             ExprKind::Update { place, call } => {
                 self.place(place);
-                self.call(expr.ty, call);
+                self.call(id, call);
             }
             ExprKind::Operation {
                 subject,
@@ -786,8 +785,20 @@ impl<'p> Nodes<'_, 'p> {
         }
     }
 
-    fn call(&mut self, ty: Ty, call: &'p Call) {
+    /// Lists a function of the library that makes streams where it is a value.
+    fn stream_maker(&mut self, id: ExprId, name: &NameRef) {
         let types = self.types();
+        if let NameRef::Entry { entry, .. } = name
+            && Known::of(types, *entry).is_some_and(Known::makes_a_stream)
+            && let TyKind::Function(_, made) = types.kind(types.resolve(self.body.expr(id).ty))
+        {
+            self.finder.shared.list_stream(made, (self.id, id));
+        }
+    }
+
+    fn call(&mut self, id: ExprId, call: &'p Call) {
+        let types = self.types();
+        let ty = self.body.expr(id).ty;
         let mut known = None;
         match &call.callee {
             Callee::Function { def, type_args } => {
@@ -805,6 +816,9 @@ impl<'p> Nodes<'_, 'p> {
                 choices,
             } => {
                 known = Known::of(types, *entry);
+                if known.is_some_and(Known::makes_a_stream) {
+                    self.finder.shared.list_stream(ty, (self.id, id));
+                }
                 let doer = self.finder.entry(*entry, type_args, choices);
                 self.finder.found.push(Act::Runs(doer));
                 for &param in &call.defaults {
@@ -1230,6 +1244,16 @@ impl<'p> Nodes<'_, 'p> {
     }
 }
 
+/// The value behind the conversions around it, and behind a test for `null`.
+pub(super) fn behind(body: &Body, mut id: ExprId) -> ExprId {
+    while let ExprKind::Convert { operand: inner, .. } | ExprKind::Narrow(inner) =
+        &body.expr(id).kind
+    {
+        id = *inner;
+    }
+    id
+}
+
 const BATCHES: &str = "batches";
 
 /// Whether an operation of this name makes a stream (§18.7).
@@ -1247,7 +1271,21 @@ enum Does {
     Changes,
 }
 
-fn is_function(types: &Types, ty: Ty) -> bool {
+/// The type by which functions and streams are listed that are used as values:
+/// that of the value where it is not `null`. `None` if an error is in it, for
+/// that would be one type with every other that has one.
+pub(super) fn type_of_value(types: &Types, ty: Ty) -> Option<TypeId> {
+    let ty = types.without_null(ty);
+    (!types.has_error(ty)).then(|| types.try_identity(ty))?
+}
+
+/// Whether this is the type of a stream, or of one that can be `null`.
+pub(super) fn is_stream(types: &Types, ty: Ty) -> bool {
+    let ty = types.resolve(types.without_null(ty));
+    matches!(types.kind(ty), TyKind::Stream(_))
+}
+
+pub(super) fn is_function(types: &Types, ty: Ty) -> bool {
     matches!(types.kind(types.resolve(ty)), TyKind::Function(..))
 }
 

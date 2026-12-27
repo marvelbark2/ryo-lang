@@ -7,7 +7,7 @@
 mod make;
 mod model;
 
-use crate::errors::written;
+use super::rules::agree;
 use make::{Built, build};
 use model::{By, E, Error, Function, H, Pat, S, Source, Which};
 use std::fmt::Write;
@@ -506,22 +506,14 @@ fn the_sets_are_those_of_the_model() {
     });
 }
 
-/// What is written is what the model says, and is a part of the set.
+/// Who turns callers away is what the rules say, for programs like these.
 #[test]
-fn what_is_written_is_that_of_the_model() {
-    each_program("written", 2_000, |source, _| {
+fn who_refuses_follows_the_rules() {
+    each_program("refusals", 1_000, |source, _| {
         let built = build(source, &in_order(source));
-        let calls = built.made.calls();
-        let sets = found(source, &built);
-        sets.into_iter().find_map(|(which, (whole, _))| {
-            let own = built.set(&written(&calls, built.body(which)));
-            let expected = model::written(source, which);
-            if own != expected {
-                return Some(format!("{which:?} has {own:?}, not {expected:?}"));
-            }
-            let is_part = own.is_subset(&whole);
-            (!is_part).then(|| format!("{which:?} has {own:?} written, and throws {whole:?}"))
-        })
+        // It panics where they differ.
+        agree(&built.made.calls());
+        None
     });
 }
 

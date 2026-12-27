@@ -10,11 +10,11 @@ use crate::hir::{
     Arg, ArgParam, ArgValue, Arm, Block, BodyBuilder, BodyId, BodyKind, BodyOwner, Branch, Call,
     CallForm, Callee, ClientDecl, ClientFnDecl, ContextDecl, ContextRef, Conversion, DefKind,
     ErrorSet, ExprId, ExprKind, FieldPat, FunctionDecl, GivenJob, GroupDecl, GroupMember, Handler,
-    HeaderPart, Implementation, ItRole, JobDecl, LibraryEntry, Literal, LiteralKind, LocalId,
-    LocalOrigin, ModuleFile, ModuleId, NameRef, OptionDecl, Otherwise, Over, Parent, PartKind,
-    PatId, PatKind, PatLiteral, Place, PlaceRoot, Program, ProgramBuilder, ResultConversion,
-    ResultRow, RouteDecl, RouteParam, RoutePath, Segment, SiteKind, StmtId, StmtKind, Subject,
-    TestDecl, TypeDecl, Verb, Visibility,
+    HeaderPart, Implementation, ItRole, JobDecl, LetDecl, LibraryEntry, Literal, LiteralKind,
+    LocalId, LocalOrigin, ModuleFile, ModuleId, NameRef, OptionDecl, Otherwise, Over, Parent,
+    PartKind, PatId, PatKind, PatLiteral, Place, PlaceRoot, Program, ProgramBuilder,
+    ResultConversion, ResultRow, RouteDecl, RouteParam, RoutePath, Segment, SiteKind, StmtId,
+    StmtKind, Subject, TestDecl, TypeDecl, Verb, Visibility,
 };
 use crate::ty::{
     CaseDecl, Column, ColumnKind, Contents, DeclKind, DefId, EntryRef, ErrorDecl, Field, Invariant,
@@ -358,6 +358,23 @@ impl World {
         self.types().declared(def, &[])
     }
 
+    /// `type Name = { … }`, where a field has the type itself.
+    pub(super) fn alias_to_itself(
+        &mut self,
+        name: &str,
+        fields: impl FnOnce(&mut World, Ty) -> Vec<Field>,
+    ) -> Ty {
+        let def = self.define(name);
+        self.types().declare(def, DeclKind::Alias, name, &[]);
+        let own = self.types().declared(def, &[]);
+        let fields = fields(self, own);
+        let record = self.types().record(&fields);
+        self.types().set_contents(def, Contents::Alias(record));
+        let parts = vec![self.part(PartKind::Alias, None, Some(record))];
+        self.p.set_kind(def, DefKind::Type(TypeDecl { parts }));
+        own
+    }
+
     /// An enum with one case, which has these fields.
     pub(super) fn choice(&mut self, name: &str, fields: &[Field]) -> Ty {
         let def = self.define(name);
@@ -375,6 +392,80 @@ impl World {
         };
         self.types().set_contents(def, Contents::Enum(vec![case]));
         self.p.set_kind(def, DefKind::Enum(TypeDecl { parts }));
+        self.types().declared(def, &[])
+    }
+
+    /// `type Name<T> { … }`, or an enum with one case like that. `fields` gets the
+    /// declaration and its `T`.
+    pub(super) fn generic_type(
+        &mut self,
+        kind: DeclKind,
+        name: &str,
+        fields: impl FnOnce(&mut World, DefId, Ty) -> Vec<Field>,
+    ) -> DefId {
+        let def = self.define(name);
+        self.types().declare(def, kind, name, &["T"]);
+        let own = self.types().decl_param(def, 0);
+        let fields = fields(self, def, own);
+        let (param, only) = (self.p.name("T"), self.p.name("only"));
+        let mut parts = vec![self.part(PartKind::TypeParam, Some(param), None)];
+        let case = (kind == DeclKind::Enum).then_some(0);
+        if case.is_some() {
+            parts.push(self.part(PartKind::Case, Some(only), None));
+        }
+        let of = |field: &Field| {
+            let kind = PartKind::Field(case);
+            self.part(kind, Some(field.name), Some(field.ty))
+        };
+        parts.extend(fields.iter().map(of));
+        let fields = self.types().record(&fields);
+        let (contents, kind) = match case {
+            Some(_) => {
+                let case = CaseDecl {
+                    name: only,
+                    payload: fields,
+                };
+                (
+                    Contents::Enum(vec![case]),
+                    DefKind::Enum(TypeDecl { parts }),
+                )
+            }
+            None => {
+                let record = RecordDecl {
+                    fields,
+                    invariants: Vec::new(),
+                };
+                (Contents::Record(record), DefKind::Type(TypeDecl { parts }))
+            }
+        };
+        self.types().set_contents(def, contents);
+        self.p.set_kind(def, kind);
+        def
+    }
+
+    /// `type Name { …, require … }`.
+    pub(super) fn record_with_line(&mut self, name: &str, fields: &[Field]) -> Ty {
+        let def = self.define(name);
+        self.types().declare(def, DeclKind::Record, name, &[]);
+        let site = self.p.site(def, SiteKind::Invariant, self.span);
+        let of = |field: &Field| {
+            let kind = PartKind::Field(None);
+            self.part(kind, Some(field.name), Some(field.ty))
+        };
+        let mut parts: Vec<HeaderPart> = fields.iter().map(of).collect();
+        parts.push(self.part(PartKind::Invariant, None, None));
+        let invariant = Invariant {
+            site,
+            message: "it does not hold".into(),
+        };
+        let record = RecordDecl {
+            fields: self.types().record(fields),
+            invariants: vec![invariant],
+        };
+        self.types().set_contents(def, Contents::Record(record));
+        self.p.set_kind(def, DefKind::Type(TypeDecl { parts }));
+        let owner = BodyOwner::Site(site);
+        self.body(owner, BodyKind::Invariant, &[], Ty::BOOL, |d| d.yes());
         self.types().declared(def, &[])
     }
 
@@ -576,6 +667,43 @@ impl World {
         });
     }
 
+    /// The body of a default that names these parameters before its own, by their
+    /// numbers.
+    pub(super) fn default_after(
+        &mut self,
+        site: SiteId,
+        ty: Ty,
+        before: &[(u32, Ty)],
+        draw: impl FnOnce(&mut Draw<'_>) -> ExprId,
+    ) {
+        self.default(site, ty, |d| {
+            for &(n, ty) in before {
+                let name = d.w.p.name("p");
+                let local = d.b.param(name, ty, d.w.span, LocalOrigin::Earlier(n));
+                d.params.push(local);
+            }
+            draw(d)
+        });
+    }
+
+    /// `let name = …` outside of all functions.
+    pub(super) fn top(
+        &mut self,
+        name: &str,
+        ty: Ty,
+        draw: impl FnOnce(&mut Draw<'_>) -> ExprId,
+    ) -> DefId {
+        let def = self.define(name);
+        let decl = LetDecl {
+            written: None,
+            ty: Some(ty),
+            order: None,
+        };
+        self.p.set_kind(def, DefKind::Let(decl));
+        self.body(BodyOwner::Def(def), BodyKind::Let, &[], ty, draw);
+        def
+    }
+
     /// The header of a function, of which the last parameters have defaults.
     pub(super) fn header(
         &mut self,
@@ -592,22 +720,22 @@ impl World {
         self.p.set_kind(def, DefKind::Function(decl));
     }
 
-    /// `fn name<T>(x: T) -> int` with a body for each of these types, which gets
-    /// its number.
-    pub(super) fn generic(
+    /// Declares `fn name<T>(x: T, …) -> int`: `more` says which parameters there are
+    /// for `T`, and which has a default.
+    fn generic_header(
         &mut self,
-        name: &str,
-        args: &[Ty],
-        draw: impl Fn(&mut Draw<'_>, usize) -> ExprId,
-    ) -> DefId {
-        let def = self.define(name);
+        def: DefId,
+        more: impl FnOnce(&mut World, Ty) -> (Vec<(&'static str, Ty)>, Vec<SiteId>),
+    ) -> Ty {
         let param = TypeParam {
             owner: ParamOwner::Def(def),
             index: 0,
             name: self.p.name("T"),
         };
         let own = self.types().param(param);
-        let mut signature = self.signature(&[("x", own)], &[], Ty::INT);
+        let (more, sites) = more(self, own);
+        let params: Vec<(&str, Ty)> = [("x", own)].into_iter().chain(more).collect();
+        let mut signature = self.signature(&params, &sites, Ty::INT);
         let name = self.name("T");
         signature.type_params = vec![TypeParamDecl { name, bound: None }];
         signature.result = ResultType::Written(TypeRef {
@@ -619,11 +747,50 @@ impl World {
             component: false,
         };
         self.p.set_kind(def, DefKind::Function(decl));
+        own
+    }
+
+    /// `fn name<T>(x: T) -> int` with a body for each of these types, which gets
+    /// its number.
+    pub(super) fn generic(
+        &mut self,
+        name: &str,
+        args: &[Ty],
+        draw: impl Fn(&mut Draw<'_>, usize) -> ExprId,
+    ) -> DefId {
+        let def = self.define(name);
+        self.generic_header(def, |_, _| (Vec::new(), Vec::new()));
         for (n, &arg) in args.iter().enumerate() {
             let owner = BodyOwner::Def(def);
             self.body(owner, BodyKind::Function, &[arg], Ty::INT, |d| {
                 d.take(&[("x", arg)]);
                 draw(d, n)
+            });
+        }
+        def
+    }
+
+    /// `fn name<T>(x: T, g: … = …) -> int` with a body for each of these types, and
+    /// with one body of the default for all of them. `of` says which type `g` has.
+    pub(super) fn generic_with_default(
+        &mut self,
+        name: &str,
+        args: &[Ty],
+        of: impl Fn(&mut World, Ty) -> Ty,
+        default: impl FnOnce(&mut Draw<'_>, Ty) -> ExprId,
+        draw: impl Fn(&mut Draw<'_>) -> ExprId,
+    ) -> DefId {
+        let def = self.define(name);
+        let site = self.p.site(def, SiteKind::ParamDefault(1), self.span);
+        let own = self.generic_header(def, |w, own| (vec![("g", of(w, own))], vec![site]));
+        let given = of(self, own);
+        self.default(site, given, |d| default(d, own));
+        for &arg in args {
+            let given = of(self, arg);
+            let owner = BodyOwner::Def(def);
+            self.body(owner, BodyKind::Function, &[arg], Ty::INT, |d| {
+                d.take(&[("x", arg), ("g", given)]);
+                draw(d)
             });
         }
         def
@@ -931,17 +1098,19 @@ impl World {
         entry
     }
 
-    /// One without parameters that is written in Ryo.
+    /// One with these parameters that is written in Ryo.
     pub(super) fn written_entry(
         &mut self,
         part: &str,
         name: &str,
+        params: &[(&str, Ty)],
         draw: impl FnOnce(&mut Draw<'_>) -> ExprId,
     ) -> EntryRef {
-        let entry = self.plain(part, name, &[], &[], Ty::INT);
+        let types: Vec<Ty> = params.iter().map(|&(_, ty)| ty).collect();
+        let entry = self.plain(part, name, &[], &types, Ty::INT);
         let def = self.define_in(Parent::Library(entry.part), Some(name));
-        self.function_at(def, &[], Ty::INT, draw);
-        let signature = self.signature(&[], &[], Ty::INT);
+        self.function_at(def, params, Ty::INT, draw);
+        let signature = self.signature(params, &[], Ty::INT);
         let implementation = Implementation::Prelude {
             function: Some(def),
         };
@@ -1388,6 +1557,32 @@ impl Draw<'_> {
         self.expr(ty, ExprKind::Name(NameRef::Context(ContextRef::Def(def))))
     }
 
+    /// The value of a [`World::top`].
+    pub(super) fn of_top(&mut self, def: DefId) -> ExprId {
+        let DefKind::Let(decl) = &self.w.p.program().def(def).kind else {
+            panic!("it is no `let`");
+        };
+        let ty = decl.ty.expect("its type is known");
+        self.expr(ty, ExprKind::Name(NameRef::Let(def)))
+    }
+
+    /// Names a library function without type parameters.
+    pub(super) fn named_entry(&mut self, entry: EntryRef, ty: Ty) -> ExprId {
+        let type_args = Vec::new();
+        self.expr(ty, ExprKind::Name(NameRef::Entry { entry, type_args }))
+    }
+
+    /// `if true { then } else { other }`.
+    pub(super) fn either(&mut self, then: ExprId, other: ExprId) -> ExprId {
+        let ty = self.ty(then);
+        let kind = ExprKind::If {
+            cond: self.yes(),
+            then,
+            otherwise: Some(other),
+        };
+        self.expr(ty, kind)
+    }
+
     /// `req`.
     pub(super) fn request(&mut self) -> ExprId {
         let ty = self.w.lib_ty("Request", &[]);
@@ -1501,6 +1696,11 @@ impl Draw<'_> {
 
     /// `stream(int, function)`.
     pub(super) fn stream_of(&mut self, function: ExprId) -> ExprId {
+        self.stream_with(Ty::INT, function)
+    }
+
+    /// `stream(item, function)`.
+    pub(super) fn stream_with(&mut self, item: Ty, function: ExprId) -> ExprId {
         let entry = self.w.entry("stream", "stream", &[], &["T"], |w, own| {
             let sink = w.lib_ty("Sink", own);
             let body = w.types().function(&[sink], Ty::INT);
@@ -1508,9 +1708,9 @@ impl Draw<'_> {
             (vec![ParamForm::Type(0), ParamForm::Value(body)], result)
         });
         let span = self.w.span;
-        let item = ArgValue::Type(TypeRef { ty: Ty::INT, span });
-        let ty = self.w.types().stream(Ty::INT);
-        self.library(entry, &[Ty::INT], vec![item, ArgValue::Expr(function)], ty)
+        let given = ArgValue::Type(TypeRef { ty: item, span });
+        let ty = self.w.types().stream(item);
+        self.library(entry, &[item], vec![given, ArgValue::Expr(function)], ty)
     }
 
     /// `stream(int) { out => … }`: `draw` gets the sink.

@@ -190,6 +190,25 @@ fn a_name_throws_like_a_call() {
     w.finish().have(&[(names, "A"), (has_lambda, "A | A")]);
 }
 
+/// So does the name of an entry that makes a stream of others, which runs what it is
+/// given only when somebody reads that.
+#[test]
+fn the_name_of_what_maps_a_stream_throws_like_a_call() {
+    let mut w = World::new();
+    let [a] = w.errors(["A"]);
+    let numbers = w.types().stream(Ty::INT);
+    let step = w.types().function(&[Ty::INT], Ty::INT);
+    let maps = w.types().function(&[numbers, step], numbers);
+    let map = w.plain("streams", "map", &[a], &[numbers, step], numbers);
+    let names = w.function("names", &[], maps, |d| d.named_entry(map, maps));
+    let through = w.function("through", &[("all", numbers)], numbers, |d| {
+        let (all, step) = (d.param(0), d.lambda(&[("n", Ty::INT)], |d, _| d.int()));
+        let args = vec![ArgValue::Expr(all), ArgValue::Expr(step)];
+        d.library(map, &[], args, numbers)
+    });
+    w.finish().have(&[(names, "A"), (through, "A | -")]);
+}
+
 /// A job that is called runs at once. One that is given to `enqueue` runs later
 /// and throws to nobody here (§22.1(2)).
 #[test]
