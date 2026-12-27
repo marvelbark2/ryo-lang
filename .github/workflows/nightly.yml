@@ -9,10 +9,9 @@
 # by hand (workflow_dispatch).
 #
 # What exists today, stated plainly:
-# - Fuzzing: no fuzz target exists in the new workspace yet (the 0.1 targets
-#   in legacy/fuzz are frozen with it). The discovery job lists every
-#   cargo-fuzz package under fuzz/ and reports the count, zero today; the
-#   fuzz matrix runs once there is at least one target.
+# - Fuzzing: the discovery job lists the targets of every cargo-fuzz package
+#   under fuzz/, and the fuzz matrix runs each of them. The 0.1 targets in
+#   legacy/fuzz are frozen with it.
 # - Long runs: every test including those marked #[ignore], with property
 #   tests at LONG_PROPTEST_CASES cases.
 

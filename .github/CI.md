@@ -207,7 +207,7 @@ AUTOBAHN=/path/to/wstest .github/scripts/gate.sh autobahn
 | Coverage (cargo-llvm-cov, 70%) | dropped: 1.0 measures rule coverage of the conformance suite (plan ch. 6.1), which T-CF-01 starts |
 | Security Audit | `gate.yml` audit, for both workspaces |
 | cargo-deny | `gate.yml` deny, for both workspaces |
-| Fuzz targets build-smoke | `nightly.yml` fuzz, for the new workspace's targets (none yet); the 0.1 targets are frozen with `legacy/` |
+| Fuzz targets build-smoke | `nightly.yml` fuzz, for each target of the packages under `fuzz/`; the 0.1 targets are frozen with `legacy/` |
 | Load-smoke | dropped: a 0.1 measurement; T-G-04 records the 0.1 baseline and T-PF-01 the 1.0 measurements |
 | Regression bench | only partly carried: `bench.yml` runs the benchmarks on the fixed runner (OD-2) and stores the results, but does not yet compare them with a baseline as the 0.1 job compared a pull request with `main` (see "Benchmarks: what is not implemented yet") |
 | Ignored Tests Report | `nightly.yml` long, which runs the `#[ignore]`d tests |

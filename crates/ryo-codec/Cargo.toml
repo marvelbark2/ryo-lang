@@ -31,3 +31,9 @@ harness = false
 [[bench]]
 name = "json"
 harness = false
+
+# The Bench line of T-CD-03, with criterion: a form of 16 MiB, cut into its
+# parts at 1 GiB/s or more.
+[[bench]]
+name = "multipart"
+harness = false
