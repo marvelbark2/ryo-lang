@@ -152,8 +152,9 @@ use standard::Standard;
 /// What names are resolved in.
 #[derive(Debug, Clone, Copy)]
 pub struct Input<'a> {
-    /// The packages of the program with their files. A [`PackageId`] follows
-    /// the order here, and [`Dependency::package`] counts it.
+    /// The packages of the program with their files, the application first: the
+    /// order between packages (`toplevel::order`) relies on it. A [`PackageId`]
+    /// follows the order here, and [`Dependency::package`] counts it.
     ///
     /// [`PackageId`]: crate::hir::PackageId
     /// [`Dependency::package`]: crate::package::Dependency::package
