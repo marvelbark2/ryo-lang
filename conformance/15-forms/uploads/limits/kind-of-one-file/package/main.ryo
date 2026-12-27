@@ -1,0 +1,6 @@
+type Find {
+  chart: Upload
+  require ["image/gif", "image/png"].contains(chart.media) else "a picture is needed"
+}
+
+post "/finds" (input: Find) with { public: true } { input.chart.size }

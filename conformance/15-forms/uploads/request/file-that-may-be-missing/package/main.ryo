@@ -1,0 +1,3 @@
+type Find { name: str, chart?: Upload, photo: Upload? }
+
+post "/finds" (input: Find) with { public: true } { input.name }

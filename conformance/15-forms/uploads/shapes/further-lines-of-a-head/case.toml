@@ -1,0 +1,9 @@
+# The length in the head is wrong, and the delimiter alone decides where the file ends.
+kind = "script"
+title = "a part may say more about itself than a form asks for"
+rules = ["R-12.4-5"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\nContent-Length: 99\r\nX-Place: bay\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt abc"' } }

@@ -1,0 +1,13 @@
+kind = "script"
+title = "the second way to write a name counts for nothing"
+rules = ["R-15.5-2", "R-15.5-1"]
+issues = ["SFI-587", "SFI-372"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"; filename*=UTF-8''r%C3%A9cif.txt\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt"' } }
+
+# Alone it makes no file of the part, which is then a text.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename*=UTF-8''r%C3%A9cif.txt\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"chart","code":"type","message":"{{*}}"}]}' } }

@@ -1,0 +1,18 @@
+kind = "script"
+title = "a nullable and an optional file need not be sent"
+rules = ["R-12.4-7", "R-15.5-1", "R-15.4-3"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"-1 -1"' } }
+
+# Left empty in the browser.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--edge\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"-1 -1"' } }
+
+# Sent, one of them without content.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\n\r\n--edge\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"0 3"' } }

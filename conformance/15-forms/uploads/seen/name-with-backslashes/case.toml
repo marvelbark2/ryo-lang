@@ -1,0 +1,14 @@
+# Neither the folder is cut off nor `\n` or `\r` read as the end of a line.
+kind = "script"
+title = "a backslash that stands before anything but a quote is part of the name"
+rules = ["R-15.5-2", "R-15.5-3"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"C:\\new\\charts\\reef.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"C:\\new\\charts\\reef.txt"' } }
+
+# Two in a row stay two.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"\\\\host\\share\\reef.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"\\\\host\\share\\reef.txt"' } }

@@ -1,0 +1,8 @@
+# They are sent in the other order.
+kind = "script"
+title = "each file goes to the field that its part names"
+rules = ["R-15.5-1", "R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"b.png\"\r\nContent-Type: image/png\r\n\r\nb\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"a.txt b.png"' } }

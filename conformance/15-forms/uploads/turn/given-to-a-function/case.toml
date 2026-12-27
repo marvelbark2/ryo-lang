@@ -1,0 +1,7 @@
+kind = "script"
+title = "a function may take a file and give one back"
+rules = ["R-15.5-2"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"left\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nnorth\r\n--edge\r\nContent-Disposition: form-data; name=\"right\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nsea\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"b.txt sea"' } }

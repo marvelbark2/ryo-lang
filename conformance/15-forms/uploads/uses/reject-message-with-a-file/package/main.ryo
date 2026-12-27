@@ -1,0 +1,5 @@
+type Found { place: str, chart: Upload }
+
+let finds = broadcast(Found)
+
+pub fn listen() -> stream<Found> { finds.subscribe() }

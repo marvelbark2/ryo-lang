@@ -1,0 +1,11 @@
+kind = "script"
+title = "a page can replace a file by a form that posts"
+rules = ["R-15.6-P1", "R-15.5-1", "R-12.4-T1-5"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"new reef.txt"' } }
+
+[[step]]
+request = { method = "POST", target = "/finds?_method=put", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"changed reef.txt"' } }

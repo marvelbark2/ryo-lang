@@ -1,0 +1,11 @@
+kind = "script"
+title = "a file is still there in a block for after the commit"
+rules = ["R-15.5-4", "R-19.6-1", "R-12.5-12", "R-11.3-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '3' } }
+
+[[step]]
+request = { target = "/seen" }
+expect = { status = 200, body = { json = '"abc"' } }

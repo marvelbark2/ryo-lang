@@ -1,0 +1,7 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true, transaction: false } {
+  input.chart.save("first.txt")
+  input.chart.save("second.txt")
+  [storage.read("first.txt").text(), storage.read("second.txt").text(), input.chart.bytes().text()]
+}

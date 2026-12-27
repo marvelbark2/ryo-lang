@@ -1,0 +1,13 @@
+# The files hold 9,999 and 10,000 empty parts named `a` before the one with the chart.
+kind = "script"
+title = "a form with a file may have ten thousand parts and no more"
+rules = ["R-12.4-5", "R-15.5-4", "R-15.4-6"]
+issues = ["SFI-586"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text_file = "most.txt" } }
+expect = { status = 200, body = { json = '3' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text_file = "too-many.txt" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

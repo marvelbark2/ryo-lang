@@ -1,0 +1,7 @@
+kind = "script"
+title = "a file may belong to a record that lies in another"
+rules = ["R-15.4-1", "R-15.5-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"cover.scan.file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"cover.scan.depth\"\r\n\r\n7\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"bay: a.txt, 7"' } }

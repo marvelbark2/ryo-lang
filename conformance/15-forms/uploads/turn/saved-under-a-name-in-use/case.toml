@@ -1,0 +1,17 @@
+kind = "script"
+title = "a file that is saved replaces the one of its name as a whole"
+rules = ["R-26.12-T1-1", "R-15.5-2"]
+issues = ["SFI-178"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\ncalm sea\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '8' } }
+
+# A shorter one.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '3' } }
+
+[[step]]
+request = { target = "/last" }
+expect = { status = 200, body = { json = '"abc"' } }

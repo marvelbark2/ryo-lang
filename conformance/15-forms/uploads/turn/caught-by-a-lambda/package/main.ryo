@@ -1,0 +1,6 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } {
+  let read = () => input.chart.bytes().text()
+  [read(), read()]
+}

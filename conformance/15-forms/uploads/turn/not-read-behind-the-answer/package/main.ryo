@@ -1,0 +1,11 @@
+type Find { chart: Upload }
+
+table Kept { words: str }
+
+post "/finds" (input: Find) with { public: true } {
+  after_response {
+    if input.chart.bytes().len() == 3 { Kept.insert({ words: "found" }) }
+  }
+  after_response { Kept.insert({ words: "looked" }) }
+  input.chart.size
+}

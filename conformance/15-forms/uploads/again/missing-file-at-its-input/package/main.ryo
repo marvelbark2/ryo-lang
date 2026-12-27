@@ -1,0 +1,10 @@
+type Find { chart: Upload, photo: Upload? }
+
+fn Again(form: Form<Find>) -> html {
+  <form method="post" action="/finds" enctype="multipart/form-data">
+    <Field form={form} name="chart" label="Chart" type="file" />
+    <Field form={form} name="photo" label="Photo" type="file" />
+  </form>
+}
+
+post "/finds" (input: Find) with { public: true, invalid: Again } { input.chart.size }

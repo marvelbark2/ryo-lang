@@ -1,0 +1,15 @@
+kind = "script"
+title = "a request without a file gets none of the one before"
+rules = ["R-15.5-4", "R-11.3-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt"' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"none"' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"cape.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"cape.txt"' } }

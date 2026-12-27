@@ -1,0 +1,8 @@
+# The mistake is at 1:22: the type of the field.
+kind = "reject"
+title = "an error does not carry a file to the client"
+rules = ["R-6.1-2", "R-6.1-T1-3"]
+issues = ["SFI-330"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

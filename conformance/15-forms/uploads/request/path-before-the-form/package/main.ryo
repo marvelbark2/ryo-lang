@@ -1,0 +1,3 @@
+type Find { chart: Upload }
+
+put "/finds/{find}" (find: int, input: Find) with { public: true } { find + input.chart.size }

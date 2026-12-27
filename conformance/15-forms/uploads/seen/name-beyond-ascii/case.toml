@@ -1,0 +1,8 @@
+kind = "script"
+title = "the name of a file may be written in any script"
+rules = ["R-15.5-2", "R-15.5-3"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"récif 海図 🐚.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"récif 海図 🐚.txt"' } }

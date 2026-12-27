@@ -1,0 +1,3 @@
+type Find { chart: Upload, photo: Upload }
+
+post "/finds" (input: Find) with { public: true } { "{input.chart.size} {crypto.sha256(input.chart.bytes()).hex()} {input.photo.bytes().text()}" }

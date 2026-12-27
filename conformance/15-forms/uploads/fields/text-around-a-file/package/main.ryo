@@ -1,0 +1,3 @@
+type Find { north: str, chart: Upload, south: str }
+
+post "/finds" (input: Find) with { public: true } { "{input.north}, {input.chart.size}, {input.south}" }

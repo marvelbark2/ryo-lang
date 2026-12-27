@@ -1,0 +1,1 @@
+fn Shown(chart: Upload) -> html { <p>{chart.filename}</p> }

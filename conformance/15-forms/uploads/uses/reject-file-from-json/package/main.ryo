@@ -1,0 +1,3 @@
+type Find { depth: int, chart: Upload }
+
+pub fn depth(value: json) -> int { value.decode(Find).depth }

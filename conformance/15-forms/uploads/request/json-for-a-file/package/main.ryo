@@ -1,0 +1,7 @@
+type Find { name: str, chart: Upload }
+
+type Note { name: str }
+
+post "/finds" (input: Find) with { public: true } { input.name }
+
+post "/notes" (input: Note) with { public: true } { input.name }

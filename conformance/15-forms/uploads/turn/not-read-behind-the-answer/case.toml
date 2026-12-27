@@ -1,0 +1,13 @@
+# How the reading fails is not said, and nothing is asserted of it. It cannot find the three bytes.
+# The row of the second block shows that such blocks have run.
+kind = "script"
+title = "the content of a file is gone once the answer is complete"
+rules = ["R-15.5-4", "R-19.6-2", "R-11.3-T1-1", "R-11.3-T1-7", "R-12.5-14"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '3' } }
+
+[[step]]
+expect_table = { table = "kept", rows = [{ words = "looked" }] }

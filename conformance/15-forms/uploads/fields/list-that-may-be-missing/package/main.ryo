@@ -1,0 +1,3 @@
+type Find { charts: [Upload] = [], photos: [Upload]? }
+
+post "/finds" (input: Find) with { public: true } { "{input.charts.len()} {input.photos?.len() ?? -1}" }

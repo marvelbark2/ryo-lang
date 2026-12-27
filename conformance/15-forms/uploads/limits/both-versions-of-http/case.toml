@@ -1,0 +1,20 @@
+# They tell the length of a body in different ways, and one of them need not tell it beforehand.
+kind = "script"
+title = "the limit holds in both versions of HTTP"
+rules = ["R-15.5-4", "R-12.8-T1-6", "R-12.5-3"]
+
+[[step]]
+request = { method = "POST", target = "/finds", version = "1.1", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '85' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", version = "1.1", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge--\r\n" } }
+expect = { status = 413, body = { json = '{"type":"urn:ryo:error:payload_too_large","title":"payload too large","status":413,"instance":"urn:ryo:request:{{*}}","limit":200}' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", version = "2", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '85' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", version = "2", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge--\r\n" } }
+expect = { status = 413, body = { json = '{"type":"urn:ryo:error:payload_too_large","title":"payload too large","status":413,"instance":"urn:ryo:request:{{*}}","limit":200}' } }

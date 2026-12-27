@@ -1,0 +1,8 @@
+type Find { chart: Upload }
+
+get "/last" with { public: true } { storage.read("last.txt").text() }
+
+post "/finds" (input: Find) with { public: true } {
+  after_commit { input.chart.save("last.txt") }
+  input.chart.size
+}

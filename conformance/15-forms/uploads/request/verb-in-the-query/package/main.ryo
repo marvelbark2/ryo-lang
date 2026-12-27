@@ -1,0 +1,5 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } { "new {input.chart.filename}" }
+
+put "/finds" (input: Find) with { public: true } { "changed {input.chart.filename}" }

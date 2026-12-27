@@ -1,0 +1,10 @@
+type Find { chart: Upload }
+
+let seen = atom("".bytes())
+
+get "/seen" with { public: true } { seen.get().hex() }
+
+post "/finds" (input: Find) with { public: true, transaction: false } {
+  seen.set(input.chart.bytes())
+  input.chart.size
+}

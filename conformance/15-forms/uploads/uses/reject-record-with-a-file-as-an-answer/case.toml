@@ -1,0 +1,7 @@
+# The mistake is at 3:53: the result of the route.
+kind = "reject"
+title = "a route cannot send back what it got if a file is in it"
+rules = ["R-13.1-2", "R-6.1-1", "R-6.1-T1-3"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

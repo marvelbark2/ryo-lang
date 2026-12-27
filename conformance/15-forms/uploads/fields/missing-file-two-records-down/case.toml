@@ -1,0 +1,7 @@
+kind = "script"
+title = "a file that is missing further inside is named by its whole path"
+rules = ["R-24.6-1", "R-15.4-1", "R-24.6-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"cover.scan.depth\"\r\n\r\n7\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"cover.scan.file","code":"required","message":"{{*}}"}]}' } }

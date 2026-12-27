@@ -1,0 +1,9 @@
+# The chart repeats seven bytes, a line end and the first five of the delimiter, so that they meet
+# the end of a small buffer in every way. The delimiter behind it lies across byte 131,072 of the body.
+kind = "script"
+title = "a long file arrives whole though most of it looks like the start of a delimiter"
+rules = ["R-15.5-2", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text_file = "long.txt" } }
+expect = { status = 200, body = { json = '"130965 4d6aab82102a547eda817721b19c1645a3f20bca6ab8e78efef1aff889c1750a abc"' } }

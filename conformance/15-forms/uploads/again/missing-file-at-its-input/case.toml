@@ -1,0 +1,9 @@
+# Both inputs were left empty.
+kind = "script"
+title = "a file that is missing is told at its own input and asked for only where it is needed"
+rules = ["R-15.3-5", "R-15.3-2", "R-24.6-T1-1"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["accept", "text/html"], ["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--edge\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--edge--\r\n" } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<form method="post" action="/finds" enctype="multipart/form-data"><div class="field invalid"><label for="f-chart">Chart</label><input id="f-chart" name="chart" type="file" required aria-invalid="true"><p class="error">{{*}}</p></div><div class="field"><label for="f-photo">Photo</label><input id="f-photo" name="photo" type="file"></div></form>' } }

@@ -1,0 +1,8 @@
+kind = "script"
+title = "an input for several files says so behind what the type asks of it"
+rules = ["R-15.3-5", "R-14.5-2"]
+issues = ["SFI-181"]
+
+[[step]]
+request = { target = "/finds" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<div class="field"><label for="f-charts">Charts</label><input id="f-charts" name="charts" type="file" required multiple></div>' } }

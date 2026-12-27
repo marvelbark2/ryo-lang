@@ -1,0 +1,8 @@
+# In the middle of a line, behind a line end of one character, cut short, in capitals, behind a blank.
+kind = "script"
+title = "what only looks like the end of a part stays in the file"
+rules = ["R-15.5-2", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na--edge\n--edge\r\r\n--edg\r\n-edge\r\n--EDGE--\r\n --edge\r\nx--edge--b\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"612d2d656467650a2d2d656467650d0d0a2d2d6564670d0a2d656467650d0a2d2d454447452d2d0d0a202d2d656467650d0a782d2d656467652d2d62"' } }

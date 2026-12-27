@@ -1,0 +1,7 @@
+type Scan { depth: int, file: Upload }
+
+type Cover { scan: Scan }
+
+type Find { name: str, cover: Cover }
+
+post "/finds" (input: Find) with { public: true } { "{input.name}: {input.cover.scan.file.filename}, {input.cover.scan.depth}" }

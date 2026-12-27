@@ -1,0 +1,14 @@
+kind = "script"
+title = "the name of a file has to be UTF-8"
+rules = ["R-12.4-5", "R-13.6-T1-5", "R-15.4-P1"]
+issues = ["SFI-587"]
+
+# The same name in UTF-8.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"récif.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '3' } }
+
+# With the single byte E9 for its second letter.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { hex = "2d2d656467650d0a436f6e74656e742d446973706f736974696f6e3a20666f726d2d646174613b206e616d653d226368617274223b2066696c656e616d653d2272e96369662e747874220d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a0d0a6162630d0a2d2d656467652d2d0d0a" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

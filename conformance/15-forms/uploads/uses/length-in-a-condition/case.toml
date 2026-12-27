@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a condition of a type may ask how long a file is"
+rules = ["R-5.4-6", "R-10.2-T1-11", "R-15.5-2"]

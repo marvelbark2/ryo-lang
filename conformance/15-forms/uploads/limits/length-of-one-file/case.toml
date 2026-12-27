@@ -1,0 +1,13 @@
+# There is no option for it. The answer is that of any broken condition.
+kind = "script"
+title = "a condition of the type can bound a single file"
+rules = ["R-5.4-6", "R-15.4-9", "R-24.6-T1-9", "R-15.5-2"]
+issues = ["SFI-373"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\ncoral\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '5' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\ncorals\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"the chart is too long"}]}' } }

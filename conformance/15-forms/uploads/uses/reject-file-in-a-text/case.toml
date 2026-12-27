@@ -1,0 +1,7 @@
+# The mistake is at 1:43: the hole.
+kind = "reject"
+title = "a file has no text that a string could show"
+rules = ["R-7.11-2", "R-15.5-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

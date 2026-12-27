@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a string can show what a file is called"
+rules = ["R-7.11-2", "R-15.5-2"]

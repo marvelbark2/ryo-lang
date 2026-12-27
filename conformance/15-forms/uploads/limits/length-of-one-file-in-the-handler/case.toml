@@ -1,0 +1,11 @@
+kind = "script"
+title = "a handler can refuse a file and name its field"
+rules = ["R-9.2-5", "R-9.5-1", "R-15.5-2", "R-24.6-T1-10"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\ncoral\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '5' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\ncorals\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"chart","code":"custom","message":"the chart is too long"}]}' } }

@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a table can have a column for the bytes of a file"
+rules = ["R-6.1-2", "R-17.2-1", "R-6.1-T1-3"]
+needs = ["database"]

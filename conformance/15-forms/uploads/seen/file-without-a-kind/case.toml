@@ -1,0 +1,8 @@
+# What the program reads as its kind is not said anywhere, so nothing is asserted of it.
+kind = "script"
+title = "a file of which the client does not say the kind is accepted"
+rules = ["R-15.5-1", "R-15.5-2"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\n\r\ncalm sea\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt calm sea"' } }

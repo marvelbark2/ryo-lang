@@ -1,0 +1,7 @@
+type Find { chart: Upload }
+
+group {
+  require req.header("x-diver") != null else Unauthorized()
+
+  post "/finds" (input: Find) { input.chart.size }
+}

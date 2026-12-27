@@ -1,0 +1,8 @@
+# The mistake is at 3:65: the member.
+kind = "reject"
+title = "a file has no member called name"
+rules = ["R-4.6-2", "R-15.5-2"]
+issues = ["SFI-443"]
+
+[expect]
+rejected_by = ["R-4.6-2"]

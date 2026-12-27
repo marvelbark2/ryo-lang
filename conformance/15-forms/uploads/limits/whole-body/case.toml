@@ -1,0 +1,13 @@
+kind = "script"
+title = "a form may have as many bytes as the route allows and not one more"
+rules = ["R-15.5-4", "R-12.8-T1-6", "R-12.5-3", "R-9.2-T1-7", "R-13.6-T1-5"]
+
+# 200 bytes, 85 of them in the file.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '85' } }
+
+# 201 bytes. The file alone would be far from the limit.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge--\r\n" } }
+expect = { status = 413, body = { json = '{"type":"urn:ryo:error:payload_too_large","title":"payload too large","status":413,"instance":"urn:ryo:request:{{*}}","limit":200}' } }

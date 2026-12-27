@@ -1,0 +1,14 @@
+type Find { name: str, chart: Upload }
+
+fn Again(form: Form<Find>) -> html {
+  <main>
+    <b>{form.value("name")}</b>
+    <b>{form.value("chart")}</b>
+    {for e in form.field_errors() { <i>{e.field}: {e.message}</i> }}
+  </main>
+}
+
+post "/finds" (input: Find) with { public: true, invalid: Again } {
+  require input.chart.size <= 5 else invalid("too long", "chart")
+  input.name
+}

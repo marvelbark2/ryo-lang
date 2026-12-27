@@ -1,0 +1,11 @@
+kind = "script"
+title = "a page can say what the handler has against a file"
+rules = ["R-15.3-3", "R-15.3-2", "R-15.2-T1-3", "R-15.2-T1-7", "R-9.2-5"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\ncorals\r\n--edge--\r\n" } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<main><b>bay</b><b></b><i>chart: too long</i></main>' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\ncoral\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"bay"' } }

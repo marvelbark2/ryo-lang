@@ -1,0 +1,9 @@
+# It has a name, so somebody chose it. Without one it would be a field left empty.
+kind = "script"
+title = "a file without content is a file all the same"
+rules = ["R-15.5-1", "R-15.5-2"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"blank.txt\"\r\nContent-Type: text/plain\r\n\r\n\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"blank.txt: 0 []"' } }

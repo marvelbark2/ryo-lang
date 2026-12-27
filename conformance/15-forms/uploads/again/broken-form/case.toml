@@ -1,0 +1,13 @@
+kind = "script"
+title = "a form that is cut off is not shown again"
+rules = ["R-13.6-T1-3", "R-13.6-T1-2", "R-15.3-2", "R-12.4-5"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nharbour\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<p>harbour</p>' } }
+
+# The same without its end.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nharbour\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n" } }
+expect = { status = 400, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<h1>400</h1>' } }

@@ -1,0 +1,7 @@
+kind = "script"
+title = "a body in parts that is no form is not looked at"
+rules = ["R-12.4-5", "R-9.2-T1-8"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/mixed; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 415, body = { json = '{"type":"urn:ryo:error:unsupported_media_type","title":"unsupported media type","status":415,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }

@@ -1,0 +1,6 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } {
+  let chart = input.chart
+  { hex: chart.bytes().hex(), kind: chart.media, long: chart.size, called: chart.filename }
+}

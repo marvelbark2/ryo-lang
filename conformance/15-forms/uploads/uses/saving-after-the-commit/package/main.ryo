@@ -1,0 +1,6 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } {
+  after_commit { input.chart.save("charts/last") }
+  "kept"
+}

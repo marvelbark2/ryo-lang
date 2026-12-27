@@ -1,0 +1,8 @@
+# The eight bytes are no text, and two of them are the end of a line.
+kind = "script"
+title = "what a handler learns of a file is its content, its length, its kind and its name"
+rules = ["R-15.5-1", "R-15.5-2", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { hex = "2d2d656467650d0a436f6e74656e742d446973706f736974696f6e3a20666f726d2d646174613b206e616d653d226368617274223b2066696c656e616d653d22726565662e706e67220d0a436f6e74656e742d547970653a20696d6167652f706e670d0a0d0a89504e470d0a1a0a0d0a2d2d656467652d2d0d0a" } }
+expect = { status = 200, body = { json = '{"hex":"89504e470d0a1a0a","kind":"image/png","long":8,"called":"reef.png"}' } }

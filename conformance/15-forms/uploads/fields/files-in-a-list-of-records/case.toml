@@ -1,0 +1,8 @@
+# The indices decide on the order, and those that nobody sent leave no gap.
+kind = "script"
+title = "the index in its key brings a file to its record"
+rules = ["R-15.4-1", "R-15.5-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"sheets.7.scan\"; filename=\"late.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"sheets.2.number\"\r\n\r\n12\r\n--edge\r\nContent-Disposition: form-data; name=\"sheets.7.number\"\r\n\r\n17\r\n--edge\r\nContent-Disposition: form-data; name=\"sheets.2.scan\"; filename=\"early.txt\"\r\nContent-Type: text/plain\r\n\r\nb\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '["12 early.txt","17 late.txt"]' } }

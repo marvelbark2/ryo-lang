@@ -1,0 +1,7 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } {
+  let first = input.chart.bytes().hex()
+  let second = input.chart.bytes().hex()
+  [first, second]
+}

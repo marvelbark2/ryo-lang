@@ -1,0 +1,7 @@
+# The mistake is at 3:68: the file among the arguments.
+kind = "reject"
+title = "what a page sends later on is not given a file"
+rules = ["R-14.7-1", "R-6.1-T1-3"]
+
+[expect]
+rejected_by = ["R-14.7-1"]

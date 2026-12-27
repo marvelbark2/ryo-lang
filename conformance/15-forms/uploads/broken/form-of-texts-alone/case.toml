@@ -1,0 +1,12 @@
+kind = "script"
+title = "a form without any file has to be whole as well"
+rules = ["R-12.4-5", "R-13.6-T1-5"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/notes", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\ncalm\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '{"text":"calm"}' } }
+
+[[step]]
+request = { method = "POST", target = "/notes", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\ncalm\r\n" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

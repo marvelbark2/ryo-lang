@@ -1,0 +1,8 @@
+kind = "script"
+title = "what is wrong with files and texts is told in the order of the type"
+rules = ["R-15.4-8", "R-24.6-4"]
+issues = ["SFI-365", "SFI-372"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nharbour\r\n--edge\r\nContent-Disposition: form-data; name=\"photo\"\r\n\r\nb.png\r\n--edge\r\nContent-Disposition: form-data; name=\"depth\"\r\n\r\ndeep\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"chart","code":"required","message":"{{*}}"},{"field":"depth","code":"type","message":"{{*}}"},{"field":"photo","code":"type","message":"{{*}}"},{"field":"name","code":"length","message":"{{*}}"}]}' } }

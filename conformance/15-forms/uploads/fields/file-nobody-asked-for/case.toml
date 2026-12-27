@@ -1,0 +1,8 @@
+# The record has no file at all and may be sent in this form nevertheless.
+kind = "script"
+title = "a file under a key that the type lacks is passed over"
+rules = ["R-15.4-6", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/notes", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nreef\r\n--edge\r\nContent-Disposition: form-data; name=\"text\"\r\n\r\ncalm\r\n--edge\r\nContent-Disposition: form-data; name=\"text.scan\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nreef\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '{"text":"calm"}' } }

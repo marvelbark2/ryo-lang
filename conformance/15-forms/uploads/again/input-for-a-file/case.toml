@@ -1,0 +1,12 @@
+kind = "script"
+title = "a form that comes back asks for its file as if there had been none"
+rules = ["R-15.3-5", "R-15.3-1", "R-15.3-2", "R-15.2-T1-1", "R-15.2-T1-3", "R-13.6-T1-2"]
+
+[[step]]
+request = { target = "/finds" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<form method="post" action="/finds" enctype="multipart/form-data"><div class="field"><label for="f-place">Place</label><input id="f-place" name="place" type="text" value="" required minlength="1" maxlength="4"></div><div class="field"><label for="f-chart">Chart</label><input id="f-chart" name="chart" type="file" required></div></form>' } }
+
+# The file was right, and the place too long.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"place\"\r\n\r\nharbour\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<form method="post" action="/finds" enctype="multipart/form-data"><div class="field invalid"><label for="f-place">Place</label><input id="f-place" name="place" type="text" value="harbour" required minlength="1" maxlength="4" aria-invalid="true"><p class="error">{{*}}</p></div><div class="field"><label for="f-chart">Chart</label><input id="f-chart" name="chart" type="file" required></div></form>' } }

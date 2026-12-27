@@ -1,0 +1,8 @@
+# The mistake is at 4:3: the call that saves.
+# R-19.4-1 says the same; by R-1.3-1 the row of section 10 is reported.
+kind = "reject"
+title = "a route with a transaction does not save a file in it"
+rules = ["R-10.4-T1-2", "R-19.4-1", "R-10.2-T1-12", "R-15.5-2"]
+
+[expect]
+rejected_by = ["R-10.4-T1-2"]

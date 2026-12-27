@@ -1,0 +1,9 @@
+# Even what would have been a part.
+kind = "script"
+title = "what stands behind the last delimiter is passed over"
+rules = ["R-12.4-5", "R-15.5-1"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\nand so on\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"late.txt\"\r\n\r\nz\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt abc"' } }

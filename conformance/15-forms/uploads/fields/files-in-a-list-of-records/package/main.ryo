@@ -1,0 +1,5 @@
+type Sheet { number: int, scan: Upload }
+
+type Find { sheets: [Sheet] }
+
+post "/finds" (input: Find) with { public: true } { input.sheets.map(s => "{s.number} {s.scan.filename}") }

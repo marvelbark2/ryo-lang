@@ -1,0 +1,9 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } {
+  let left = input.chart.stream()
+  let right = input.chart.stream()
+  let one = left.collect().map(piece => piece.hex()).join("")
+  let two = right.collect().map(piece => piece.hex()).join("")
+  [one, two, input.chart.bytes().hex()]
+}

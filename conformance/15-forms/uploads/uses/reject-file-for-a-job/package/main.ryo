@@ -1,0 +1,1 @@
+job measure(chart: Upload) { log.info("a chart came") }

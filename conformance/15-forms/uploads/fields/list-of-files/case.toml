@@ -1,0 +1,11 @@
+kind = "script"
+title = "a list has the files of its key in the order in which they came"
+rules = ["R-15.4-1", "R-15.5-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"place\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '["c.txt"]' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"place\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nb\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '["c.txt","a.txt","b.txt"]' } }

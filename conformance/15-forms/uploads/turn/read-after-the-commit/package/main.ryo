@@ -1,0 +1,10 @@
+type Find { chart: Upload }
+
+let seen = atom("nothing")
+
+get "/seen" with { public: true } { seen.get() }
+
+post "/finds" (input: Find) with { public: true } {
+  after_commit { seen.set(input.chart.bytes().text()) }
+  input.chart.size
+}

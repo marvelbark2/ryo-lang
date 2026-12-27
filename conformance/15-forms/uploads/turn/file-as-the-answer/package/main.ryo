@@ -1,0 +1,3 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } { download(input.chart.stream(), media: "text/plain") }

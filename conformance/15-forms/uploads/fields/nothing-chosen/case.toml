@@ -1,0 +1,10 @@
+# It is not a file of no bytes.
+kind = "script"
+title = "a file input that was left empty is a missing file"
+rules = ["R-15.4-3", "R-15.5-1", "R-24.6-T1-1"]
+issues = ["SFI-587"]
+
+# What a browser sends for it.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"chart","code":"required","message":"{{*}}"}]}' } }

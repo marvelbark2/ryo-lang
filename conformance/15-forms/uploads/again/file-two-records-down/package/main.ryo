@@ -1,0 +1,14 @@
+type Scan { depth: int, file: Upload }
+
+type Find { cover: Scan, back: Scan }
+
+fn Again(form: Form<Find>) -> html {
+  <main>
+    <b>{form.value("cover.depth")}</b>
+    <b>{form.value("cover.file")}</b>
+    <b>{form.value("back.depth")}</b>
+    {for e in form.field_errors() { <i>{e.field} {e.code}</i> }}
+  </main>
+}
+
+post "/finds" (input: Find) with { public: true, invalid: Again } { input.cover.depth }

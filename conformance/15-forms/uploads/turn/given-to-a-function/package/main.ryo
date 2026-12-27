@@ -1,0 +1,7 @@
+type Find { left: Upload, right: Upload }
+
+fn shorter(a: Upload, b: Upload) -> Upload { if a.size < b.size { a } else { b } }
+
+fn told(file: Upload) -> str { "{file.filename} {file.bytes().text()}" }
+
+post "/finds" (input: Find) with { public: true } { told(shorter(input.left, input.right)) }

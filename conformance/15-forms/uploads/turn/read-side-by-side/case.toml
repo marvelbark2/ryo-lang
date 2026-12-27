@@ -1,0 +1,7 @@
+kind = "script"
+title = "files that are read at the same time come back in their own order"
+rules = ["R-15.5-2", "R-11.6-7", "R-26.2-T1-16"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nb\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\ncc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","b","cc"]' } }

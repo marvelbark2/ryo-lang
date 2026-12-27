@@ -1,0 +1,7 @@
+kind = "script"
+title = "the kind of a file keeps the parameters that the client gave it"
+rules = ["R-15.5-3", "R-15.5-2"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.csv\"\r\nContent-Type: text/csv; charset=utf-8; header=present\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"text/csv; charset=utf-8; header=present"' } }

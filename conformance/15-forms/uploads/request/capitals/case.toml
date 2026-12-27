@@ -1,0 +1,8 @@
+kind = "script"
+title = "the kind of the request may be in capitals, and those of the boundary count"
+rules = ["R-12.4-5"]
+issues = ["SFI-393", "SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "Multipart/Form-Data; Boundary=Edge"]], body = { text = "--Edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\nb\r\n--Edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt a\r\n--edge--\r\nb"' } }

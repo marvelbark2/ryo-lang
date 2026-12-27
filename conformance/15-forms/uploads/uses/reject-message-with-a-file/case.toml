@@ -1,0 +1,8 @@
+# The mistake is at 3:23: the type of the messages.
+kind = "reject"
+title = "a file cannot be told to everybody who listens"
+rules = ["R-6.1-2", "R-16.6-1", "R-6.1-1"]
+issues = ["SFI-450"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

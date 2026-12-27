@@ -1,0 +1,3 @@
+kind = "accept"
+title = "there is JSON for the length of a file"
+rules = ["R-6.1-2", "R-26.7-T1-2", "R-6.1-T1-3"]

@@ -1,0 +1,7 @@
+type Find { name: str(1..4), chart: Upload }
+
+fn Sorry(error: Error) -> html { <h1>{error.status}</h1> }
+
+fn Again(form: Form<Find>) -> html { <p>{form.value("name")}</p> }
+
+post "/finds" (input: Find) with { public: true, invalid: Again, error_page: Sorry } { input.name }

@@ -1,0 +1,3 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } { "{req.body().len()} {input.chart.size}" }

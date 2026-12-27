@@ -1,0 +1,7 @@
+kind = "script"
+title = "a form can be filled from a record that leaves the file out"
+rules = ["R-15.2-T1-2", "R-15.2-T1-3", "R-15.3-5"]
+
+[[step]]
+request = { target = "/finds" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<form method="post" action="/finds" enctype="multipart/form-data"><div class="field"><label for="f-place">Place</label><input id="f-place" name="place" type="text" value="bay" required minlength="1" maxlength="4"></div><div class="field"><label for="f-chart">Chart</label><input id="f-chart" name="chart" type="file" required></div></form>' } }

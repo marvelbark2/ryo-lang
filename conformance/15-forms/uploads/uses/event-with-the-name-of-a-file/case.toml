@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an event can hold what a file is called"
+rules = ["R-6.1-2", "R-22.4-1", "R-6.1-1"]
+needs = ["database"]

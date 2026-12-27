@@ -1,0 +1,14 @@
+kind = "script"
+title = "a condition on the kind of a file goes by what the client says"
+rules = ["R-15.5-3", "R-5.4-6", "R-15.4-9", "R-24.6-T1-9"]
+issues = ["SFI-373"]
+
+# Words under the name of a picture.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: image/png\r\n\r\ncoral\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '5' } }
+
+# The first bytes of a picture under the name of words.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { hex = "2d2d656467650d0a436f6e74656e742d446973706f736974696f6e3a20666f726d2d646174613b206e616d653d226368617274223b2066696c656e616d653d22612e706e67220d0a436f6e74656e742d547970653a20746578742f706c61696e0d0a0d0a89504e470d0a1a0a0d0a2d2d656467652d2d0d0a" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"require","message":"a picture is needed"}]}' } }

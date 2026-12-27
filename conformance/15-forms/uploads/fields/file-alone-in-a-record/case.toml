@@ -1,0 +1,11 @@
+kind = "script"
+title = "a file alone calls a record into being that could have been left out"
+rules = ["R-15.4-1", "R-12.4-7", "R-15.5-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbay\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"none"' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"cover.file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"a.txt"' } }

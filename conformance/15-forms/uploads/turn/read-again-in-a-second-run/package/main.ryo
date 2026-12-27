@@ -1,0 +1,9 @@
+type Find { chart: Upload }
+
+table Kept { words: str }
+
+post "/finds" (input: Find) with { public: true } {
+  let words = input.chart.bytes().text()
+  Kept.insert({ words })
+  words
+}

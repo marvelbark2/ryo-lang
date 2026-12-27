@@ -1,0 +1,7 @@
+type Find { chart: Upload }
+
+post "/finds" (input: Find) with { public: true } {
+  var all = "".bytes()
+  for piece in input.chart.stream() { all = all + piece }
+  all == input.chart.bytes() && all.len() == 3
+}

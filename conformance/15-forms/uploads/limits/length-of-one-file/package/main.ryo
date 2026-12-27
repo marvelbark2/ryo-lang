@@ -1,0 +1,6 @@
+type Find {
+  chart: Upload
+  require chart.size <= 5 else "the chart is too long"
+}
+
+post "/finds" (input: Find) with { public: true } { input.chart.size }

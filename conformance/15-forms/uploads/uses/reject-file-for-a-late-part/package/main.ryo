@@ -1,0 +1,3 @@
+fn Shown(chart: Upload) -> html { <p>{chart.size}</p> }
+
+fn Page(chart: Upload) -> html { <main><Deferred of={Shown} chart={chart} /></main> }

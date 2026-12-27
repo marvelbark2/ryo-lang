@@ -1,0 +1,8 @@
+kind = "script"
+title = "blanks between the pieces of a line are spaces or tabs"
+rules = ["R-12.4-5"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition:\tform-data;\t name=\"chart\";\tfilename=\"reef.txt\" \r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt abc"' } }

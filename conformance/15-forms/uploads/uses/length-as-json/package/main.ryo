@@ -1,0 +1,1 @@
+pub fn packed(chart: Upload) -> json { to_json(chart.size) }

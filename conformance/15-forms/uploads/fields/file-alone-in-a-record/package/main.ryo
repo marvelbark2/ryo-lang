@@ -1,0 +1,5 @@
+type Scan { file: Upload, note: str? }
+
+type Find { name: str, cover: Scan? }
+
+post "/finds" (input: Find) with { public: true } { input.cover?.file?.filename ?? "none" }

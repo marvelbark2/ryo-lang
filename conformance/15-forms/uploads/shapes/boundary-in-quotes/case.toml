@@ -1,0 +1,8 @@
+kind = "script"
+title = "a boundary may stand in quotes, blanks and other signs included"
+rules = ["R-12.4-5"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=\"the edge: 7/9\""]], body = { text = "--the edge: 7/9\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--the edge: 7/9--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt abc"' } }

@@ -1,0 +1,12 @@
+kind = "script"
+title = "texts before and behind a file reach their fields"
+rules = ["R-15.5-1", "R-15.4-P1", "R-15.4-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"north\"\r\n\r\nice\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nreef\r\n--edge\r\nContent-Disposition: form-data; name=\"south\"\r\n\r\nsand\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"ice, 4, sand"' } }
+
+# The other way round.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"south\"\r\n\r\nsand\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nreef\r\n--edge\r\nContent-Disposition: form-data; name=\"north\"\r\n\r\nice\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"ice, 4, sand"' } }

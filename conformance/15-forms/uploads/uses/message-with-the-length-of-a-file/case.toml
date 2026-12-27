@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the length of a file can be told to everybody who listens"
+rules = ["R-6.1-2", "R-16.6-1", "R-6.1-1"]

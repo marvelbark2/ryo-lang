@@ -1,0 +1,8 @@
+# The content begins and ends with line ends of each kind. Nothing of it is dropped or made alike.
+kind = "script"
+title = "of the line ends around a file only one belongs to the form"
+rules = ["R-15.5-2", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\n\r\n\n\ra\n\r\r\n\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"0d0a0a0d610a0d0d0a"' } }

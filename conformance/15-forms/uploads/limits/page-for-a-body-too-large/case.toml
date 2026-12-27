@@ -1,0 +1,7 @@
+kind = "script"
+title = "a browser that sends too much gets the page for errors and not the form"
+rules = ["R-13.6-T1-3", "R-13.6-T1-2", "R-15.5-4"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge--\r\n" } }
+expect = { status = 413, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<h1>413</h1>' } }

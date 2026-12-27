@@ -1,0 +1,14 @@
+# The names of the two files have 15,000 and 17,000 letters. The limit of 16 KiB lies between them.
+# Which of the bytes around a name count is not said, so nothing is asked nearer to it.
+kind = "script"
+title = "what stands above the content of a part may not go on for ever"
+rules = ["R-12.4-5"]
+issues = ["SFI-586"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text_file = "long.txt" } }
+expect = { status = 200, body = { json = '15000' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text_file = "too-long.txt" } }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,{{*}}"instance":"urn:ryo:request:{{*}}"}' } }

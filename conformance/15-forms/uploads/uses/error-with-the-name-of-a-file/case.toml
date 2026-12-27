@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an error can carry what a file is called"
+rules = ["R-6.1-2", "R-6.1-T1-3"]

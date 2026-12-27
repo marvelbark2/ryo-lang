@@ -1,0 +1,13 @@
+kind = "script"
+title = "an input left empty beside others adds no file to a list"
+rules = ["R-15.4-3", "R-15.4-1", "R-15.5-1", "R-24.6-T1-1"]
+issues = ["SFI-371", "SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nb\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '["a.txt","b.txt"]' } }
+
+# A list that has to be there misses the file instead.
+[[step]]
+request = { method = "POST", target = "/sheaves", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"sheets\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"sheets\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"sheets","code":"required","message":"{{*}}"}]}' } }

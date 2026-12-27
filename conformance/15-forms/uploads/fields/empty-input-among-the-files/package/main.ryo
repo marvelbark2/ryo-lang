@@ -1,0 +1,7 @@
+type Find { charts: [Upload] = [] }
+
+type Sheaf { sheets: [Upload] }
+
+post "/finds" (input: Find) with { public: true } { input.charts.map(c => c.filename) }
+
+post "/sheaves" (input: Sheaf) with { public: true } { input.sheets.len() }

@@ -1,0 +1,16 @@
+kind = "script"
+title = "the type decides on the form of a request even if no file is meant to come"
+rules = ["R-12.4-5", "R-15.5-1"]
+issues = ["SFI-394"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "application/json"]], body = { text = "{\"name\":\"bay\"}" } }
+expect = { status = 415, body = { json = '{"type":"urn:ryo:error:unsupported_media_type","title":"unsupported media type","status":415,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "name=bay" } }
+expect = { status = 415, body = { json = '{"type":"urn:ryo:error:unsupported_media_type","title":"unsupported media type","status":415,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbay\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"bay"' } }

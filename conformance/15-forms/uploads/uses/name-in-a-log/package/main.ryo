@@ -1,0 +1,1 @@
+fn note(chart: Upload) { log.info("a chart came", chart.filename) }

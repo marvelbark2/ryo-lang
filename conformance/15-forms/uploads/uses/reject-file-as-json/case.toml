@@ -1,0 +1,8 @@
+# The mistake is at 1:48: the argument.
+kind = "reject"
+title = "there is no JSON for a file"
+rules = ["R-6.1-2", "R-26.7-T1-2", "R-6.1-T1-3"]
+issues = ["SFI-450"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

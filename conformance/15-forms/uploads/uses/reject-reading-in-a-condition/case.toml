@@ -1,0 +1,8 @@
+# The mistake is at 3:11: the call that reads.
+kind = "reject"
+title = "a condition of a type does not read the file"
+rules = ["R-5.4-6", "R-10.2-T1-11", "R-15.5-2"]
+issues = ["SFI-71"]
+
+[expect]
+rejected_by = ["R-5.4-6"]

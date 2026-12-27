@@ -1,0 +1,8 @@
+# The true delimiter follows each of them at once, with a line end of its own.
+kind = "script"
+title = "a file may end with the first bytes of what separates it from the next"
+rules = ["R-15.5-2", "R-12.4-5"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edg\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n-\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edg\r\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '["610d0a2d2d656467","610d0a2d2d","610d0a2d","610d0a","610d","610d0a2d2d6564670d"]' } }

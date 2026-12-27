@@ -1,0 +1,12 @@
+kind = "script"
+title = "a field that the type lacks takes its share of the limit"
+rules = ["R-15.5-4", "R-12.8-T1-6", "R-15.4-6"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '3' } }
+
+# 236 bytes, more than half of them for nobody.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\n--edge--\r\n" } }
+expect = { status = 413, body = { json = '{"type":"urn:ryo:error:payload_too_large","title":"payload too large","status":413,"instance":"urn:ryo:request:{{*}}","limit":200}' } }

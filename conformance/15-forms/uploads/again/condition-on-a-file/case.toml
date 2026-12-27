@@ -1,0 +1,8 @@
+kind = "script"
+title = "a broken condition on a file belongs to the form and to no field of it"
+rules = ["R-15.3-3", "R-15.2-T1-5", "R-15.2-T1-4", "R-15.4-9"]
+issues = ["SFI-373"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"], ["accept", "text/html"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\ncorals\r\n--edge--\r\n" } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<main><b>bay</b><b>0</b><b>too long</b></main>' } }

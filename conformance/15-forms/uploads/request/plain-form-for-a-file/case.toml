@@ -1,0 +1,13 @@
+# That is what a page sends that forgot the `enctype` of its form.
+kind = "script"
+title = "a record with a file is not read from the plain form of a page"
+rules = ["R-12.4-5", "R-15.5-1", "R-9.2-T1-8"]
+issues = ["SFI-394"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "name=bay&chart=reef.txt" } }
+expect = { status = 415, body = { json = '{"type":"urn:ryo:error:unsupported_media_type","title":"unsupported media type","status":415,"instance":"urn:ryo:request:{{*}}"{{*}}}' } }
+
+[[step]]
+request = { method = "POST", target = "/notes", headers = [["content-type", "application/x-www-form-urlencoded"]], body = { text = "name=bay&chart=reef.txt" } }
+expect = { status = 200, body = { json = '"bay"' } }

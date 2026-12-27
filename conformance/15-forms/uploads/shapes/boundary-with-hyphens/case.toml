@@ -1,0 +1,9 @@
+# Browsers send such ones. With fewer hyphens a line of the file is no delimiter.
+kind = "script"
+title = "hyphens at the start of a boundary belong to it"
+rules = ["R-12.4-5"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=----edge"]], body = { text = "------edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\nb\r\n------edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt a\r\n--edge--\r\nb"' } }

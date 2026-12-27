@@ -1,0 +1,8 @@
+type Find { keep: bool, chart: Upload }
+
+get "/charts/{name}" (name: str) with { public: true } { storage.read("charts/{name}").text() }
+
+post "/finds" (input: Find) with { public: true, transaction: false } {
+  if input.keep { input.chart.save("charts/{input.chart.filename}") }
+  input.chart.size
+}

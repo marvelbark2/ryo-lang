@@ -1,0 +1,15 @@
+kind = "script"
+title = "a list of files has the bounds of any list"
+rules = ["R-5.5-T1-6", "R-15.4-9", "R-24.6-T1-4", "R-15.5-1"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nb\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\nc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '3' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nb\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"c.txt\"\r\nContent-Type: text/plain\r\n\r\nc\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"d.txt\"\r\nContent-Type: text/plain\r\n\r\nd\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"charts","code":"length","message":"{{*}}"}]}' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"charts","code":"length","message":"{{*}}"}]}' } }

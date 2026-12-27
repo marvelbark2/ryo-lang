@@ -1,0 +1,5 @@
+type Find { charts: [Upload] }
+
+fn Blank(form: Form<Find>) -> html { <Field form={form} name="charts" label="Charts" type="file" multiple /> }
+
+get "/finds" with { public: true } { Blank(Form.empty(Find)) }

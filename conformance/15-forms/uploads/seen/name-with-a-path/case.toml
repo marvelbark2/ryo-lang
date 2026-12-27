@@ -1,0 +1,7 @@
+kind = "script"
+title = "a name that leads out of its folder is handed on as the client wrote it"
+rules = ["R-15.5-3", "R-15.5-2"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"../../harbour/./reef.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"../../harbour/./reef.txt"' } }

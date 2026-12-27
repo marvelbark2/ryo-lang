@@ -1,0 +1,19 @@
+kind = "script"
+title = "a file that was saved is there for later requests and another is not"
+rules = ["R-15.5-4", "R-15.5-2", "R-26.12-T1-1", "R-26.12-T1-2"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"keep\"\r\n\r\non\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '3' } }
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"cape.txt\"\r\nContent-Type: text/plain\r\n\r\ndefg\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '4' } }
+
+[[step]]
+request = { target = "/charts/reef.txt" }
+expect = { status = 200, body = { json = '"abc"' } }
+
+[[step]]
+request = { target = "/charts/cape.txt" }
+expect = { status = 404 }

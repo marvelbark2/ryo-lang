@@ -1,0 +1,8 @@
+kind = "script"
+title = "a quote in the name of a file has a backslash before it, which goes"
+rules = ["R-15.5-2"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"the \\\"great\\\" reef.txt\"\r\nContent-Type: text/plain\r\n\r\na\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"the \"great\" reef.txt"' } }

@@ -1,0 +1,8 @@
+# The mistake is at 1:20: the type of the parameter.
+kind = "reject"
+title = "a job cannot be given a file to work on later"
+rules = ["R-6.1-2", "R-22.1-1", "R-6.1-T1-3"]
+needs = ["database"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

@@ -1,0 +1,3 @@
+type Find { charts: [Upload] }
+
+post "/finds" (input: Find) with { public: true } { parallel_map(input.charts, limit: 2) { file => file.bytes().text() } }

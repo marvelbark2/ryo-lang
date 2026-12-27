@@ -1,0 +1,13 @@
+kind = "script"
+title = "a list that must be there is missing if no file came for it"
+rules = ["R-15.4-1", "R-15.4-3", "R-12.4-7", "R-24.6-T1-1"]
+issues = ["SFI-371", "SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"place\"\r\n\r\nbay\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"charts","code":"required","message":"{{*}}"}]}' } }
+
+# Left empty in the browser.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"place\"\r\n\r\nbay\r\n--edge\r\nContent-Disposition: form-data; name=\"charts\"; filename=\"\"\r\nContent-Type: application/octet-stream\r\n\r\n\r\n--edge--\r\n" } }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"charts","code":"required","message":"{{*}}"}]}' } }

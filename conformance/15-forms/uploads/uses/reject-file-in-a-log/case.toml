@@ -1,0 +1,8 @@
+# The mistake is at 1:51: the second argument.
+kind = "reject"
+title = "a file is not written into the log"
+rules = ["R-6.1-2", "R-26.13-T1-3", "R-6.1-T1-3"]
+issues = ["SFI-450"]
+
+[expect]
+rejected_by = ["R-6.1-2"]

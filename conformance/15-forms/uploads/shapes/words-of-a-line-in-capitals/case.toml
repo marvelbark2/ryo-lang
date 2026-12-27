@@ -1,0 +1,8 @@
+kind = "script"
+title = "the fixed words within a line of a head may be in any case"
+rules = ["R-12.4-5"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: FORM-DATA; Name=\"chart\"; FILENAME=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"reef.txt abc"' } }

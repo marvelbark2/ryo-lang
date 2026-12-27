@@ -1,0 +1,3 @@
+type Find { place: str, chart: Upload }
+
+post "/finds" (input: Find) with { public: true } { "{input.place} {input.chart.size}" }

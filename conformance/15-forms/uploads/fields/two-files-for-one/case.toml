@@ -1,0 +1,13 @@
+kind = "script"
+title = "of two files for one field the later counts"
+rules = ["R-15.4-5", "R-15.5-1"]
+issues = ["SFI-587"]
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nsecond\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"b.txt second"' } }
+
+# Not the longer one, nor the one whose name comes later.
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nsecond\r\n--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nfirst\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"a.txt first"' } }

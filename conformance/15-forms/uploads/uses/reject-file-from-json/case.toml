@@ -1,0 +1,8 @@
+# The mistake is at 3:49: the type to read.
+kind = "reject"
+title = "no file comes out of a json value"
+rules = ["R-5.13-5", "R-26.7-T1-3", "R-6.1-1"]
+issues = ["SFI-167", "SFI-450"]
+
+[expect]
+rejected_by = ["R-5.13-5"]

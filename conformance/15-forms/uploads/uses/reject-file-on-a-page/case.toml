@@ -1,0 +1,7 @@
+# The mistake is at 1:39: the hole.
+kind = "reject"
+title = "a file cannot stand in the content of an element"
+rules = ["R-14.3-P3", "R-15.5-2"]
+
+[expect]
+rejected_by = ["R-14.3-P3"]

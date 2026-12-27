@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route with a transaction may save a file after the commit"
+rules = ["R-10.4-T1-2", "R-19.4-3", "R-15.5-2"]

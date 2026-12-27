@@ -1,0 +1,14 @@
+kind = "script"
+title = "a request that has to run again finds its file as before"
+rules = ["R-19.3-3", "R-19.3-2", "R-15.5-4"]
+needs = ["database"]
+
+[[step]]
+refuse_commits = 1
+
+[[step]]
+request = { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"reef.txt\"\r\nContent-Type: text/plain\r\n\r\nabc\r\n--edge--\r\n" } }
+expect = { status = 200, body = { json = '"abc"' } }
+
+[[step]]
+expect_table = { table = "kept", rows = [{ words = "abc" }] }

@@ -1,0 +1,12 @@
+type Find { place: str(1..4), chart: Upload }
+
+fn Again(form: Form<Find>) -> html {
+  <form method="post" action="/finds" enctype="multipart/form-data">
+    <Field form={form} name="place" label="Place" />
+    <Field form={form} name="chart" label="Chart" type="file" />
+  </form>
+}
+
+get "/finds" with { public: true } { Again(Form.of(Find, { place: "bay" })) }
+
+post "/finds" (input: Find) with { public: true, invalid: Again } { input.place }

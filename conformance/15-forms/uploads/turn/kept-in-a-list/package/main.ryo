@@ -1,0 +1,7 @@
+type Find { left: Upload, right: Upload }
+
+post "/finds" (input: Find) with { public: true } {
+  var files = [input.left]
+  files.push(input.right)
+  files.reversed().map(f => f.bytes().text())
+}

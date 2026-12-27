@@ -1,0 +1,13 @@
+kind = "script"
+title = "two requests that send a file at the same time keep them apart"
+rules = ["R-15.5-1", "R-15.5-2", "R-11.3-T1-1"]
+
+[[step]]
+concurrent = [
+  { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nnorth\r\n--edge--\r\n" } },
+  { method = "POST", target = "/finds", headers = [["content-type", "multipart/form-data; boundary=edge"]], body = { text = "--edge\r\nContent-Disposition: form-data; name=\"chart\"; filename=\"b.txt\"\r\nContent-Type: text/plain\r\n\r\nsea\r\n--edge--\r\n" } },
+]
+expect_any_order = [
+  { status = 200, body = { json = '"b.txt sea"' } },
+  { status = 200, body = { json = '"a.txt north"' } },
+]

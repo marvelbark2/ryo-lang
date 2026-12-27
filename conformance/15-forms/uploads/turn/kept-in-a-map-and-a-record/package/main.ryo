@@ -1,0 +1,7 @@
+type Find { left: Upload, right: Upload }
+
+post "/finds" (input: Find) with { public: true } {
+  let sides = ["b": input.left, "a": input.right]
+  let kept = { file: input.left, note: "left" }
+  "{sides.values().map(f => f.filename).join(" ")} {kept.file.filename}"
+}

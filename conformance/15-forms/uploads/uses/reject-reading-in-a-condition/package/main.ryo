@@ -1,0 +1,6 @@
+type Find {
+  chart: Upload
+  require chart.bytes().len() > 0 else "the chart is empty"
+}
+
+post "/finds" (input: Find) with { public: true } { input.chart.size }
