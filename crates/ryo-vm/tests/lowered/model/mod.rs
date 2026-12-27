@@ -2,9 +2,17 @@
 //!
 //! A program is drawn from a list of numbers (`draw`), written as text (`text`)
 //! and read, lowered and run like any other of these tests. The same tree is
-//! evaluated over plain values (`eval`). What has to be the same is the end:
-//! the value as text, or the fault with every place on the way to it; what was
-//! written down on the way; and that nothing is left behind.
+//! evaluated over plain values (`eval`). What has to be the same:
+//!
+//! - the end: the value as text, or the error or fault with every place on the way
+//!   to it;
+//! - what was written down on the way, and each failure that went on behind
+//!   another one and was only logged, with its places;
+//! - how much of what was sent is not undone, since each program runs in a
+//!   transaction.
+//!
+//! Nothing is left behind, and a program that gives a value has ended every mark
+//! that it has begun.
 //!
 //! What fails is made smaller by making the list of numbers smaller: runs of
 //! them are left out, long ones first, and then each is made less.
@@ -24,18 +32,23 @@ mod tree;
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::slice::from_ref;
 use std::time::{Duration, Instant};
 
+use ryo_ir::image::Image;
 use ryo_ir::lir::abi::FaultKind::{Conversion, DivisionByZero, Index, Overflow, Refinement};
+use ryo_rt::abi::testing::EffectEvent;
 
 use crate::cases;
+use crate::natives::NATIVES;
+use crate::on_task::{Out, RECORDS, Setup, World};
 use crate::programs;
 
 /// Where the numbers of the first program begin; each other one has the next
 /// seed.
 const SEED: u64 = 20_261_226;
 /// How many programs are drawn: in a debug build, half a minute's worth.
-const CASES: u64 = 500;
+const CASES: u64 = 300;
 /// For how many seconds a program is made smaller.
 const PATIENCE: u64 = 20;
 
@@ -112,67 +125,107 @@ fn compare(numbers: &[u32]) -> Result<Option<eval::Did>, String> {
     let program = quietly(|| draw::program(numbers))?;
     let text = quietly(|| text::written(&program))?;
     let wrong = |what: &str| format!("{what}\n{text}");
-    let whole = |what: &str, own: &str, end: &str| {
-        let own = own.replace(", enter main:1:1", "");
-        wrong(&format!("{what}\n  it: {own}\n  the model: {end}"))
-    };
     let Some(did) = quietly(|| eval::run(&program)).map_err(|what| wrong(&what))? else {
         return Ok(None);
     };
     let out = quietly(|| {
         let (image, missing) =
             programs::lower(&programs::program("drawn", &text)).expect("an image");
-        // The deferred code is not lowered yet.
-        assert!(
-            missing.iter().all(|part| part.what == "defer"),
-            "{missing:?}"
-        );
+        assert_eq!(missing, []);
         let image = image.finish().expect("an image");
         ryo_ir::verify::verify(&image).expect("it holds");
-        cases::call(&image, "main", did.kept)
+        run(&image, &did)
     });
-    let out = out.map_err(|what| wrong(&what))?;
-    let end = match &did.end {
-        Ok(value) => value.clone(),
-        Err(failed) => failed.why.told(),
+    let (out, sent) = out.map_err(|what| wrong(&what))?;
+    let own = |all: &[String]| -> Vec<String> {
+        let all = all.iter().map(|own| without_numbers(own));
+        all.map(|own| own.replace(", enter main:1:1", "")).collect()
     };
-    let trace = out.traces.first().unwrap_or(&out.end);
-    if out.said != did.said {
-        let what = format!("says {:?} and not {:?}", out.said, did.said);
-        return Err(whole(&what, trace, &end));
+    let same = |what: &str, own: &[String], model: &[String]| {
+        let Some(n) = (0..own.len().max(model.len())).find(|&n| own.get(n) != model.get(n)) else {
+            return Ok(());
+        };
+        let last = out.traces.last().unwrap_or(&out.end);
+        Err(wrong(&format!(
+            "{what}, from number {n} on\n  it: {:?}\n  the model: {:?}\nit ends with {last}, and the model with {}",
+            own.get(n),
+            model.get(n),
+            did.end
+        )))
+    };
+    same("says something else", &out.said, &did.said)?;
+    same(
+        "ends in another way",
+        from_ref(&out.end),
+        from_ref(&did.end),
+    )?;
+    // Where `main` calls the program is not told.
+    let (mut traces, chains) = (own(&out.traces), shown(&did.traces));
+    if let (Some(own), Some(chain)) = (traces.last_mut(), chains.last())
+        && let Some(told) = chain.strip_suffix(":0:0")
+        && own.starts_with(told)
+    {
+        own.clone_from(chain);
     }
-    if out.end != end {
-        return Err(whole("ends in another way", trace, &end));
-    }
-    if let Err(failed) = &did.end {
-        // The lambdas of a function have numbers, and what the compiler adds is
-        // in no trace.
-        let own = out.traces.iter().map(|own| without_numbers(own));
-        let own: Vec<String> = own.collect();
-        let chains = failed.traces.iter().map(|trace| {
-            let is_shown = |name: &str| !name.contains(".param") || name.ends_with(".lambda");
-            let places = trace.iter().filter(|(name, _)| is_shown(name));
-            let places = places.map(|(name, place)| format!("{name}:{}", at(*place)));
-            format!("{end} at {}", places.collect::<Vec<_>>().join(", "))
-        });
-        let chains: Vec<String> = chains.collect();
-        let last = chains.len() - 1;
-        // Where `main` calls the program is not told.
-        let end = chains[last].strip_suffix(":0:0").unwrap_or(&chains[last]);
-        let holds = own.len() == chains.len()
-            && own[..last] == chains[..last]
-            && own[last].starts_with(end);
-        if !holds {
-            return Err(whole(
-                "fails elsewhere",
-                &own.join("; "),
-                &chains.join("; "),
-            ));
-        }
-    }
+    same("fails elsewhere", &traces, &chains)?;
+    same(
+        "logs something else",
+        &own(&out.logged),
+        &shown(&did.logged),
+    )?;
+    same(
+        "sends something else",
+        &[sent.to_string()],
+        &[did.sent.to_string()],
+    )?;
     Ok(Some(did))
 }
 
+/// Runs the program in a turn with a transaction. Gives what was sent and is not
+/// undone, too. Nothing is left behind but the error that comes out, and what the
+/// contexts keep; and a program that gives a value has ended all of its marks.
+fn run(image: &Image, did: &eval::Did) -> (Out, usize) {
+    let func = cases::function(image, "main");
+    let world = World::with_natives(image.clone(), func, &[], &[&RECORDS, &NATIVES]);
+    let setup = Setup {
+        marks: Some(Vec::new()),
+        ..Setup::default()
+    };
+    let out = world.run(&world.sim(), &setup);
+    let (depth, objects) = world.left.get();
+    let is_error = out.end.starts_with("error ");
+    assert!(
+        depth == 0 && (objects == did.kept || is_error),
+        "it leaves {depth} frames and {objects} objects"
+    );
+    let seen = world.effects.borrow();
+    if did.is_value {
+        assert_eq!(seen.open, [], "a mark is left");
+    }
+    let mut sent = 0;
+    for event in &seen.events {
+        match event {
+            EffectEvent::Kept(_) => sent += 1,
+            EffectEvent::RollBack { dropped, .. } => sent -= dropped,
+            _ => {}
+        }
+    }
+    (out, sent)
+}
+
+/// The failures of the model as the tests of the interpreter write them. What the
+/// compiler adds is in no trace.
+fn shown(failures: &[(String, eval::Trace)]) -> Vec<String> {
+    let show = |(end, trace): &(String, eval::Trace)| {
+        let is_shown = |name: &str| !name.contains(".param") || name.ends_with(".lambda");
+        let places = trace.iter().filter(|(name, _)| is_shown(name));
+        let places = places.map(|(name, place)| format!("{name}:{}", at(*place)));
+        format!("{end} at {}", places.collect::<Vec<_>>().join(", "))
+    };
+    failures.iter().map(show).collect()
+}
+
+/// The lambdas of a function have numbers, which the model does not know.
 fn without_numbers(trace: &str) -> String {
     let mut parts = trace.split(".lambda");
     let mut text = parts.next().unwrap_or_default().to_owned();
@@ -203,10 +256,8 @@ fn drawn_programs_do_what_the_model_does() {
                 return Some(format!("RYO_SEED={seed}, {} numbers: {why}", numbers.len()));
             }
             Ok(None) => "given up".into(),
-            Ok(Some(did)) => match did.end {
-                Ok(_) => "a value".into(),
-                Err(failed) => failed.why.told(),
-            },
+            Ok(Some(did)) if did.is_value => "a value".into(),
+            Ok(Some(did)) => did.end,
         };
         *ends.entry(end).or_default() += 1;
         None
@@ -223,6 +274,9 @@ fn drawn_programs_do_what_the_model_does() {
             let end = format!("fault {}", kind.name());
             assert!(ends.contains_key(&end), "none fails by {kind:?}");
         }
-        assert!(ends.contains_key("error Invalid"), "no text is wrong");
+        for name in ["Gone", "Refused", "Invalid", "Forbidden"] {
+            let end = format!("error {name}");
+            assert!(ends.contains_key(&end), "none throws `{name}`");
+        }
     }
 }

@@ -23,8 +23,7 @@ struct Came {
     dropped: BTreeMap<String, usize>,
 }
 
-/// What a function lacks: that of its own nodes, without the lambdas in it. A
-/// `require` or a `defer` does not cost it its end.
+/// What a function lacks: that of its own nodes, without the lambdas in it.
 fn reason(program: &Program, unit: Unit, missing: &[Missing]) -> String {
     let within = |outer: Span, inner: Span| {
         let (outer_at, inner_at) = (outer.range, inner.range);
@@ -54,10 +53,7 @@ fn reason(program: &Program, unit: Unit, missing: &[Missing]) -> String {
     let of_unit = missing
         .iter()
         .filter(|one| within(own, one.span) && !inner.iter().any(|&inner| within(inner, one.span)));
-    let words = of_unit.map(|one| one.what);
-    let words: BTreeSet<&str> = words
-        .filter(|what| !["require", "defer"].contains(what))
-        .collect();
+    let words: BTreeSet<&str> = of_unit.map(|one| one.what).collect();
     Vec::from_iter(words).join(", ")
 }
 
@@ -113,13 +109,11 @@ fn reading_room() {
     let dropped = [
         ("a codec", 2),
         ("a path with holes, data", 2),
-        ("data", 21),
+        ("data", 23),
         ("data, markup", 2),
-        ("data, throw", 2),
         ("markup", 7),
-        ("throw", 1),
     ];
-    holds(fixtures::reading_room(), 133, &dropped);
+    holds(fixtures::reading_room(), 134, &dropped);
 }
 
 #[test]
@@ -128,12 +122,9 @@ fn harbour() {
         ("a codec", 2),
         ("a codec, data", 1),
         ("a path with holes, data", 1),
-        ("catch", 4),
-        ("catch, data, throw", 1),
-        ("data", 10),
-        ("data, throw", 2),
+        ("data", 15),
     ];
-    holds(fixtures::harbour(), 107, &dropped);
+    holds(fixtures::harbour(), 109, &dropped);
 }
 
 /// The word that a kind of node begins with.

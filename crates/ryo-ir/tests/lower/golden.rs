@@ -43,6 +43,17 @@ fn golden_files_say_what_comes_out() {
     assert!(wrong.is_empty(), "these differ: {wrong:?}");
 }
 
+/// What a table asks for has no node, so a function that asks for it is made by
+/// hand. `ryo-vm` runs it.
+#[test]
+fn a_line_of_a_table_is_refused_like_a_statement() {
+    let image = programs::rows::image().finish().expect("an image");
+    ryo_ir::verify::verify(&image).expect("a sound image");
+    let mut code = String::new();
+    text::print(&mut code, &image).expect("a text");
+    assert!(holds("rows_of_tables", &code), "it differs");
+}
+
 /// One that writes what it is given waits only where that can.
 #[test]
 fn natives_wait_as_the_library_says() {

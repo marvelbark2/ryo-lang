@@ -5,8 +5,8 @@
 //! numbers is a smaller program, and whoever shrinks the list shrinks that.
 
 use super::tree::{
-    Arm, BY, Block, CASES, Cmp, Expr, Func, Kind, NOTE, Name, Op, Param, Pat, Place, Program, S,
-    Step, Stmt, Ty,
+    Arm, BY, Block, CASES, Cmp, E, Expr, Func, Handler, Kind, NOTE, Name, Op, Otherwise, Param,
+    Pat, Place, Program, S, SENDERS, Step, Stmt, Ty,
 };
 use std::cell::Cell;
 
@@ -22,7 +22,10 @@ const NUMBERS: [i64; 10] = [1, 0, 2, 3, 5, 10, 60, 99, 1_000_000_007, i64::MAX];
 /// Texts that are read as numbers, but for the last ones.
 const DIGITS: [&str; 6] = ["5", "0", "-3", "99", "100", "x"];
 
-const DATA: [Ty; 18] = [
+/// Names of faults that programs have.
+const FAULTS: [&str; 3] = ["index", "overflow", "division_by_zero"];
+
+const DATA: [Ty; 19] = [
     Ty::Int,
     Ty::Str,
     Ty::Ints,
@@ -41,6 +44,7 @@ const DATA: [Ty; 18] = [
     Ty::MaybeStr,
     Ty::MaybeItem,
     Ty::Wide,
+    Ty::Error,
 ];
 
 /// What is known of the type where an expression stands.
@@ -61,6 +65,9 @@ struct Local {
     /// Whether it can still be assigned. A variable that a lambda has captured
     /// is not.
     is_var: bool,
+    /// Whether deferred code assigns it, which is done after all else: no lambda
+    /// can capture it from then on.
+    is_held: bool,
     /// In how many loops it is declared, those around a lambda included.
     loops: u32,
 }
@@ -76,6 +83,9 @@ struct Unit {
     /// The loops that can be left.
     loops: u32,
     may: May,
+    /// Whether it is deferred code, whose loops cannot be left. That stands in a
+    /// function, whose names it has.
+    is_deferred: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -117,6 +127,7 @@ pub fn program(numbers: &[u32]) -> Program {
             result: None,
             loops: 0,
             may: May::Call,
+            is_deferred: false,
         },
         result: Ty::Int,
         loops: 0,
@@ -173,6 +184,7 @@ impl Draw<'_> {
             name,
             ty,
             is_var,
+            is_held: false,
             loops,
         });
         name
@@ -194,7 +206,8 @@ impl Draw<'_> {
     fn lambda<T>(&mut self, result: Option<(Ty, Slot)>, go: impl FnOnce(&mut Self) -> T) -> T {
         for n in self.unit.first..self.scope.len() {
             let local = self.scope[n];
-            if local.is_var && local.loops == self.loops && self.chance(4) {
+            let can = local.is_var && !local.is_held && local.loops == self.loops;
+            if can && self.chance(4) {
                 self.scope[n].is_var = false;
             }
         }
@@ -203,6 +216,7 @@ impl Draw<'_> {
             result: result.filter(|(ty, _)| *ty == self.result),
             loops: 0,
             may: May::All,
+            is_deferred: false,
         };
         self.within(unit, go)
     }
@@ -220,6 +234,7 @@ impl Draw<'_> {
                 result: None,
                 loops: 0,
                 may: May::Call,
+                is_deferred: false,
             };
             self.result = ty;
             let default = (has_default || self.chance(4))
@@ -234,6 +249,7 @@ impl Draw<'_> {
             result: Some((result, Slot::Known)),
             loops: 0,
             may: May::All,
+            is_deferred: false,
         };
         let body = self.within(unit, |draw| {
             // Something to change.
@@ -343,7 +359,7 @@ impl Draw<'_> {
             slot
         };
         let depth = depth - 1;
-        match self.below(14) {
+        match self.below(18) {
             0..5 => {}
             5 => {
                 let before = self.scope.len();
@@ -390,6 +406,17 @@ impl Draw<'_> {
                     return node(own, Kind::Apply(body));
                 }
             }
+            14..17 => {
+                let operand = self.risky(ty, inner, depth);
+                let kind = self.caught(operand, depth, |draw, depth| {
+                    if draw.chance(6) {
+                        return draw.throw(ty, depth);
+                    }
+                    draw.expr(ty, inner, depth)
+                });
+                return node(ty, kind);
+            }
+            17 if slot == Slot::Known && self.chance(3) => return self.throw(ty, depth),
             _ => {}
         }
         match self.of_type(ty, slot, depth) {
@@ -496,6 +523,14 @@ impl Draw<'_> {
                 let param = self.name();
                 Kind::Lambda(param, boxed(node(Ty::Int, Kind::Local(param))))
             }
+            Ty::Error => match self.below(3) {
+                0 => Kind::Error(E::Gone, Vec::new()),
+                1 => {
+                    let fields = vec![self.literal(Ty::Str), self.literal(Ty::Int)];
+                    Kind::Error(E::Refused, fields)
+                }
+                _ => Kind::Error(E::Forbidden, vec![self.literal(Ty::Str)]),
+            },
         };
         let own = match ty {
             Ty::Small => Ty::Int,
@@ -509,7 +544,7 @@ impl Draw<'_> {
     fn of_type(&mut self, ty: Ty, slot: Slot, depth: u32) -> Option<Expr> {
         use Slot::{Exact, Known, Operand};
         let kind = match ty {
-            Ty::Int => match self.below(13) {
+            Ty::Int => match self.below(15) {
                 0..3 => {
                     let ops = [Op::Add, Op::Sub, Op::Add, Op::Mul, Op::Rem, Op::Div];
                     let op = self.of(&ops);
@@ -525,7 +560,11 @@ impl Draw<'_> {
                 }
                 5 => {
                     let first = self.expr(Ty::MaybeInt, Exact, depth);
-                    let second = self.expr(Ty::Int, Exact, depth);
+                    let second = if self.chance(4) {
+                        self.throw(Ty::Int, depth)
+                    } else {
+                        self.expr(Ty::Int, Exact, depth)
+                    };
                     Kind::OrElse(Box::new([first, second]))
                 }
                 6 => Kind::Neg(boxed(self.expr(Ty::Int, Exact, depth))),
@@ -543,6 +582,7 @@ impl Draw<'_> {
                     Kind::Twice(Box::new([x, self.expr(Ty::Fun, Known, depth)]))
                 }
                 10 => Kind::Context(1),
+                13 | 14 if self.unit.may == May::All => self.send(depth),
                 _ => {
                     let is_small = slot != Exact && self.chance(2);
                     let ty = if is_small { Ty::Small } else { Ty::Int };
@@ -662,6 +702,15 @@ impl Draw<'_> {
             }
             Ty::Few if slot == Known => return self.of_type(Ty::Ints, Exact, depth),
             Ty::MaybeItem if slot == Known => return self.of_type(Ty::Item, Known, depth),
+            Ty::Error if slot == Known => match self.below(3) {
+                0 => Kind::Error(E::Gone, Vec::new()),
+                1 => {
+                    let message = self.expr(Ty::Str, Known, depth);
+                    let by = self.expr(Ty::Int, Known, depth);
+                    Kind::Error(E::Refused, vec![message, by])
+                }
+                _ => Kind::Error(E::Forbidden, vec![self.expr(Ty::Str, Known, depth)]),
+            },
             _ => return None,
         };
         Some(node(ty, kind))
@@ -680,6 +729,7 @@ impl Draw<'_> {
         if depth > 0 && self.unit.may == May::All && !own.is_empty() && self.chance(6) {
             let (var, path) = own[self.below(own.len())].clone();
             let value = self.leaf(var.ty, Slot::Known);
+            self.hold(var.name);
             let place = Place {
                 root: var.name,
                 root_ty: var.ty,
@@ -825,6 +875,7 @@ impl Draw<'_> {
             Ty::Items,
             Ty::Crate,
             Ty::Wide,
+            Ty::Error,
         ];
         let ty = self.of(&types);
         let can = self.can(ty, Slot::Exact);
@@ -884,6 +935,7 @@ impl Draw<'_> {
                 Pat::Or(vec![Pat::Str(self.of(&TEXTS)), Pat::Str(self.of(&TEXTS))])
             }
             Ty::Str => Pat::Str(self.of(&TEXTS)),
+            Ty::Error => self.error_pattern(depth, binds),
             Ty::Shape if binds && self.chance(4) => {
                 let name = self.declare(Ty::Int, false);
                 let circle = Pat::Case(1, vec![("radius", Pat::Bind(name))]);
@@ -905,6 +957,53 @@ impl Draw<'_> {
                 self.list_pattern(some.element().expect("a list"), depth, binds)
             }
             _ => Pat::Any,
+        }
+    }
+
+    /// An error, or two of them with one name.
+    fn error_pattern(&mut self, depth: u32, binds: bool) -> Pat {
+        if binds && self.chance(5) {
+            let name = self.declare(Ty::Str, false);
+            let refused = Pat::Error(E::Refused, vec![("message", Pat::Bind(name))]);
+            let forbidden = Pat::Error(E::Forbidden, vec![("message", Pat::Bind(name))]);
+            return Pat::Or(vec![refused, forbidden]);
+        }
+        let error = self.of(&[E::Gone, E::Refused, E::Invalid, E::Forbidden]);
+        Pat::Error(error, self.field_patterns(error.fields(), depth, binds))
+    }
+
+    /// What a `catch` tries against an error or a fault.
+    fn thrown_pattern(&mut self) -> Pat {
+        match self.below(10) {
+            0..4 => self.error_pattern(2, true),
+            4 => Pat::Bind(self.declare(Ty::Error, false)),
+            5 => Pat::Any,
+            6 => Pat::Fault(None),
+            7 => {
+                let name = match self.below(2) {
+                    0 => Pat::Bind(self.declare(Ty::Str, false)),
+                    _ => Pat::Str(self.of(&FAULTS)),
+                };
+                Pat::Fault(Some(Box::new(name)))
+            }
+            8 => {
+                let name = self.declare(Ty::Str, false);
+                let refused = Pat::Error(E::Refused, vec![("message", Pat::Bind(name))]);
+                let fault = Pat::Fault(Some(Box::new(Pat::Bind(name))));
+                let mut sides = vec![refused, fault];
+                if self.chance(2) {
+                    sides.swap(0, 1);
+                }
+                Pat::Or(sides)
+            }
+            _ => {
+                let error = self.error_pattern(0, false);
+                Pat::Or(vec![
+                    error,
+                    Pat::Fault(None),
+                    Pat::Error(E::Invalid, Vec::new()),
+                ])
+            }
         }
     }
 
@@ -982,8 +1081,17 @@ impl Draw<'_> {
         found
     }
 
+    /// Notes that something is assigned here.
+    fn hold(&mut self, name: Name) {
+        if self.unit.is_deferred {
+            let local = self.scope.iter_mut().find(|local| local.name == name);
+            local.expect("a name in reach").is_held = true;
+        }
+    }
+
     fn place(&mut self, places: &[(Local, Vec<Hop>)], depth: u32) -> Place {
         let (local, hops) = &places[self.below(places.len())];
+        self.hold(local.name);
         let steps = hops.iter().map(|hop| match *hop {
             Hop::Field(ty, field) => Step::Field(ty, field),
             Hop::Element(ty) => Step::Element(self.index(depth), ty),
@@ -1020,7 +1128,15 @@ impl Draw<'_> {
     fn noted(&mut self, ty: Ty, slot: Slot) -> Block {
         self.statements -= 1;
         let is_plain = |ty: Ty| ty.fields().is_empty() && ty.element().is_none();
-        let kind = self.below(6);
+        let kind = self.below(7);
+        if kind == 6 {
+            let what = self.below(SENDERS.len());
+            let text = node(Ty::Str, Kind::Str(self.of(&TEXTS)));
+            let sent = node(Ty::Int, Kind::Send(what, boxed(text)));
+            let value = Some(boxed(self.leaf(ty, slot)));
+            let stmts = vec![stmt(S::Unused(sent))];
+            return Block { stmts, value };
+        }
         let places = match kind {
             0..3 => Vec::new(),
             3 => {
@@ -1118,12 +1234,152 @@ impl Draw<'_> {
         stmt(S::Log(local.ty, node(local.ty, Kind::Local(local.name))))
     }
 
+    // ── Failures ───────────────────────────────────────────────────────────
+
+    /// Throws an error, where something of this type stands.
+    fn throw(&mut self, ty: Ty, depth: u32) -> Expr {
+        let known = self.reads(Ty::Error);
+        let thrown = if !known.is_empty() && self.chance(2) {
+            self.read(&known)
+        } else {
+            let depth = depth.min(1);
+            match self.of_type(Ty::Error, Slot::Known, depth) {
+                Some(error) if depth > 0 => error,
+                _ => self.literal(Ty::Error),
+            }
+        };
+        node(ty, Kind::Throw(boxed(thrown)))
+    }
+
+    fn send(&mut self, depth: u32) -> Kind {
+        let what = self.below(SENDERS.len());
+        let text = self.expr(Ty::Str, Slot::Known, depth.min(1));
+        Kind::Send(what, boxed(text))
+    }
+
+    /// Something that may well fail, and has often done something before.
+    fn risky(&mut self, ty: Ty, slot: Slot, depth: u32) -> Expr {
+        let before = self.scope.len();
+        let mut stmts = match self.below(3) {
+            0 => return self.expr(ty, slot, depth),
+            1 => Vec::new(),
+            _ => self.stmts(3, depth),
+        };
+        if self.unit.may == May::All && self.chance(3) {
+            stmts.push(self.log(0));
+        }
+        let cond = self.expr(Ty::Bool, Slot::Exact, depth.min(1));
+        let thrown = self.throw(ty, depth);
+        let (then, otherwise) = (
+            Block {
+                stmts: Vec::new(),
+                value: Some(boxed(thrown)),
+            },
+            self.block(ty, slot, 1, depth),
+        );
+        let value = node(ty, Kind::If(boxed(cond), then, otherwise));
+        self.scope.truncate(before);
+        let value = Some(boxed(value));
+        node(ty, Kind::Block(Block { stmts, value }))
+    }
+
+    /// Takes what the operand throws, or some of it. The names of each arm are in
+    /// reach in its guard and in its body.
+    fn caught(
+        &mut self,
+        operand: Expr,
+        depth: u32,
+        mut body: impl FnMut(&mut Self, u32) -> Expr,
+    ) -> Kind {
+        let depth = depth.min(2);
+        let before = self.scope.len();
+        let handler = match self.below(5) {
+            0 => Handler::All(None, boxed(body(self, depth))),
+            1 | 2 => {
+                let name = self.declare(Ty::Error, false);
+                Handler::All(Some(name), boxed(body(self, depth)))
+            }
+            _ => {
+                let mut arms = Vec::new();
+                for _ in 0..1 + self.below(4) {
+                    let pat = self.thrown_pattern();
+                    let guard = self.chance(4).then(|| self.cond(depth));
+                    let body = body(self, depth);
+                    self.scope.truncate(before);
+                    arms.push(Arm { pat, guard, body });
+                }
+                Handler::Arms(arms)
+            }
+        };
+        self.scope.truncate(before);
+        Kind::Catch(boxed(operand), handler)
+    }
+
+    /// The body of an arm of a statement, or its operand. Without anything in it,
+    /// it would be a record.
+    fn lines(&mut self, depth: u32) -> Expr {
+        let mut body = self.body(depth);
+        if body.stmts.is_empty() {
+            let one = node(Ty::Int, Kind::Int(1));
+            body.stmts.push(stmt(S::Log(Ty::Int, one)));
+        }
+        node(Ty::Int, Kind::Block(body))
+    }
+
+    /// What must hold. The statements behind it have the names of the condition,
+    /// and what is thrown has not.
+    fn require(&mut self, depth: u32) -> S {
+        let otherwise = match self.below(5) {
+            0 | 1 => Otherwise::Message(self.expr(Ty::Str, Slot::Exact, depth)),
+            2 => Otherwise::Bare,
+            _ => match self.throw(Ty::Error, depth).kind {
+                Kind::Throw(error) => Otherwise::Error(*error),
+                other => panic!("{other:?} is thrown"),
+            },
+        };
+        if !matches!(otherwise, Otherwise::Bare) {
+            return S::Require(self.cond(depth), otherwise);
+        }
+        // It has to ask a context.
+        let cmp = self.of(&[Cmp::Ge, Cmp::Gt, Cmp::Ne]);
+        let width = node(Ty::Int, Kind::Context(1));
+        let low = node(Ty::Int, Kind::Int(self.of(&[1, 2, 3])));
+        let asked = node(Ty::Bool, Kind::Compare(cmp, Box::new([width, low])));
+        S::Require(asked, Otherwise::Bare)
+    }
+
+    /// Registers something for the end of the function. It can change what is in
+    /// reach, and fail; nothing in it can leave the function or a loop.
+    fn defer(&mut self, depth: u32) -> S {
+        let unit = Unit {
+            result: None,
+            loops: 0,
+            is_deferred: true,
+            ..self.unit
+        };
+        let expr = self.within(unit, |draw| {
+            if draw.chance(8) {
+                return draw.expr(Ty::Int, Slot::Exact, depth);
+            }
+            let mut stmts = draw.stmts(3, depth);
+            if stmts.is_empty() || draw.chance(2) {
+                stmts.push(draw.log(depth.min(1)));
+            }
+            if draw.chance(6) {
+                stmts.push(stmt(S::Unused(draw.throw(Ty::Int, depth))));
+            }
+            node(Ty::Int, Kind::Block(Block { stmts, value: None }))
+        });
+        S::Defer(expr)
+    }
+
     /// Leaves the loop or the function, where that can be.
     fn way_out(&mut self) -> Option<Stmt> {
         if self.unit.may != May::All {
             return None;
         }
-        Some(stmt(match (self.below(3), self.unit.result) {
+        Some(stmt(match (self.below(4), self.unit.result) {
+            (3, _) => S::Unused(self.throw(Ty::Int, 1)),
             (1, _) if self.unit.loops > 0 => S::Continue,
             (2, _) if self.unit.loops > 0 => S::Break,
             (_, Some((ty, slot))) if self.can(ty, slot) => S::Return(self.expr(ty, slot, 1)),
@@ -1173,18 +1429,74 @@ impl Draw<'_> {
     }
 
     /// Draws the body of a loop.
-    fn looped(&mut self, depth: u32) -> Block {
+    fn looped<T>(&mut self, body: impl FnOnce(&mut Self) -> T) -> T {
+        let can_be_left = u32::from(!self.unit.is_deferred);
         self.loops += 1;
-        self.unit.loops += 1;
-        let body = self.body(depth);
+        self.unit.loops += can_be_left;
+        let body = body(self);
         self.loops -= 1;
-        self.unit.loops -= 1;
+        self.unit.loops -= can_be_left;
         body
+    }
+
+    /// A loop with a variable that deferred code tells, and may change, and that is
+    /// changed behind that. Then something may leave the loop or the function, out
+    /// of a `catch` too that has sent something.
+    fn kept(&mut self, depth: u32) -> S {
+        let before = self.scope.len();
+        let int = |n| node(Ty::Int, Kind::Int(n));
+        let ends = Box::new([int(0), int(self.of(&[2, 1, 3]))]);
+        let pass = self.declare(Ty::Int, false);
+        let stmts = self.looped(|draw| {
+            let ty = draw.of(&[Ty::Int, Ty::Ints, Ty::Str, Ty::Item, Ty::MaybeInt]);
+            let value = draw.leaf(ty, Slot::Known);
+            let root = draw.declare(ty, true);
+            let mut stmts = vec![stmt(S::Var(root, ty, value))];
+            let told = S::Log(ty, node(ty, Kind::Local(root)));
+            let told = Block {
+                stmts: vec![stmt(told)],
+                value: None,
+            };
+            stmts.push(stmt(S::Defer(node(Ty::Int, Kind::Block(told)))));
+            if draw.chance(2) {
+                stmts.push(stmt(draw.defer(depth)));
+            }
+            let value = draw.leaf(ty, Slot::Known);
+            let place = Place {
+                root,
+                root_ty: ty,
+                steps: Vec::new(),
+            };
+            stmts.push(stmt(S::Assign(place, None, value)));
+            let last = int(draw.below(3) as i64);
+            let is_last = [node(Ty::Int, Kind::Local(pass)), last];
+            let is_last = node(Ty::Bool, Kind::Compare(Cmp::Eq, Box::new(is_last)));
+            let mut leaves = Block::default();
+            leaves.stmts.push(draw.log(0));
+            leaves.stmts.extend(draw.way_out());
+            let leaves = stmt(S::If(is_last, leaves, None));
+            if draw.chance(2) {
+                stmts.push(leaves);
+            } else {
+                let sent = node(Ty::Int, draw.send(0));
+                let operand = Block {
+                    stmts: vec![stmt(S::Unused(sent)), leaves],
+                    value: None,
+                };
+                let operand = node(Ty::Int, Kind::Block(operand));
+                let caught = draw.caught(operand, depth, Self::lines);
+                stmts.push(stmt(S::Unused(node(Ty::Int, caught))));
+            }
+            stmts.append(&mut draw.stmts(2, depth));
+            stmts
+        });
+        self.scope.truncate(before);
+        S::Range(pass, ends, false, Block { stmts, value: None })
     }
 
     fn stmt(&mut self, depth: u32) -> Stmt {
         let inner = depth.saturating_sub(1);
-        let kind = match self.below(22) {
+        let kind = match self.below(30) {
             0 | 1 => return self.log(depth),
             2 | 3 => return self.variable(true),
             4 => return self.variable(false),
@@ -1237,15 +1549,7 @@ impl Draw<'_> {
             }
             13 => match self.subject(inner) {
                 Some(subject) => {
-                    let arms = self.arms(subject.ty, inner, |draw, depth| {
-                        let mut body = draw.body(depth);
-                        if body.stmts.is_empty() {
-                            // Without anything in it, it would be a record.
-                            let one = node(Ty::Int, Kind::Int(1));
-                            body.stmts.push(stmt(S::Log(Ty::Int, one)));
-                        }
-                        node(Ty::Int, Kind::Block(body))
-                    });
+                    let arms = self.arms(subject.ty, inner, Self::lines);
                     S::Match(subject, arms)
                 }
                 None => return self.log(depth),
@@ -1258,7 +1562,7 @@ impl Draw<'_> {
                 let cond = self.cond(inner);
                 self.loops -= 1;
                 let most = 1 + self.below(6) as i64;
-                let body = self.looped(inner);
+                let body = self.looped(|draw| draw.body(inner));
                 self.scope.truncate(before);
                 // It is not assigned by anyone else, and read by no one.
                 S::While(count, most, cond, body)
@@ -1266,7 +1570,7 @@ impl Draw<'_> {
             15 | 16 if depth > 0 => {
                 let before = self.scope.len();
                 let mut kind = self.head(inner);
-                let own = self.looped(inner);
+                let own = self.looped(|draw| draw.body(inner));
                 match &mut kind {
                     S::Each(.., body) | S::Entries(.., body) | S::Range(.., body) => *body = own,
                     other => panic!("{other:?} is no loop"),
@@ -1279,15 +1583,21 @@ impl Draw<'_> {
                 let value = self.function(Slot::Known, depth);
                 S::Let(self.declare(Ty::Fun, false), Ty::Fun, value)
             }
-            19 => {
-                let locals = self.visible();
-                let told = locals.into_iter().filter(|x| x.ty != Ty::Fun);
-                let told: Vec<Local> = told.collect();
-                if told.is_empty() {
-                    return self.log(depth);
-                }
-                let local = told[self.below(told.len())];
-                S::Defer(local.ty, node(local.ty, Kind::Local(local.name)))
+            19 | 22 | 23 => self.defer(inner),
+            27 | 28 if depth > 0 => self.kept(inner),
+            21 => self.require(inner),
+            24..26 if depth > 0 => {
+                let operand = self.lines(inner);
+                S::Unused(node(Ty::Int, self.caught(operand, inner, Self::lines)))
+            }
+            // One branch can do everything: there is no other whose turn it could be.
+            26 => {
+                let ty = self.of(&[Ty::Int, Ty::Str, Ty::Ints]);
+                let depth = depth.min(2);
+                let value = self.lambda(None, |draw| {
+                    node(ty, Kind::Block(draw.block(ty, Slot::Exact, 3, depth)))
+                });
+                S::Parallel(vec![(self.declare(ty, false), value)])
             }
             20 => {
                 let count = 1 + self.below(3);
@@ -1306,6 +1616,7 @@ impl Draw<'_> {
                         name: *name,
                         ty,
                         is_var: false,
+                        is_held: false,
                         loops,
                     });
                 }
@@ -1327,7 +1638,7 @@ impl Draw<'_> {
                 let high = if self.chance(3) {
                     self.expr(Ty::Int, Slot::Known, depth)
                 } else {
-                    node(Ty::Int, Kind::Int(self.of(&[2, 4, 1, 40])))
+                    node(Ty::Int, Kind::Int(self.of(&[2, 4, 1, 40, 2, 4, 1, 900])))
                 };
                 let ends = Box::new([low, high]);
                 let name = self.declare(Ty::Int, false);

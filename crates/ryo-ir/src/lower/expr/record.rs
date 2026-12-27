@@ -25,7 +25,7 @@ use crate::lir::wire::List;
 use crate::lower::{Cx, Value, call};
 use ryo_base::{Span, Symbol};
 use ryo_sema::hir::{ArgParam, ArgValue, BodyOwner, Call, ExprId, RecordEntry};
-use ryo_sema::ty::{Field, Presence, Ty, Types};
+use ryo_sema::ty::{Contents, DefId, Field, Presence, Ty, Types};
 use std::collections::{HashMap, HashSet};
 
 /// What a field gets.
@@ -214,6 +214,34 @@ pub(in crate::lower) fn converted(
         .collect();
     let made = cx.type_of_reg(dst).ty;
     build(cx, made, dst, fields, given, &defaults, span)
+}
+
+/// Makes an error of the library, of which every field has a default or may be
+/// absent.
+pub(in crate::lower) fn by_default(cx: &mut Cx<'_, '_, '_>, error: DefId, span: Span) -> Value {
+    let types = &cx.whole.calls.program().types;
+    let fields = match types.contents(error) {
+        Some(Contents::Error(error)) => types.fields(error.fields).unwrap_or_default(),
+        _ => return cx.defect("an error of the library that is none"),
+    };
+    let defaults = (0..).zip(fields);
+    let defaults = defaults.filter(|(_, f)| matches!(f.presence(), Presence::Default(_)));
+    let defaults: Vec<u32> = defaults.map(|(n, _)| n).collect();
+    let Some(ty) = cx.whole.error_type(error) else {
+        return cx.defect("an error of the library without a type");
+    };
+    let mark = cx.mark();
+    let dst = cx.owned(ty);
+    build(
+        cx,
+        ty,
+        dst,
+        fields,
+        vec![None; fields.len()],
+        &defaults,
+        span,
+    )?;
+    cx.finish(mark, dst)
 }
 
 /// Runs the defaults and builds the object. `None` if a default has no value.

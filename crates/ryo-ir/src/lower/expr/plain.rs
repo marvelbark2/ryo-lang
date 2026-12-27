@@ -176,7 +176,9 @@ pub(in crate::lower) async fn field(
         return cx.part(mark, dst);
     }
     if is_library_type(program, static_ty, "Fault") {
-        return cx.lacks("a field of a fault", span);
+        // Nothing makes such a value, so nobody can call this function.
+        cx.never(span, "a field of a fault that is a value");
+        return None;
     }
     let value = of_every_error(cx, object, text)?;
     cx.leave_with(mark, Some(value))

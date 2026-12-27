@@ -130,152 +130,189 @@ b0:
   r2 = list_contains_any r1, r0 @ src1:20:43
   return (r2)
 
-fn f8 "arms" function src1:0:0 direct (t12 borrow) -> (t4) ; "Error", "str"
+fn f8 "arms" function src1:22:25 direct (t12 borrow) -> (t4) ; "Error", "str"
   r0: ref t12 ; "Error"
   r1: own t4 ; "str"
-  r2: t0 ; "bool"
-  r3: ref t14 ; "Missing"
-  r4: ref t4 ; "str"
-  r5: ref t4 ; "str"
+  r2: own failure
+  r3: own t4 ; "str"
+  r4: t1 ; "int"
+  r5: ref(r2) t12 ; "Error"
   r6: t0 ; "bool"
-  r7: ref t4 ; "str"
-  r8: t0 ; "bool"
-  r9: ref t14 ; "Missing"
-  r10: ref t4 ; "str"
-  r11: t0 ; "bool"
-  r12: t1? ; "int"?
-  r13: t1 ; "int"
-  r14: t1 ; "int"
+  r7: ref(r2) t14 ; "Missing"
+  r8: ref(r2) t4 ; "str"
+  r9: ref t4 ; "str"
+  r10: t0 ; "bool"
+  r11: ref t4 ; "str"
+  r12: t0 ; "bool"
+  r13: ref(r2) t14 ; "Missing"
+  r14: ref(r2) t4 ; "str"
   r15: t0 ; "bool"
-  r16: own t4 ; "str"
-  r17: t0 ; "bool"
-  r18: ref t15 ; "Refused"
-  r19: t1 ; "int"
-  r20: t1 ; "int"
+  r16: t1? ; "int"?
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+  r19: t0 ; "bool"
+  r20: own t4 ; "str"
   r21: t0 ; "bool"
-  r22: t1 ; "int"
-  r23: t0 ; "bool"
-  r24: t0 ; "bool"
-  r25: ref t4 ; "str"
-  r26: ref t4 ; "str"
-  r27: ref t4 ; "str"
+  r22: ref(r2) t15 ; "Refused"
+  r23: t1 ; "int"
+  r24: t1 ; "int"
+  r25: t0 ; "bool"
+  r26: t1 ; "int"
+  r27: t0 ; "bool"
   r28: t0 ; "bool"
   r29: ref t4 ; "str"
-  r30: t0 ; "bool"
-  r31: ref t15 ; "Refused"
-  r32: t1 ; "int"
-  r33: ref t4 ; "str"
-  r34: t1 ; "int"
-  r35: t0 ; "bool"
-  r36: own t4 ; "str"
-  r37: t0 ; "bool"
-  r38: ref t15 ; "Refused"
-  r39: ref t4 ; "str"
-  r40: ref t4 ; "str"
+  r30: own t4 ; "str"
+  r31: ref t4 ; "str"
+  r32: t0 ; "bool"
+  r33: own t4 ; "str"
+  r34: t0 ; "bool"
+  r35: ref(r2) t15 ; "Refused"
+  r36: t1 ; "int"
+  r37: ref(r2) t4 ; "str"
+  r38: t1 ; "int"
+  r39: t0 ; "bool"
+  r40: own t4 ; "str"
   r41: own t4 ; "str"
+  r42: t0 ; "bool"
+  r43: ref(r2) t15 ; "Refused"
+  r44: ref(r2) t4 ; "str"
+  h0: catch faults b2 r2
 b0:
-  jump b3
-b1:
-  r40 = const k11 ; "none of them"
-  r41 = retain r40
-  return (r41)
-b2:
-  return (r1)
-b3:
-  r2 = is_type r0, t14 ; "Missing"
-  branch r2, b4, b5
-b4:
-  r3 = as_type r0, t14 @ src1:24:4 ; "Missing"
-  r4 = field_get r3, .0
-  r5 = const k5 ; "b"
-  r6 = eq r4, r5
-  branch r6, b6, b5
-b5:
-  r8 = is_type r0, t14 ; "Missing"
-  branch r8, b7, b8
-b6:
-  r7 = const k5 ; "b"
-  r1 = retain r7
-  jump b2
-b7:
-  r9 = as_type r0, t14 @ src1:25:4 ; "Missing"
-  r10 = field_get r9, .0
-  r11 = field_present r9, .1
-  branch r11, b9, b8
-b8:
-  jump b12
-b9:
-  r12 = field_get r9, .1
-  r13 = from_nullable r12 @ src1:25:18
-  r14 = const k6 ; 1
-  r15 = lt r14, r13
-  branch r15, b10, b11
-b10:
-  r16 = text_build [r10, k0, r13] @ src1:25:41 ; " "
-  r1 = move r16
-  jump b2
-b11:
-  jump b12
-b12:
-  r17 = is_type r0, t15 ; "Refused"
-  branch r17, b14, b15
-b13:
-  r25 = const k8 ; "one of two"
-  r1 = retain r25
-  jump b2
-b14:
-  r18 = as_type r0, t15 @ src1:26:4 ; "Refused"
-  r19 = field_get r18, .0
-  r20 = const k6 ; 1
-  r21 = le r20, r19
-  branch r21, b16, b15
-b15:
-  r24 = is_type r0, t16 ; "Gone"
-  branch r24, b18, b19
-b16:
-  r22 = const k7 ; 5
-  r23 = le r19, r22
-  branch r23, b17, b15
-b17:
-  jump b13
-b18:
-  jump b13
-b19:
-  jump b20
-b20:
-  jump b21
-b21:
-  r30 = is_type r0, t15 ; "Refused"
-  branch r30, b23, b24
-b22:
-  r36 = text_build [r29, k10] @ src1:28:51 ; "!"
-  r1 = move r36
-  jump b2
-b23:
-  r31 = as_type r0, t15 @ src1:28:4 ; "Refused"
-  r32 = field_get r31, .0
-  r33 = field_get r31, .1
-  r34 = const k9 ; 9
-  r35 = eq r32, r34
-  branch r35, b25, b24
-b24:
-  jump b26
-b25:
-  r29 = copy r33
-  jump b22
-b26:
-  r37 = is_type r0, t15 ; "Refused"
-  branch r37, b27, b28
-b27:
-  r38 = as_type r0, t15 @ src1:29:4 ; "Refused"
-  r39 = field_get r38, .1
-  r1 = retain r39
-  jump b2
-b28:
+  r3 = call f9, (r0) @ src1:23:2 h0 ; "risky"
+  r1 = move r3
   jump b1
+b1:
+  return (r1)
+b2:
+  r4 = failure_kind r2
+  switch r4, [b3, b5, b6], b3
+b3:
+  rethrow r2 @ src1:23:2
+b4:
+  r6 = is_type r5, t14 ; "Missing"
+  branch r6, b7, b8
+b5:
+  r5 = failure_error r2 @ src1:23:2 owned (r2)
+  jump b4
+b6:
+  r30 = fault_message r2 @ src1:27:10 owned (r2)
+  r31 = const k5 ; "b"
+  r32 = eq r30, r31
+  branch r32, b23, b24
+b7:
+  r7 = as_type r5, t14 @ src1:24:4 owned (r2) ; "Missing"
+  r8 = field_get r7, .0
+  r9 = const k5 ; "b"
+  r10 = eq r8, r9
+  branch r10, b9, b8
+b8:
+  r12 = is_type r5, t14 ; "Missing"
+  branch r12, b10, b11
+b9:
+  r11 = const k5 ; "b"
+  r1 = retain r11
+  release r2
+  jump b1
+b10:
+  r13 = as_type r5, t14 @ src1:25:4 owned (r2) ; "Missing"
+  r14 = field_get r13, .0
+  r15 = field_present r13, .1
+  branch r15, b12, b11
+b11:
+  jump b15
+b12:
+  r16 = field_get r13, .1
+  r17 = from_nullable r16 @ src1:25:18 owned (r2)
+  r18 = const k6 ; 1
+  r19 = lt r18, r17
+  branch r19, b13, b14
+b13:
+  r20 = text_build [r14, k0, r17] @ src1:25:41 owned (r2) ; " "
+  r1 = move r20
+  release r2
+  jump b1
+b14:
+  jump b15
+b15:
+  r21 = is_type r5, t15 ; "Refused"
+  branch r21, b17, b18
+b16:
+  r29 = const k8 ; "one of two"
+  r1 = retain r29
+  release r2
+  jump b1
+b17:
+  r22 = as_type r5, t15 @ src1:26:4 owned (r2) ; "Refused"
+  r23 = field_get r22, .0
+  r24 = const k6 ; 1
+  r25 = le r24, r23
+  branch r25, b19, b18
+b18:
+  r28 = is_type r5, t16 ; "Gone"
+  branch r28, b21, b22
+b19:
+  r26 = const k7 ; 5
+  r27 = le r23, r26
+  branch r27, b20, b18
+b20:
+  jump b16
+b21:
+  jump b16
+b22:
+  r34 = is_type r5, t15 ; "Refused"
+  branch r34, b27, b28
+b23:
+  r1 = retain r30
+  release r30
+  release r2
+  jump b1
+b24:
+  release r30
+  jump b25
+b25:
+  r40 = fault_message r2 @ src1:28:39 owned (r2)
+  r33 = retain r40
+  release r40
+  jump b26
+b26:
+  r41 = text_build [r33, k10] @ src1:28:51 owned (r2, r33) ; "!"
+  r1 = move r41
+  release r33
+  release r2
+  jump b1
+b27:
+  r35 = as_type r5, t15 @ src1:28:4 owned (r2) ; "Refused"
+  r36 = field_get r35, .0
+  r37 = field_get r35, .1
+  r38 = const k9 ; 9
+  r39 = eq r36, r38
+  branch r39, b29, b28
+b28:
+  r42 = is_type r5, t15 ; "Refused"
+  branch r42, b30, b31
+b29:
+  r33 = retain r37
+  jump b26
+b30:
+  r43 = as_type r5, t15 @ src1:29:4 owned (r2) ; "Refused"
+  r44 = field_get r43, .1
+  r1 = retain r44
+  release r2
+  jump b1
+b31:
+  jump b3
 
-fn f9 "missing" added src1:0:0 direct () -> (t4) ; "str"
-  r0: ref t4 ; "str"
+fn f9 "risky" function src1:33:26 direct (t12 borrow) -> (t4) ; "Error", "str"
+  r0: ref t12 ; "Error"
+  r1: own t12 ; "Error"
 b0:
-  r0 = const k12 ; "not lowered yet"
-  fault internal, r0 @ src1:0:0
+  r1 = retain r0
+  throw r1 @ src1:33:28
+
+fn f10 "Forbidden.message" added src0:11:31 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k11 ; ""
+  r1 = retain r0
+  return (r1)

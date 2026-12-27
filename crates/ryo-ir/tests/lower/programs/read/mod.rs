@@ -116,6 +116,12 @@ fn named_in(library: &str, text: &str) -> String {
     };
     let mut named: HashSet<String> = HashSet::new();
     let mut pending = words(text);
+    // Only a `require` that names no error throws this one.
+    let is_bare =
+        |line: &str| line.trim_start().starts_with("require ") && !line.contains(" else ");
+    if text.lines().any(is_bare) {
+        pending.push("Forbidden".to_owned());
+    }
     let behind = [
         ("route", "Response"),
         ("route", "Path"),

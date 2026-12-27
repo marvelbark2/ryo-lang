@@ -2,8 +2,8 @@
 //! node begins.
 
 use super::tree::{
-    Arm, At, Block, CASES, CONTEXTS, Cmp, Expr, Kind, Op, Param, Pat, Place, Program, S, Step,
-    Stmt, TYPES, Ty,
+    Arm, At, Block, CASES, CONTEXTS, Cmp, Expr, Handler, Kind, Op, Otherwise, Param, Pat, Place,
+    Program, S, SENDERS, Step, Stmt, TYPES, Ty,
 };
 
 struct Out<'a> {
@@ -233,7 +233,7 @@ impl Out<'_> {
                 self.put(")");
             }
             Kind::Block(block) => self.block(block),
-            Kind::Match(subject, arms) => self.arms(subject, arms),
+            Kind::Match(subject, arms) => self.matched(subject, arms),
             Kind::Call(func, args) => {
                 self.put(&format!("f{func}("));
                 let program = self.program;
@@ -285,13 +285,52 @@ impl Out<'_> {
                 self.place(place);
                 self.put(".pop()");
             }
+            Kind::Error(error, fields) => {
+                self.put(&format!("{}(", error.name()));
+                self.list(fields);
+                self.put(")");
+            }
+            Kind::Throw(thrown) => {
+                self.put("(throw ");
+                self.expr(thrown);
+                self.put(")");
+            }
+            Kind::Catch(operand, handler) => {
+                // The body of a lambda would go on through the `catch`.
+                let is_open = matches!(operand.kind, Kind::Lambda(..));
+                self.put(if is_open { "((" } else { "(" });
+                self.expr(operand);
+                self.put(if is_open { ")" } else { "" });
+                match handler {
+                    Handler::All(name, body) => {
+                        let name = name.map_or("_".into(), |name| format!("v{name}"));
+                        self.put(&format!(" catch {name} => "));
+                        self.expr(body);
+                    }
+                    Handler::Arms(arms) => {
+                        self.put(" catch ");
+                        self.arms(arms);
+                    }
+                }
+                self.put(")");
+            }
+            Kind::Send(what, inner) => {
+                self.put(&format!("{}(", SENDERS[*what]));
+                self.expr(inner);
+                self.put(")");
+            }
         }
     }
 
-    fn arms(&mut self, subject: &Expr, arms: &[Arm]) {
+    fn matched(&mut self, subject: &Expr, arms: &[Arm]) {
         self.put("match ");
         self.expr(subject);
-        self.put(" {");
+        self.put(" ");
+        self.arms(arms);
+    }
+
+    fn arms(&mut self, arms: &[Arm]) {
+        self.put("{");
         self.depth += 1;
         for arm in arms {
             self.line();
@@ -359,6 +398,20 @@ impl Out<'_> {
                     self.pat(side);
                 }
             }
+            Pat::Error(error, own) => {
+                self.put(error.name());
+                if !own.is_empty() {
+                    self.put("(");
+                    fields(self, own);
+                    self.put(")");
+                }
+            }
+            Pat::Fault(None) => self.put("Fault"),
+            Pat::Fault(Some(name)) => {
+                self.put("Fault(name: ");
+                self.pat(name);
+                self.put(")");
+            }
         }
     }
 
@@ -424,10 +477,20 @@ impl Out<'_> {
                 self.expr(value);
                 self.put(")");
             }
-            S::Defer(ty, value) => {
-                self.put(&format!("defer {{ log.info({}(", ty.teller()));
-                self.expr(value);
-                self.put(")) }");
+            S::Defer(expr) => {
+                self.put("defer ");
+                self.expr(expr);
+            }
+            S::Require(cond, otherwise) => {
+                self.put("require ");
+                self.expr(cond);
+                match otherwise {
+                    Otherwise::Bare => {}
+                    Otherwise::Message(value) | Otherwise::Error(value) => {
+                        self.put(" else ");
+                        self.expr(value);
+                    }
+                }
             }
             S::Parallel(branches) => {
                 self.put("parallel {");
@@ -457,7 +520,7 @@ impl Out<'_> {
                     self.block(otherwise);
                 }
             }
-            S::Match(subject, arms) => self.arms(subject, arms),
+            S::Match(subject, arms) => self.matched(subject, arms),
             S::While(count, most, cond, body) => {
                 self.put(&format!("var v{count} = 0"));
                 self.line();

@@ -39,16 +39,16 @@ use ryo_sema::ty::{Condition, Ty};
 
 /// The error that is thrown, and what is in it.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Invalid {
+pub(in crate::lower) struct Invalid {
     error: TypeId,
     /// The type of its list.
-    list: TypeId,
+    pub(in crate::lower) list: TypeId,
     /// The type of an item of the list.
-    item: TypeId,
+    pub(in crate::lower) item: TypeId,
 }
 
 impl Lowering<'_, '_> {
-    fn invalid(&mut self) -> Option<Invalid> {
+    pub(in crate::lower) fn invalid(&mut self) -> Option<Invalid> {
         if let Some(known) = self.made.invalid {
             return Some(known);
         }
@@ -205,7 +205,12 @@ fn field_error(
 }
 
 /// Throws the error with this list, whose count it takes.
-fn throw(cx: &mut Cx<'_, '_, '_>, invalid: Invalid, errors: Reg, span: Span) -> Option<()> {
+pub(in crate::lower) fn throw(
+    cx: &mut Cx<'_, '_, '_>,
+    invalid: Invalid,
+    errors: Reg,
+    span: Span,
+) -> Option<()> {
     let ty = invalid.error;
     let mut fields = Vec::new();
     for field in cx.whole.image.types().fields(ty) {

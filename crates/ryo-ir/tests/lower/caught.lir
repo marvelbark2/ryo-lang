@@ -1,0 +1,745 @@
+fn f0 "risky" function src1:4:24 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: own t15 ; "Gone"
+  r4: t1 ; "int"
+  r5: t0 ; "bool"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: own t16 ; "Low"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+b0:
+  r1 = const k0 ; 0
+  r2 = eq r0, r1
+  branch r2, b2, b3
+b1:
+  r4 = const k0 ; 0
+  r5 = lt r0, r4
+  branch r5, b5, b6
+b2:
+  r3 = new_object t15, {} ; "Gone"
+  throw r3 @ src1:5:14
+b3:
+  jump b1
+b4:
+  r9 = const k1 ; 100
+  r10 = const k2 ; 1
+  r11 = int_sub r0, r10 @ src1:7:8
+  r12 = int_rem r9, r11 @ src1:7:2
+  return (r12)
+b5:
+  r6 = const k0 ; 0
+  r7 = int_sub r6, r0 @ src1:6:27
+  r8 = new_object t16, {r7} ; "Low"
+  throw r8 @ src1:6:13
+b6:
+  jump b4
+
+fn f1 "by_name" function src1:10:26 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: own t4 ; "str"
+  r5: ref(r2) t12 ; "Error"
+  r6: t1 ; "int"
+  r7: own t4 ; "str"
+  r8: own t4 ; "str"
+  h0: catch b2 r2
+b0:
+  r3 = call f0, (r0) @ src1:10:30 h0 ; "risky"
+  r4 = text_build [r3] @ src1:10:28 h0
+  r1 = move r4
+  jump b1
+b1:
+  return (r1)
+b2:
+  r5 = failure_error r2 @ src1:10:28 owned (r2)
+  r6 = error_status r5
+  r7 = error_message r5
+  r8 = text_build [r6, k3, r7] @ src1:10:52 owned (r2, r7) ; " "
+  release r7
+  r1 = move r8
+  release r2
+  jump b1
+
+fn f2 "by_nothing" function src1:12:29 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  h0: catch b2 r2
+b0:
+  r3 = call f0, (r0) @ src1:12:31 h0 ; "risky"
+  r1 = copy r3
+  jump b1
+b1:
+  return (r1)
+b2:
+  r4 = const k4 ; 7
+  r1 = copy r4
+  release r2
+  jump b1
+
+fn f3 "by_arms" function src1:14:26 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: ref(r2) t12 ; "Error"
+  r5: t0 ; "bool"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: ref(r2) t16 ; "Low"
+  r9: t1 ; "int"
+  h0: catch b2 r2
+b0:
+  r3 = call f0, (r0) @ src1:14:28 h0 ; "risky"
+  r1 = copy r3
+  jump b1
+b1:
+  return (r1)
+b2:
+  r4 = failure_error r2 @ src1:14:28 owned (r2)
+  jump b4
+b3:
+  rethrow r2 @ src1:14:28
+b4:
+  r5 = is_type r4, t15 ; "Gone"
+  branch r5, b5, b6
+b5:
+  r6 = const k2 ; 1
+  r1 = copy r6
+  release r2
+  jump b1
+b6:
+  r7 = is_type r4, t16 ; "Low"
+  branch r7, b7, b8
+b7:
+  r8 = as_type r4, t16 @ src1:14:56 owned (r2) ; "Low"
+  r9 = field_get r8, .0
+  r1 = copy r9
+  release r2
+  jump b1
+b8:
+  jump b3
+
+fn f4 "with_faults" function src1:16:30 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: own t4 ; "str"
+  r5: t1 ; "int"
+  r6: ref(r2) t12 ; "Error"
+  r7: own t4 ; "str"
+  r8: t1 ; "int"
+  r9: t0 ; "bool"
+  r10: t0 ; "bool"
+  r11: ref(r2) t16 ; "Low"
+  r12: t1 ; "int"
+  r13: own t4 ; "str"
+  r14: own t4 ; "str"
+  r15: own t4 ; "str"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  r18: t0 ; "bool"
+  r19: own t4 ; "str"
+  r20: own t4 ; "str"
+  h0: catch faults b2 r2
+b0:
+  r3 = call f0, (r0) @ src1:17:4 h0 ; "risky"
+  r4 = text_build [r3] @ src1:17:2 h0
+  r1 = move r4
+  jump b1
+b1:
+  return (r1)
+b2:
+  r5 = failure_kind r2
+  switch r5, [b3, b5, b6], b3
+b3:
+  rethrow r2 @ src1:17:2
+b4:
+  r10 = is_type r6, t16 ; "Low"
+  branch r10, b10, b11
+b5:
+  r6 = failure_error r2 @ src1:17:2 owned (r2)
+  jump b4
+b6:
+  r7 = fault_name r2 @ src1:18:10 owned (r2)
+  r8 = const k5 ; 2
+  r9 = eq r0, r8
+  branch r9, b7, b8
+b7:
+  r1 = retain r7
+  release r7
+  release r2
+  jump b1
+b8:
+  release r7
+  jump b9
+b9:
+  r14 = fault_name r2 @ src1:20:10 owned (r2)
+  r15 = fault_message r2 @ src1:20:16 owned (r2, r14)
+  r16 = call_native n0, < -> t1>, (r15) @ src1:20:37 owned (r2, r14, r15) ; "t_len", "int"
+  r17 = const k0 ; 0
+  r18 = lt r17, r16
+  r19 = text_build [r14, k3, r18] @ src1:20:28 owned (r2, r14, r15) ; " "
+  r1 = move r19
+  release r15
+  release r14
+  release r2
+  jump b1
+b10:
+  r11 = as_type r6, t16 @ src1:19:4 owned (r2) ; "Low"
+  r12 = field_get r11, .0
+  r13 = text_build [r12] @ src1:19:15 owned (r2)
+  r1 = move r13
+  release r2
+  jump b1
+b11:
+  r20 = error_name r6
+  r1 = move r20
+  release r2
+  jump b1
+
+fn f5 "one_guard" function src1:25:41 direct (t1 borrow, t0 borrow) -> (t4) ; "int", "bool", "str"
+  r0: t1 ; "int"
+  r1: t0 ; "bool"
+  r2: own t4 ; "str"
+  r3: own failure
+  r4: t1 ; "int"
+  r5: own t4 ; "str"
+  r6: t1 ; "int"
+  r7: ref(r3) t12 ; "Error"
+  r8: own t4 ; "str"
+  r9: t0 ; "bool"
+  r10: ref(r3) t16 ; "Low"
+  r11: own t4 ; "str"
+  r12: own t4 ; "str"
+  r13: own t4 ; "str"
+  r14: t0 ; "bool"
+  r15: ref t4 ; "str"
+  r16: ref t4 ; "str"
+  h0: catch faults b2 r3
+b0:
+  r4 = call f0, (r0) @ src1:26:4 h0 ; "risky"
+  r5 = text_build [r4] @ src1:26:2 h0
+  r2 = move r5
+  jump b1
+b1:
+  return (r2)
+b2:
+  r6 = failure_kind r3
+  switch r6, [b3, b5, b6], b3
+b3:
+  rethrow r3 @ src1:26:2
+b4:
+  r9 = is_type r7, t16 ; "Low"
+  branch r9, b8, b9
+b5:
+  r7 = failure_error r3 @ src1:26:2 owned (r3)
+  jump b4
+b6:
+  r12 = fault_name r3 @ src1:27:31 owned (r3)
+  r8 = retain r12
+  release r12
+  jump b7
+b7:
+  branch r1, b10, b11
+b8:
+  r10 = as_type r7, t16 @ src1:27:4 owned (r3) ; "Low"
+  r11 = error_message r10
+  r8 = retain r11
+  release r11
+  jump b7
+b9:
+  r14 = is_type r7, t15 ; "Gone"
+  branch r14, b15, b16
+b10:
+  r13 = text_build [r8, k6] @ src1:27:55 owned (r3, r8) ; "?"
+  r2 = move r13
+  release r8
+  release r3
+  jump b1
+b11:
+  release r8
+  switch r6, [b3, b12, b13], b3
+b12:
+  r7 = failure_error r3 @ src1:26:2 owned (r3)
+  jump b9
+b13:
+  jump b14
+b14:
+  r15 = const k7 ; "others"
+  r2 = retain r15
+  release r3
+  jump b1
+b15:
+  jump b14
+b16:
+  r16 = const k8 ; "low"
+  r2 = retain r16
+  release r3
+  jump b1
+
+fn f6 "names_take_no_fault" function src1:33:38 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: own t4 ; "str"
+  r5: ref(r2) t12 ; "Error"
+  r6: t1 ; "int"
+  r7: t0 ; "bool"
+  r8: own t4 ; "str"
+  r9: ref t4 ; "str"
+  h0: catch b2 r2
+b0:
+  r3 = call f0, (r0) @ src1:34:4 h0 ; "risky"
+  r4 = text_build [r3] @ src1:34:2 h0
+  r1 = move r4
+  jump b1
+b1:
+  return (r1)
+b2:
+  r5 = failure_error r2 @ src1:34:2 owned (r2)
+  jump b3
+b3:
+  r6 = const k0 ; 0
+  r7 = eq r0, r6
+  branch r7, b4, b5
+b4:
+  r8 = error_name r5
+  r1 = move r8
+  release r2
+  jump b1
+b5:
+  jump b6
+b6:
+  r9 = const k9 ; "any"
+  r1 = retain r9
+  release r2
+  jump b1
+
+fn f7 "nested" function src1:37:25 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: own failure
+  r5: t1 ; "int"
+  r6: ref(r4) t12 ; "Error"
+  r7: t0 ; "bool"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: ref(r2) t12 ; "Error"
+  r12: t0 ; "bool"
+  r13: ref(r2) t16 ; "Low"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  h0: catch faults b2 r2
+  h1: catch b4 r4 outer h0
+b0:
+  r5 = call f0, (r0) @ src1:38:3 h1 ; "risky"
+  r3 = copy r5
+  jump b3
+b1:
+  return (r1)
+b2:
+  r10 = failure_kind r2
+  switch r10, [b9, b11, b12], b9
+b3:
+  r1 = copy r3
+  jump b1
+b4:
+  r6 = failure_error r4 @ src1:38:2 h0 owned (r4)
+  jump b6
+b5:
+  rethrow r4 @ src1:38:2 h0
+b6:
+  r7 = is_type r6, t15 ; "Gone"
+  branch r7, b7, b8
+b7:
+  r8 = const k2 ; 1
+  r9 = call f0, (r8) @ src1:38:28 h0 owned (r4) ; "risky"
+  r3 = copy r9
+  release r4
+  jump b3
+b8:
+  jump b5
+b9:
+  rethrow r2 @ src1:38:2
+b10:
+  r12 = is_type r11, t16 ; "Low"
+  branch r12, b13, b14
+b11:
+  r11 = failure_error r2 @ src1:38:2 owned (r2)
+  jump b10
+b12:
+  r15 = const k0 ; 0
+  r16 = const k2 ; 1
+  r17 = int_sub r15, r16 @ src1:38:72 owned (r2)
+  r1 = copy r17
+  release r2
+  jump b1
+b13:
+  r13 = as_type r11, t16 @ src1:38:48 owned (r2) ; "Low"
+  r14 = field_get r13, .0
+  r1 = copy r14
+  release r2
+  jump b1
+b14:
+  jump b9
+
+fn f8 "in_an_arm" function src1:41:28 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: ref(r2) t12 ; "Error"
+  r5: t0 ; "bool"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t0 ; "bool"
+  r9: t1 ; "int"
+  h0: catch b2 r2
+b0:
+  r3 = call f0, (r0) @ src1:41:30 h0 ; "risky"
+  r1 = copy r3
+  jump b1
+b1:
+  return (r1)
+b2:
+  r4 = failure_error r2 @ src1:41:30 owned (r2)
+  jump b4
+b3:
+  rethrow r2 @ src1:41:30
+b4:
+  r5 = is_type r4, t15 ; "Gone"
+  branch r5, b5, b6
+b5:
+  r6 = const k0 ; 0
+  r7 = call f0, (r6) @ src1:41:55 owned (r2) ; "risky"
+  r1 = copy r7
+  release r2
+  jump b1
+b6:
+  r8 = is_type r4, t16 ; "Low"
+  branch r8, b7, b8
+b7:
+  r9 = const k10 ; 5
+  r1 = copy r9
+  release r2
+  jump b1
+b8:
+  jump b3
+
+fn f9 "left" function src1:43:26 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t0 ; "bool"
+  r6: own t4 ; "str"
+  r7: t1 ; "int"
+  r8: own failure
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: ref(r8) t12 ; "Error"
+  r13: t0 ; "bool"
+  r14: t0 ; "bool"
+  r15: ref(r8) t16 ; "Low"
+  r16: own t4 ; "str"
+  r17: ref t14? ; "_"?
+  r18: own t4 ; "str"
+  r19: ref t14? ; "_"?
+  r20: t1 ; "int"
+  r21: t1 ; "int"
+  r22: t1 ; "int"
+  r23: t1 ; "int"
+  r24: t1 ; "int"
+  h0: catch faults b5 r8 keeps (r6)
+b0:
+  r1 = const k0 ; 0
+  r2 = const k0 ; 0
+  r3 = const k11 ; 4
+  r4 = copy r2
+  r5 = le r4, r3
+  branch r5, b1, b3
+b1:
+  signal_check deliver @ src1:45:2
+  r6 = text_build [r4] @ src1:46:15
+  r9 = int_sub r4, r0 @ src1:47:17 h0 owned (r6)
+  r10 = call f0, (r9) @ src1:47:11 h0 owned (r6) ; "risky"
+  r7 = copy r10
+  jump b4
+b2:
+  range_next r4, r3, inclusive=true, b1, b3
+b3:
+  return (r1)
+b4:
+  r24 = int_add r1, r7 @ src1:47:4 owned (r6)
+  r1 = copy r24
+  release r6
+  jump b2
+b5:
+  r11 = failure_kind r8
+  switch r11, [b6, b8, b9], b6
+b6:
+  rethrow r8 @ src1:47:11 owned (r6)
+b7:
+  r13 = is_type r12, t15 ; "Gone"
+  branch r13, b10, b11
+b8:
+  r12 = failure_error r8 @ src1:47:11 owned (r6, r8)
+  jump b7
+b9:
+  r18 = fault_message r8 @ src1:50:12 owned (r6, r8)
+  r19 = const k12 ; null
+  call_native n1, <t14>, (r6, r19) @ src1:50:26 owned (r6, r8, r18) ; "t_info", "_"
+  r20 = const k0 ; 0
+  r21 = call_native n0, < -> t1>, (r18) @ src1:50:52 owned (r6, r8, r18) ; "t_len", "int"
+  r22 = int_sub r20, r21 @ src1:50:48 owned (r6, r8, r18)
+  r23 = copy r22
+  jump b20
+b10:
+  jump b12
+b11:
+  r14 = is_type r12, t16 ; "Low"
+  branch r14, b14, b15
+b12:
+  release r8
+  jump b13
+b13:
+  release r6
+  jump b2
+b14:
+  r15 = as_type r12, t16 @ src1:49:6 owned (r6, r8) ; "Low"
+  r16 = error_message r15
+  r17 = const k12 ; null
+  call_native n1, <t14>, (r16, r17) @ src1:49:24 owned (r6, r8, r16) ; "t_info", "_"
+  jump b16
+b15:
+  jump b6
+b16:
+  release r16
+  jump b17
+b17:
+  release r8
+  jump b18
+b18:
+  release r6
+  jump b3
+b19:
+  return (r23)
+b20:
+  release r18
+  jump b21
+b21:
+  release r8
+  jump b22
+b22:
+  release r6
+  jump b19
+
+fn f10 "left_by_the_operand" function src1:56:38 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  h0: catch b2 r2
+b0:
+  r3 = const k2 ; 1
+  r4 = eq r0, r3
+  branch r4, b4, b5
+b1:
+  return (r1)
+b2:
+  r8 = const k14 ; 8
+  r1 = copy r8
+  release r2
+  jump b1
+b3:
+  r7 = call f0, (r0) @ src1:57:39 h0 ; "risky"
+  r1 = copy r7
+  jump b1
+b4:
+  r5 = const k13 ; 9
+  r6 = copy r5
+  jump b6
+b5:
+  jump b3
+b6:
+  return (r6)
+
+fn f11 "changed" function src1:61:26 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: ref t4 ; "str"
+  r2: own t4 ; "str"
+  r3: t1 ; "int"
+  r4: own failure
+  r5: ref t4 ; "str"
+  r6: own t4 ; "str"
+  r7: t1 ; "int"
+  r8: ref t4 ; "str"
+  r9: own t4 ; "str"
+  r10: t1 ; "int"
+  r11: own t4 ; "str"
+  h0: catch b2 r4 keeps (r2)
+b0:
+  r1 = const k15 ; "a"
+  r2 = retain r1
+  r5 = const k16 ; "b"
+  r6 = concat r2, r5 @ src1:63:15 h0 owned (r2)
+  release r2
+  r2 = move r6
+  r7 = call f0, (r0) @ src1:63:39 h0 owned (r2) ; "risky"
+  r8 = const k17 ; "c"
+  r9 = concat r2, r8 @ src1:63:48 h0 owned (r2)
+  release r2
+  r2 = move r9
+  r3 = copy r7
+  jump b1
+b1:
+  r11 = text_build [r2, r3] @ src1:64:2 owned (r2)
+  release r2
+  return (r11)
+b2:
+  r10 = call_native n0, < -> t1>, (r2) @ src1:63:79 owned (r2, r4) ; "t_len", "int"
+  r3 = copy r10
+  release r4
+  jump b1
+
+fn f12 "for_nothing" function src1:67:23 direct (t1 borrow) -> () ; "int"
+  r0: t1 ; "int"
+  r1: own failure
+  r2: t1 ; "int"
+  r3: ref(r1) t12 ; "Error"
+  r4: t0 ; "bool"
+  r5: ref t4 ; "str"
+  r6: ref t14? ; "_"?
+  r7: own failure
+  r8: t1 ; "int"
+  r9: ref t4 ; "str"
+  r10: ref t14? ; "_"?
+  h0: catch b2 r1
+  h1: catch b8 r7
+b0:
+  r2 = call f0, (r0) @ src1:68:2 h0 ; "risky"
+  jump b1
+b1:
+  r8 = call f0, (r0) @ src1:69:2 h1 ; "risky"
+  jump b7
+b2:
+  r3 = failure_error r1 @ src1:68:2 owned (r1)
+  jump b4
+b3:
+  rethrow r1 @ src1:68:2
+b4:
+  r4 = is_type r3, t15 ; "Gone"
+  branch r4, b5, b6
+b5:
+  r5 = const k18 ; "gone"
+  r6 = const k12 ; null
+  call_native n1, <t14>, (r5, r6) @ src1:68:27 owned (r1) ; "t_info", "_"
+  release r1
+  jump b1
+b6:
+  jump b3
+b7:
+  return ()
+b8:
+  r9 = const k9 ; "any"
+  r10 = const k12 ; null
+  call_native n1, <t14>, (r9, r10) @ src1:69:22 owned (r7) ; "t_info", "_"
+  release r7
+  jump b7
+
+fn f13 "of_a_value" function src1:72:35 direct (t13 borrow) -> (t4) ; "Fault", "str"
+  r0: ref t13 ; "Fault"
+  r1: ref t4 ; "str"
+  r2: t0 ; "bool"
+  r3: ref t4 ; "str"
+b0:
+  r1 = const k19 ; "a field of a fault that is a value"
+  fault internal, r1 @ src1:72:39
+
+fn f14 "behind_a_name" function src1:74:32 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: own t4 ; "str"
+  r5: t1 ; "int"
+  r6: ref(r2) t12 ; "Error"
+  r7: t0 ; "bool"
+  r8: ref t4 ; "str"
+  r9: ref t4 ; "str"
+  r10: own t4 ; "str"
+  h0: catch faults b2 r2
+b0:
+  r3 = call f0, (r0) @ src1:75:4 h0 ; "risky"
+  r4 = text_build [r3] @ src1:75:2 h0
+  r1 = move r4
+  jump b1
+b1:
+  return (r1)
+b2:
+  r5 = failure_kind r2
+  switch r5, [b3, b5, b6], b3
+b3:
+  rethrow r2 @ src1:75:2
+b4:
+  r7 = is_type r6, t15 ; "Gone"
+  branch r7, b7, b8
+b5:
+  r6 = failure_error r2 @ src1:75:2 owned (r2)
+  jump b4
+b6:
+  r10 = fault_name r2 @ src1:75:57 owned (r2)
+  r1 = retain r10
+  release r10
+  release r2
+  jump b1
+b7:
+  r8 = const k18 ; "gone"
+  r1 = retain r8
+  release r2
+  jump b1
+b8:
+  r9 = const k9 ; "any"
+  r1 = retain r9
+  release r2
+  jump b1
+
+fn f15 "Forbidden.message" added src0:11:31 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k20 ; ""
+  r1 = retain r0
+  return (r1)
+
+fn f16 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t14?) ; "_"?
+  r0: ref t14? ; "_"?
+  r1: own t14? ; "_"?
+b0:
+  r0 = const k12 ; null
+  r1 = retain r0
+  return (r1)

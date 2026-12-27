@@ -580,7 +580,7 @@ impl Reader {
             }
             "defer" => {
                 self.next();
-                S::Defer(self.block())
+                S::Defer(self.parse())
             }
             "parallel" => {
                 self.next();

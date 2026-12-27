@@ -77,21 +77,13 @@ async fn round(f: Fx<'_, '_, '_, '_, '_>, names: &[(LocalId, Reg)], body: ExprId
     let Ends { base, next, done } = ends;
     {
         let mut cx = f.cx();
-        let scopes = cx.state.scopes.len();
-        cx.state.loops.push(Loop {
-            base,
-            scopes,
-            done,
-            next,
-        });
-        cx.open_scope();
+        cx.state.loops.push(Loop { base, done, next });
         for &(name, reg) in names {
             cx.name(name, reg);
         }
     }
     f.unused(body).await;
     let mut cx = f.cx();
-    cx.close_scope();
     cx.settle(base);
     cx.jump(next);
     cx.state.loops.pop();
@@ -105,31 +97,22 @@ pub(in crate::lower) async fn repeat(
     cond: ExprId,
     body: ExprId,
 ) -> Value {
-    let (base, next, first, done, scopes) = {
+    let (base, next, first, done) = {
         let mut cx = f.cx();
         let (next, first, done) = (cx.func.block(), cx.func.block(), cx.func.block());
         cx.jump(next);
         cx.func.start(next);
-        let scopes = cx.state.scopes.len();
-        // The names of the condition are there in the body.
-        cx.open_scope();
-        (cx.mark(), next, first, done, scopes)
+        (cx.mark(), next, first, done)
     };
     f.condition(cond, first, done).await;
     {
         let mut cx = f.cx();
         cx.func.start(first);
         cx.check(span);
-        cx.state.loops.push(Loop {
-            base,
-            scopes,
-            done,
-            next,
-        });
+        cx.state.loops.push(Loop { base, done, next });
     }
     f.unused(body).await;
     let mut cx = f.cx();
-    cx.close_scope();
     cx.settle(base);
     cx.jump(next);
     cx.state.loops.pop();

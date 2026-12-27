@@ -1,0 +1,449 @@
+fn f0 "sends" function src1:2:27 suspending (t4 borrow) -> (t1) ; "str", "int"
+  r0: ref t4 ; "str"
+  r1: t1 ; "int"
+  r2: mark
+  r3: own failure
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  h0: catch b2 r3
+b0:
+  r2 = savepoint @ src1:2:29 live (r0)
+  r4 = call_native_wait n0, < -> t1>, (r0) @ src1:2:29 h0 live (r2) ; "t_write_row", "int"
+  r1 = copy r4
+  release_savepoint r2 @ src1:2:29 live (r1)
+  jump b1
+b1:
+  return (r1)
+b2:
+  rollback r2, r3 @ src1:2:29 owned (r3) live (r3)
+  r5 = const k0 ; 0
+  r1 = copy r5
+  release r3
+  jump b1
+
+fn f1 "emits" function src1:4:27 suspending (t4 borrow) -> (t1) ; "str", "int"
+  r0: ref t4 ; "str"
+  r1: t1 ; "int"
+  r2: mark
+  r3: own failure
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  h0: catch b2 r3
+b0:
+  r2 = savepoint @ src1:4:29 live (r0)
+  r4 = call_native_wait n1, < -> t1>, (r0) @ src1:4:29 h0 live (r2) ; "t_emit_event", "int"
+  r1 = copy r4
+  release_savepoint r2 @ src1:4:29 live (r1)
+  jump b1
+b1:
+  return (r1)
+b2:
+  rollback r2, r3 @ src1:4:29 owned (r3) live (r3)
+  r5 = const k0 ; 0
+  r1 = copy r5
+  release r3
+  jump b1
+
+fn f2 "enqueues" function src1:6:30 suspending (t4 borrow) -> (t1) ; "str", "int"
+  r0: ref t4 ; "str"
+  r1: t1 ; "int"
+  r2: mark
+  r3: own failure
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  h0: catch b2 r3
+b0:
+  r2 = savepoint @ src1:6:32 live (r0)
+  r4 = call_native_wait n2, < -> t1>, (r0) @ src1:6:32 h0 live (r2) ; "t_enqueue_job", "int"
+  r1 = copy r4
+  release_savepoint r2 @ src1:6:32 live (r1)
+  jump b1
+b1:
+  return (r1)
+b2:
+  rollback r2, r3 @ src1:6:32 owned (r3) live (r3)
+  r5 = const k0 ; 0
+  r1 = copy r5
+  release r3
+  jump b1
+
+fn f3 "publishes" function src1:8:31 suspending (t4 borrow) -> (t1) ; "str", "int"
+  r0: ref t4 ; "str"
+  r1: t1 ; "int"
+  r2: mark
+  r3: own failure
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  h0: catch b2 r3
+b0:
+  r2 = savepoint @ src1:8:33 live (r0)
+  r4 = call_native_wait n3, < -> t1>, (r0) @ src1:8:33 h0 live (r2) ; "t_publish_text", "int"
+  r1 = copy r4
+  release_savepoint r2 @ src1:8:33 live (r1)
+  jump b1
+b1:
+  return (r1)
+b2:
+  rollback r2, r3 @ src1:8:33 owned (r3) live (r3)
+  r5 = const k0 ; 0
+  r1 = copy r5
+  release r3
+  jump b1
+
+fn f4 "pure" function src1:10:23 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: ref(r2) t12 ; "Error"
+  r7: t1 ; "int"
+  h0: catch faults b2 r2
+b0:
+  r3 = const k1 ; 10
+  r4 = int_rem r3, r0 @ src1:10:25 h0
+  r1 = copy r4
+  jump b1
+b1:
+  return (r1)
+b2:
+  r5 = failure_kind r2
+  switch r5, [b3, b3, b4], b3
+b3:
+  rethrow r2 @ src1:10:25
+b4:
+  r7 = const k0 ; 0
+  r1 = copy r7
+  release r2
+  jump b1
+
+fn f5 "asleep" function src1:12:25 suspending (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t8 ; "duration"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: ref(r2) t12 ; "Error"
+  r8: t1 ; "int"
+  h0: catch faults b2 r2
+b0:
+  r3 = const k2 ; 1000us
+  call_native_wait n4, <>, (r3) @ src1:12:29 h0 live (r0) ; "t_pause"
+  r4 = const k1 ; 10
+  r5 = int_rem r4, r0 @ src1:12:40 h0
+  r1 = copy r5
+  jump b1
+b1:
+  return (r1)
+b2:
+  r6 = failure_kind r2
+  switch r6, [b3, b3, b4], b3
+b3:
+  rethrow r2 @ src1:12:27
+b4:
+  r8 = const k0 ; 0
+  r1 = copy r8
+  release r2
+  jump b1
+
+fn f6 "asks" function src1:14:26 suspending (t4 borrow) -> (t4) ; "str", "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+  r2: own failure
+  r3: own t4 ; "str"
+  r4: ref(r2) t12 ; "Error"
+  r5: t0 ; "bool"
+  r6: ref t4 ; "str"
+  h0: catch b2 r2
+b0:
+  r3 = call_native_wait n5, < -> t4>, (r0) @ src1:14:28 h0 ; "t_fetch", "str"
+  r1 = move r3
+  jump b1
+b1:
+  return (r1)
+b2:
+  r4 = failure_error r2 @ src1:14:28 owned (r2)
+  jump b4
+b3:
+  rethrow r2 @ src1:14:28
+b4:
+  r5 = is_type r4, t14 ; "Late"
+  branch r5, b5, b6
+b5:
+  r6 = const k3 ; "late"
+  r1 = retain r6
+  release r2
+  jump b1
+b6:
+  jump b3
+
+fn f7 "arms" function src1:16:23 suspending (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: mark
+  r3: own failure
+  r4: ref t4 ; "str"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: ref(r3) t12 ; "Error"
+  r10: t0 ; "bool"
+  r11: t1 ; "int"
+  r12: own t4 ; "str"
+  r13: ref t4 ; "str"
+  r14: t0 ; "bool"
+  r15: t1 ; "int"
+  h0: catch faults b2 r3
+b0:
+  r2 = savepoint @ src1:17:2 live (r0)
+  r4 = const k4 ; "a"
+  r5 = call_native_wait n0, < -> t1>, (r4) @ src1:17:4 h0 live (r0, r2) ; "t_write_row", "int"
+  r6 = const k1 ; 10
+  r7 = int_rem r6, r0 @ src1:17:19 h0
+  r1 = copy r7
+  release_savepoint r2 @ src1:17:2 live (r1)
+  jump b1
+b1:
+  return (r1)
+b2:
+  rollback r2, r3 @ src1:17:2 owned (r3) live (r3)
+  r8 = failure_kind r3
+  switch r8, [b3, b5, b6], b3
+b3:
+  rethrow r3 @ src1:17:2
+b4:
+  r10 = is_type r9, t15 ; "Gone"
+  branch r10, b7, b8
+b5:
+  r9 = failure_error r3 @ src1:17:2 owned (r3)
+  jump b4
+b6:
+  r12 = fault_name r3 @ src1:19:10 owned (r3)
+  r13 = const k4 ; "a"
+  r14 = eq r12, r13
+  branch r14, b9, b10
+b7:
+  r11 = const k0 ; 0
+  r1 = copy r11
+  release r3
+  jump b1
+b8:
+  jump b3
+b9:
+  r15 = const k5 ; 1
+  r1 = copy r15
+  release r12
+  release r3
+  jump b1
+b10:
+  release r12
+  jump b3
+
+fn f8 "left" function src1:23:23 suspending (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t1 ; "int"
+  r3: t1 ; "int"
+  r4: t1 ; "int"
+  r5: t0 ; "bool"
+  r6: t1 ; "int"
+  r7: mark
+  r8: own failure
+  r9: ref t4 ; "str"
+  r10: t1 ; "int"
+  r11: t0 ; "bool"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: t0 ; "bool"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+  h0: catch b5 r8
+b0:
+  r1 = const k0 ; 0
+  r2 = const k5 ; 1
+  r3 = const k6 ; 3
+  r4 = copy r2
+  r5 = le r4, r3
+  branch r5, b1, b3
+b1:
+  signal_check deliver @ src1:25:2 live (r0, r1, r3, r4)
+  r7 = savepoint @ src1:26:11 live (r0, r1, r3, r4)
+  r9 = const k4 ; "a"
+  r10 = call_native_wait n0, < -> t1>, (r9) @ src1:26:13 h0 live (r0, r1, r3, r4, r7) ; "t_write_row", "int"
+  r11 = eq r4, r0
+  branch r11, b7, b8
+b2:
+  range_next r4, r3, inclusive=true, b1, b3
+b3:
+  return (r1)
+b4:
+  r18 = int_add r1, r6 @ src1:26:4
+  r1 = copy r18
+  jump b2
+b5:
+  rollback r7, r8 @ src1:26:11 owned (r8) live (r0, r1, r3, r4, r8)
+  r17 = const k0 ; 0
+  r6 = copy r17
+  release r8
+  jump b4
+b6:
+  r12 = const k5 ; 1
+  r13 = int_add r0, r12 @ src1:26:56 h0
+  r14 = eq r4, r13
+  branch r14, b11, b12
+b7:
+  jump b9
+b8:
+  jump b6
+b9:
+  release_savepoint r7 @ src1:26:11 live (r1)
+  jump b3
+b10:
+  r6 = copy r4
+  release_savepoint r7 @ src1:26:11 live (r0, r1, r3, r4, r6)
+  jump b4
+b11:
+  r15 = const k7 ; 100
+  r16 = copy r15
+  jump b14
+b12:
+  jump b10
+b13:
+  return (r16)
+b14:
+  release_savepoint r7 @ src1:26:11 live (r16)
+  jump b13
+
+fn f9 "two" function src1:31:22 suspending (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: mark
+  r3: own failure
+  r4: ref t4 ; "str"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: mark
+  r8: own failure
+  r9: ref t4 ; "str"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: ref(r8) t12 ; "Error"
+  r13: t0 ; "bool"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+  r16: ref(r3) t12 ; "Error"
+  r17: t1 ; "int"
+  h0: catch faults b2 r3
+  h1: catch b4 r8 outer h0
+b0:
+  r2 = savepoint @ src1:32:2 live (r0)
+  r4 = const k4 ; "a"
+  r5 = call_native_wait n0, < -> t1>, (r4) @ src1:33:16 h0 live (r0, r2) ; "t_write_row", "int"
+  r7 = savepoint @ src1:34:4 h0 live (r0, r2, r5)
+  r9 = const k8 ; "b"
+  r10 = call_native_wait n1, < -> t1>, (r9) @ src1:34:6 h1 live (r0, r2, r5, r7) ; "t_emit_event", "int"
+  r11 = int_rem r5, r0 @ src1:34:22 h1
+  r6 = copy r11
+  release_savepoint r7 @ src1:34:4 h0 live (r2, r6)
+  jump b3
+b1:
+  return (r1)
+b2:
+  rollback r2, r3 @ src1:32:2 owned (r3) live (r3)
+  r15 = failure_kind r3
+  switch r15, [b9, b9, b10], b9
+b3:
+  r1 = copy r6
+  release_savepoint r2 @ src1:32:2 live (r1)
+  jump b1
+b4:
+  rollback r7, r8 @ src1:34:4 h0 owned (r8) live (r2, r8)
+  r12 = failure_error r8 @ src1:34:4 h0 owned (r8)
+  jump b6
+b5:
+  rethrow r8 @ src1:34:4 h0
+b6:
+  r13 = is_type r12, t15 ; "Gone"
+  branch r13, b7, b8
+b7:
+  r14 = const k9 ; 5
+  r6 = copy r14
+  release r8
+  jump b3
+b8:
+  jump b5
+b9:
+  rethrow r3 @ src1:32:2
+b10:
+  r17 = const k10 ; 6
+  r1 = copy r17
+  release r3
+  jump b1
+
+fn f10 "counted" function src1:38:38 suspending (t13 borrow) -> (t1) ; "stream<str>", "int"
+  r0: ref t13 ; "stream<str>"
+  r1: t1 ; "int"
+  r2: own reader(t13) ; "stream<str>"
+  r3: t0 ; "bool"
+  r4: own t4? ; "str"?
+  r5: own t4 ; "str"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+b0:
+  r1 = const k0 ; 0
+  r2 = reader_open r0
+  jump b1
+b1:
+  r3, r4 = reader_next r2 @ src1:40:2 owned (r2) live (r1, r2)
+  branch r3, b2, b3
+b2:
+  signal_check deliver @ src1:40:2 owned (r2, r4) live (r1, r2, r4)
+  r5 = from_nullable move r4 @ src1:40:2 owned (r2)
+  r6 = call_native n6, < -> t1>, (r5) @ src1:40:31 owned (r2, r5) ; "t_len", "int"
+  r7 = int_add r1, r6 @ src1:40:22 owned (r2, r5)
+  r1 = copy r7
+  release r5
+  jump b1
+b3:
+  release r4
+  jump b4
+b4:
+  release r2
+  return (r1)
+
+fn f11 "reads" function src1:44:36 suspending (t13 borrow) -> (t1) ; "stream<str>", "int"
+  r0: ref t13 ; "stream<str>"
+  r1: t1 ; "int"
+  r2: mark
+  r3: own failure
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  h0: catch b2 r3
+b0:
+  r2 = savepoint @ src1:44:38 live (r0)
+  r4 = call_wait f10, (r0) @ src1:44:38 h0 live (r2) ; "counted"
+  r1 = copy r4
+  release_savepoint r2 @ src1:44:38 live (r1)
+  jump b1
+b1:
+  return (r1)
+b2:
+  rollback r2, r3 @ src1:44:38 owned (r3) live (r3)
+  r5 = const k0 ; 0
+  r1 = copy r5
+  release r3
+  jump b1
+
+fn f12 "Forbidden.message" added src0:11:31 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k11 ; ""
+  r1 = retain r0
+  return (r1)

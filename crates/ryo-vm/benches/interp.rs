@@ -20,6 +20,10 @@
 //!
 //! - `native`: what the iteration takes more if it calls a native that adds two
 //!   `int`s, in place of an instruction that copies one: the bound is 12 ns;
+//! - `caught`: what the iteration takes more if its call, which can fail and does
+//!   not, stands in a `catch`. Both programs are lowered from their sources. The
+//!   code of the call is the same (`tests/lower/no_cost.rs` of `ryo-ir` compares
+//!   them), so it is what brings the value to where all ways join;
 //! - `call_value`: what a call of a function value takes more than one of its
 //!   function;
 //! - `call_fn` and `callee`: one of the many calls of a function value that a
@@ -43,15 +47,17 @@ mod interp_cases;
 mod interp_cost;
 #[path = "../tests/on_task/mod.rs"]
 mod on_task;
+#[path = "../../ryo-ir/tests/lower/programs/mod.rs"]
+mod programs;
 
 use std::future::{Future, poll_fn};
 use std::hint::black_box;
 use std::task::Poll;
 use std::time::Instant;
 
-use ryo_ir::image::ConstValue;
+use ryo_ir::image::{ConstValue, Constant};
 use ryo_ir::lir::abi::{NativeDecl, NativeParam, ResultShape as Gives, SlotType, ValueOf as Takes};
-use ryo_ir::lir::id::TypeId;
+use ryo_ir::lir::id::{FuncId, TypeId};
 use ryo_ir::lir::ty::TyRef;
 use ryo_rt::abi::testing::TestHost;
 use ryo_rt::abi::{
@@ -206,9 +212,43 @@ fn world(what: &str, n: i64) -> World {
     World::with_records(k, &[&RECORDS, &of_turns(), &CALLERS])
 }
 
+/// Loops whose call can fail and does not, one of them in a `catch`.
+const LOWERED: &str = "error Gone -> 410
+
+fn next(n: int) -> int { if n < 0 { throw Gone() } n + 1 }
+
+fn bare(times: int) -> int {
+  var i = 0
+  while i < times { i = next(i) }
+  i
+}
+
+fn caught(times: int) -> int {
+  var i = 0
+  while i < times { i = next(i) catch _ => 0 }
+  i
+}
+";
+
+/// One of [`LOWERED`], on a task.
+fn lowered(what: &str, n: i64) -> World {
+    let program = programs::program("caught", LOWERED);
+    let (mut image, missing) = programs::lower(&program).expect("an image");
+    assert_eq!(missing, []);
+    let times = Constant::new(TyRef::of(TypeId::INT), ConstValue::Int(n));
+    let times = image.add_constant(times);
+    let image = image.finish().expect("an image");
+    let place = image.functions().iter().position(|f| f.name() == what);
+    let func = FuncId(place.expect("one of the program") as u32);
+    World::with_natives(image, func, &[times], &[&RECORDS])
+}
+
 /// The median time of some runs, in nanoseconds for one of `n`.
 fn median(what: &str, n: u64) -> f64 {
-    let world = world(what, n as i64);
+    let world = match what {
+        "bare" | "caught" => lowered(what, n as i64),
+        _ => world(what, n as i64),
+    };
     let run = || {
         let sim = world.sim();
         let turn = world.turn(&sim, &Setup::default());
@@ -273,6 +313,11 @@ fn on_a_task() {
     println!(
         "task native: {:.1} ns more than {copy:.1} ns",
         native - copy
+    );
+    let [bare, caught] = ["bare", "caught"].map(|w| median(w, n));
+    println!(
+        "task caught: {:.1} ns more than {bare:.1} ns",
+        caught - bare
     );
     println!(
         "task call_value: {:.1} ns more than {call:.1} ns",

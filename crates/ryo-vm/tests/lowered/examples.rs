@@ -1,6 +1,5 @@
-//! The examples of `ryo_ir` that need no handling of failures, lowered from
-//! their sources. Their code is written by hand there, and so is what comes of
-//! each run.
+//! The examples of `ryo_ir` that need neither tasks nor marks, lowered from their
+//! sources. Their code is written by hand there, and so is what comes of each run.
 
 use ryo_ir::image::{ConstValue, Image};
 use ryo_ir::lir::examples::{self, End, Example, Fails};
@@ -16,6 +15,7 @@ fn written(image: &Image, id: ConstId) -> String {
     let list = |parts: Vec<String>| parts.join(", ");
     match &constant.value {
         ConstValue::Null => "null".into(),
+        ConstValue::Bool(holds) => holds.to_string(),
         // It is no literal with a sign.
         ConstValue::Int(i64::MIN) => format!("-{} - 1", i64::MAX),
         ConstValue::Int(n) => n.to_string(),
@@ -103,23 +103,41 @@ fn ends_as_it_says(e: &Example, result: &str, changed: &[(&str, &str)]) {
     for (n, run) in e.runs.iter().enumerate() {
         let what = format!("{}: {}", e.name, run.about);
         let name = format!("run{n}");
-        let end = match &run.end {
-            End::Done(values) => {
-                let end = shown(&e.image, values[0]);
-                assert_eq!(chain::call(&image, &name), end, "{what}");
+        if let End::Done(values) = &run.end {
+            let end = shown(&e.image, values[0]);
+            assert_eq!(chain::call(&image, &name), end, "{what}");
+            if run.logged.is_empty() {
                 continue;
             }
-            End::Failed(end) => end,
-        };
-        let Fails::Fault { kind, at } = end else {
-            panic!("{what}: {end:?}");
-        };
+        }
         let out = cases::call(&image, &name, 0);
-        assert_eq!(out.end, format!("fault {}", kind.name()), "{what}");
-        let first = out.traces.first().expect("a trace");
-        let place = format!("{}:{}:{}, {name}:", e.name, at.at.line, at.at.column);
-        assert!(first.contains(&place), "{what}: {first}, not {place}");
+        if let End::Failed(end) = &run.end {
+            let first = out.traces.first().expect("a trace");
+            assert!(began(&e.image, end, first), "{what}: {first}, not {end:?}");
+        }
+        let mut both = out.logged.iter().zip(&run.logged);
+        let is_logged = both.all(|(trace, end)| began(&e.image, end, trace));
+        assert!(is_logged, "{what} logs {:?}", out.logged);
+        assert_eq!(out.logged.len(), run.logged.len(), "{what}");
     }
+}
+
+/// Whether a trace is that of a failure, by what it is and where it began.
+fn began(image: &Image, end: &Fails, trace: &str) -> bool {
+    let (what, at) = match end {
+        Fails::Error { error, at } => {
+            let ty = image.constants()[error.index()].ty.ty;
+            let name = &image.types().get(ty).expect("a type").name;
+            (format!("error {name} at "), at)
+        }
+        Fails::Fault { kind, at } => (format!("fault {} at ", kind.name()), at),
+        Fails::Signal(kind) => panic!("a signal {kind:?}"),
+    };
+    let place = format!(":{}:{}", at.at.line, at.at.column);
+    trace.strip_prefix(&what).is_some_and(|places| {
+        let first = places.split(", ").next();
+        first.is_some_and(|first| first.ends_with(&place))
+    })
 }
 
 #[test]
@@ -135,4 +153,6 @@ fn the_examples_end_as_they_say() {
         "int",
         &[("> limit {", "> limit! {")],
     );
+    ends_as_it_says(example("parse_or_zero"), "int", &[]);
+    ends_as_it_says(example("close_in_order"), "int", &[]);
 }

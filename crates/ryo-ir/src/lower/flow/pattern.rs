@@ -4,8 +4,8 @@
 //! code goes if it fails. What a name stands for is read when its place is
 //! reached. As a rule it borrows from whoever has the subject. Two things have to
 //! be made, and are owned: the list behind a `...rest`, and the `name` and
-//! `message` of an error that does not declare them. If a test after them fails,
-//! they are released on the way.
+//! `message` of a fault, or of an error that does not declare them. If a test
+//! after them fails, they are released on the way.
 //!
 //! Where a name stands on both sides of a `|`, both sides fill one register. It
 //! is owned if one of them has to make it.
@@ -105,12 +105,14 @@ enum Task {
 
 impl Names {
     /// Finds which names stand in several places of these patterns, and makes
-    /// the registers for them. All are matched with `subject`, or parts of it.
+    /// the registers for them. All are matched with `subject`, or parts of it, or
+    /// with a fault if `is_caught` says that there may be one.
     pub(in crate::lower) fn of(
         cx: &mut Cx<'_, '_, '_>,
         pats: &[PatId],
         subject: Reg,
         is_let: bool,
+        is_caught: bool,
     ) -> Names {
         let mut names = Names {
             is_let,
@@ -140,7 +142,9 @@ impl Names {
                         made.extend(rest.as_ref().and_then(|rest| rest.local));
                     }
                     PatKind::ErrorType { error, fields, .. } => {
-                        let texts = fields.iter().filter(|f| is_made(cx, *error, f));
+                        let is_of_fault = is_caught && is_fault(cx, *error);
+                        let texts = fields.iter();
+                        let texts = texts.filter(|f| is_of_fault || is_made(cx, *error, f));
                         for field in texts {
                             for event in body.walk_from(Node::Pat(field.pat)) {
                                 if let WalkEvent::Enter(node) = event {
@@ -263,18 +267,55 @@ impl Names {
             is_side: false,
         };
         let mut tasks = Vec::new();
-        if !is_known {
+        if is_known && let PatKind::Case { case, fields, .. } = &cx.body.pat(pat).kind {
+            let span = cx.body.pat(pat).span;
+            self.case(cx, (value, *case), fields, no, span, &mut tasks);
+        } else if !is_known {
             tasks.push(Task::Test { pat, value, no });
-        } else if let PatKind::Case { case, fields, .. } = &cx.body.pat(pat).kind {
-            self.case(
-                cx,
-                (value, *case),
-                fields,
-                no,
-                cx.body.pat(pat).span,
-                &mut tasks,
-            );
         }
+        self.work(cx, tasks)
+    }
+
+    /// The same for a pattern for `Fault`, where a fault was caught.
+    pub(in crate::lower) fn try_fault(
+        &mut self,
+        cx: &mut Cx<'_, '_, '_>,
+        pat: PatId,
+        failure: Reg,
+        mark: Mark,
+    ) -> Option<BlockId> {
+        let no = No {
+            to: None,
+            mark,
+            is_side: false,
+        };
+        let mut tasks = Vec::new();
+        if let PatKind::ErrorType { fields, .. } = &cx.body.pat(pat).kind {
+            for field in fields {
+                if matches!(cx.body.pat(field.pat).kind, PatKind::Wildcard) {
+                    continue;
+                }
+                let types = &cx.whole.calls.program().types;
+                let dst = cx.owned(TypeId::STR);
+                let read = match types.text(field.name.symbol) {
+                    "name" => Inst::FaultName { dst, failure },
+                    "message" => Inst::FaultMessage { dst, failure },
+                    _ => {
+                        cx.defect("a field that a fault does not have");
+                        break;
+                    }
+                };
+                cx.emit_at(field.name.span, read);
+                cx.keep(dst);
+                let (pat, value) = (field.pat, dst);
+                tasks.push(Task::Test { pat, value, no });
+            }
+            tasks.reverse();
+        }
+        self.work(cx, tasks)
+    }
+
+    fn work(&mut self, cx: &mut Cx<'_, '_, '_>, mut tasks: Vec<Task>) -> Option<BlockId> {
         while let Some(task) = tasks.pop() {
             match task {
                 Task::Test { pat, value, no } => self.test_one(cx, pat, value, no, &mut tasks),
@@ -493,7 +534,8 @@ impl Names {
             }
             PatKind::ErrorType { error, fields, .. } => {
                 let Some(wanted) = cx.whole.error_type(*error) else {
-                    // A fault is no value, so nothing that is one matches.
+                    // A fault is no value. It matches in the arms of a `catch`
+                    // alone, which do not ask here.
                     self.never(cx, fields, value, no);
                     return;
                 };
@@ -631,6 +673,12 @@ impl Names {
     }
 }
 
+/// Whether the declaration of an error is that of `Fault`.
+pub(in crate::lower) fn is_fault(cx: &Cx<'_, '_, '_>, error: DefId) -> bool {
+    let types = &cx.whole.calls.program().types;
+    !matches!(types.contents(error), Some(Contents::Error(_)))
+}
+
 /// Whether a pattern asks for a text of an error that its type does not declare.
 fn is_made(cx: &Cx<'_, '_, '_>, error: DefId, field: &FieldPat) -> bool {
     let types = &cx.whole.calls.program().types;
@@ -715,7 +763,12 @@ fn as_case(cx: &mut Cx<'_, '_, '_>, value: Reg, case: u32, span: Span) -> Option
     Some(as_type(cx, value, ty, span))
 }
 
-fn as_type(cx: &mut Cx<'_, '_, '_>, value: Reg, ty: TypeId, span: Span) -> Reg {
+pub(in crate::lower) fn as_type(
+    cx: &mut Cx<'_, '_, '_>,
+    value: Reg,
+    ty: TypeId,
+    span: Span,
+) -> Reg {
     let dst = cx.part_of(value, ty);
     cx.emit_at(
         span,
@@ -752,7 +805,7 @@ fn constant(cx: &mut Cx<'_, '_, '_>, ty: Ty, literal: &PatLiteral) -> Option<Reg
 pub(in crate::lower) fn bind(cx: &mut Cx<'_, '_, '_>, pat: PatId, value: Reg) {
     let value = cx.secured(value);
     cx.hold(value);
-    let mut names = Names::of(cx, &[pat], value, true);
+    let mut names = Names::of(cx, &[pat], value, true, false);
     let mark = cx.mark();
     if let Some(out) = names.try_one(cx, pat, value, mark, false) {
         let on = cx.func.block();

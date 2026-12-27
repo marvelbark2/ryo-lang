@@ -16,6 +16,15 @@
 //! An arm with several rows has its guard and its body once. The rows go there
 //! when they have filled the registers of its names.
 //!
+//! # A `catch`
+//!
+//! What was thrown is an error or a fault, and a fault is no value: only a row for
+//! `Fault` fits one, and to that nothing else comes. So the two classes are two
+//! ways through the same rows ([`Seen::Fault`]), and each passes over the rows of
+//! the other. They meet in an arm that has rows for both. Its guard and its body
+//! do not know which it was. If the guard fails, the class is asked again, and
+//! the error is read again, since on the way of a fault nobody had it.
+//!
 //! A guard is evaluated when its pattern has matched, and all rows before it
 //! have failed: it may do something that can be seen.
 //!
@@ -31,9 +40,12 @@
 //! - **One entry for each row and each thing known**: exact, and as many blocks
 //!   as cases for each arm that takes anything.
 //! - **A guard as a part of its row**: with `p | q if g`, twice.
+//! - **The arms once for errors and once for faults**: an arm for both would have
+//!   its body twice, and so would each `catch` in it: with every level twice as
+//!   much.
 
 use super::block::way;
-use super::pattern::{Names, is_case};
+use super::pattern::{Names, is_case, is_fault};
 use crate::lir::id::{BlockId, Reg, TypeId};
 use crate::lir::inst::Inst;
 use crate::lir::reg::Use;
@@ -49,17 +61,29 @@ use ryo_sema::hir::{Arm, ExprId, LiteralKind, PatId, PatKind};
 use std::collections::HashMap;
 use std::ops::Range;
 
-/// What [`arms`](super::arms) is given.
+/// What [`arms`] is given.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::lower) struct Caught<'p> {
-    /// The error, in a register of type `Error`.
-    pub error: Reg,
+    /// The value: for a `catch` the error, in a register of type `Error`, which is
+    /// read from the failure here.
+    pub value: Reg,
+    /// The failure, for a `catch`.
+    pub failure: Option<Failure>,
     /// The arms.
     pub arms: &'p [Arm],
     /// The register for the value of the chosen one, if they have values.
     pub into: Option<Reg>,
     /// Where it goes if none matches.
     pub none: BlockId,
+}
+
+/// What a `catch` has caught.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::lower) struct Failure {
+    /// The failure itself.
+    pub reg: Reg,
+    /// Its class, as a number, if it may be a fault.
+    pub class: Option<Reg>,
 }
 
 /// What a row can match, as far as the tag says it.
@@ -69,10 +93,12 @@ enum Head {
     Null,
     /// A case, of an enum.
     Case(u32),
-    /// Anything, `null` too.
+    /// Anything, `null` too, but no fault.
     Any,
     /// What only tests can say, and never `null`.
     Other,
+    /// A fault, of a `catch`.
+    Fault,
 }
 
 /// What is known of the subject at some place.
@@ -86,6 +112,11 @@ enum Seen {
     Some,
     /// Nothing.
     Nothing,
+    /// That a fault was caught, and no error.
+    Fault,
+    /// That something was caught. No row is entered with that: the class is asked
+    /// before.
+    Failure,
 }
 
 impl Seen {
@@ -93,6 +124,7 @@ impl Seen {
     fn or(self, other: Seen) -> Seen {
         match (self, other) {
             (a, b) if a == b => a,
+            (Seen::Fault | Seen::Failure, _) | (_, Seen::Fault | Seen::Failure) => Seen::Failure,
             (Seen::Null | Seen::Nothing, _) | (_, Seen::Null | Seen::Nothing) => Seen::Nothing,
             (Seen::Case(_) | Seen::Some, _) => Seen::Some,
         }
@@ -125,6 +157,7 @@ struct Rows {
     nulls: Vec<u32>,
     any: Vec<u32>,
     others: Vec<u32>,
+    faults: Vec<u32>,
     /// Where it goes if no row is left.
     none: BlockId,
     /// Whether something goes there.
@@ -150,6 +183,7 @@ impl Rows {
             nulls: Vec::new(),
             any: Vec::new(),
             others: Vec::new(),
+            faults: Vec::new(),
             none,
             ends: false,
             has_asked: false,
@@ -163,6 +197,7 @@ impl Rows {
             Head::Null => self.nulls.push(row),
             Head::Any => self.any.push(row),
             Head::Other => self.others.push(row),
+            Head::Fault => self.faults.push(row),
             Head::Case(case) => self.cases.entry(case).or_default().push(row),
         }
         self.rows.push(Row {
@@ -199,24 +234,26 @@ impl Rows {
             Seen::Some => {
                 let mut row = from;
                 // As many steps as there are arms for `null`, which is one, or a
-                // few that can never be chosen.
+                // few that can never be chosen; and in a `catch` as there are for
+                // `Fault` behind each other, which only the first one takes.
                 while self
                     .rows
                     .get(row as usize)
-                    .is_some_and(|r| r.head == Head::Null)
+                    .is_some_and(|r| matches!(r.head, Head::Null | Head::Fault))
                 {
                     row += 1;
                 }
                 row
             }
-            Seen::Nothing => from,
+            Seen::Fault => after(&self.faults, from),
+            Seen::Nothing | Seen::Failure => from,
         };
         let Some(row) = self.rows.get_mut(row as usize) else {
             self.ends = true;
             return self.none;
         };
         let is_known = match (row.head, seen) {
-            (Head::Any, _)
+            (Head::Any | Head::Fault, _)
             | (Head::Null, Seen::Null)
             | (Head::Case(_), Seen::Case(_))
             | (Head::Other, Seen::Case(_) | Seen::Some) => true,
@@ -238,6 +275,50 @@ impl Rows {
                 block
             }
         }
+    }
+
+    /// Goes where the code goes that has failed before the row `from`, and knows
+    /// this. The block that is written ends with it.
+    fn go_on(
+        &mut self,
+        cx: &mut Cx<'_, '_, '_>,
+        from: u32,
+        seen: Seen,
+        subject: Subject,
+        failure: Option<Failure>,
+    ) {
+        // Only the first time, and behind an arm for both classes, is there no error.
+        let Some(failure) = failure.filter(|_| from == 0 || seen == Seen::Failure) else {
+            let next = self.door(cx, from, seen);
+            cx.jump(next);
+            return;
+        };
+        let next = self.door(cx, from, Seen::Some);
+        // Who goes where no arm is needs no error.
+        let is_read = next != self.none;
+        if let (Some(class), Seen::Failure) = (failure.class, seen) {
+            let error = if is_read { cx.func.block() } else { next };
+            let fault = self.door(cx, from, Seen::Fault);
+            self.ends = true;
+            // The numbers are those of `FailureClass`. No signal comes here.
+            cx.emit(Inst::Switch {
+                value: class,
+                targets: List::of(&[self.none, error, fault]),
+                otherwise: self.none,
+            });
+            if !is_read {
+                return;
+            }
+            cx.func.start(error);
+        }
+        if is_read {
+            let read = Inst::FailureError {
+                dst: subject.whole,
+                failure: Use::read(failure.reg),
+            };
+            cx.emit_at(subject.span, read);
+        }
+        cx.jump(next);
     }
 
     /// Connects the blocks of tests that have failed with the rows after them.
@@ -346,6 +427,7 @@ impl Head {
         match (self, seen) {
             (Head::Null, _) => Seen::Null,
             (Head::Case(case), _) => Seen::Case(case),
+            (Head::Fault, _) => Seen::Fault,
             (Head::Any, seen) | (Head::Other, seen @ Seen::Case(_)) => seen,
             (Head::Other, _) => Seen::Some,
         }
@@ -381,7 +463,7 @@ pub(in crate::lower) async fn choose(
         // Nothing comes here, or something is missing.
         return None;
     };
-    let (error, none, span) = {
+    let (value, none, span) = {
         let mut cx = f.cx();
         let cx = &mut **cx;
         let ty = cx.body.expr(subject).ty;
@@ -395,12 +477,13 @@ pub(in crate::lower) async fn choose(
         (value, cx.func.block(), cx.body.expr(expr).span)
     };
     let caught = Caught {
-        error,
+        value,
+        failure: None,
         arms,
         into,
         none,
     };
-    let ends = tried(f, caught, mark, span, join).await;
+    let ends = self::arms(f, caught, mark, span, join).await;
     let mut cx = f.cx();
     let cx = &mut **cx;
     if ends {
@@ -412,24 +495,9 @@ pub(in crate::lower) async fn choose(
     into.and_then(|into| cx.made(into))
 }
 
-/// The arms of a `catch`. The error stays full on every way.
-pub(in crate::lower) async fn caught(f: Fx<'_, '_, '_, '_, '_>, caught: Caught<'_>) -> Value {
-    let Some(first) = caught.arms.first() else {
-        let mut cx = f.cx();
-        cx.jump(caught.none);
-        cx.after_the_end();
-        return None;
-    };
-    let mark = f.cx().mark();
-    let join = f.cx().func.block();
-    tried(f, caught, mark, first.span, join).await;
-    f.cx().func.start(join);
-    None
-}
-
 /// Tries the arms, each of which goes on to `join` with no more full than at the
 /// mark. Gives back whether something goes to the block for none.
-async fn tried(
+pub(in crate::lower) async fn arms(
     f: Fx<'_, '_, '_, '_, '_>,
     caught: Caught<'_>,
     mark: Mark,
@@ -437,7 +505,8 @@ async fn tried(
     join: BlockId,
 ) -> bool {
     let Caught {
-        error: whole,
+        value: whole,
+        failure,
         arms,
         into,
         none,
@@ -448,7 +517,7 @@ async fn tried(
         let mut cx = f.cx();
         let cx = &mut **cx;
         for arm in arms {
-            heads(cx, arm.pat, &mut rows);
+            heads(cx, arm.pat, failure.is_some(), &mut rows);
             ends.push(rows.rows.len() as u32);
         }
         let ty = cx.type_of_reg(whole);
@@ -466,46 +535,40 @@ async fn tried(
             },
             span,
         };
-        let seen = if ty.nullable {
-            Seen::Nothing
-        } else {
-            Seen::Some
+        let seen = match failure {
+            Some(failure) if failure.class.is_some() => Seen::Failure,
+            _ if ty.nullable => Seen::Nothing,
+            _ => Seen::Some,
         };
-        let first = rows.door(cx, 0, seen);
-        cx.jump(first);
+        rows.go_on(cx, 0, seen, subject, failure);
         subject
     };
     let mut row = 0;
     for (arm, &end) in arms.iter().zip(&ends) {
         let held = f.cx().mark();
-        let found = matched(&mut f.cx(), &mut rows, subject, row..end);
+        let found = matched(&mut f.cx(), &mut rows, subject, failure, row..end);
         row = end;
         let Some((names, seen)) = found else {
             // Nothing is left for it.
             continue;
         };
-        f.cx().open_scope();
         names.finish(&mut f.cx());
         if let Some(guard) = arm.guard {
             let bound = f.cx().mark();
-            // Where it fails, only the names of the pattern are there.
-            let locals = f.cx().state.scopes.last().cloned().unwrap_or_default();
             let (yes, no) = f.blocks();
             f.condition(guard, yes, no).await;
             let mut cx = f.cx();
             let cx = &mut **cx;
+            // Where it fails, only the names of the pattern are there.
             let full = cx.set_height(bound);
             cx.func.start(no);
-            cx.end_scope(&locals);
             cx.release_down_to(held);
-            let next = rows.door(cx, end, seen);
-            cx.jump(next);
+            rows.go_on(cx, end, seen, subject, failure);
             cx.set_height(full);
             cx.func.start(yes);
         }
         way(f, arm.body, into).await;
         let mut cx = f.cx();
-        cx.close_scope();
         cx.release_down_to(mark);
         cx.jump(join);
         cx.forget_down_to(held);
@@ -521,11 +584,12 @@ fn matched(
     cx: &mut Cx<'_, '_, '_>,
     rows: &mut Rows,
     subject: Subject,
+    failure: Option<Failure>,
     own: Range<u32>,
 ) -> Option<(Names, Seen)> {
     let mark = cx.mark();
     let pats: Vec<PatId> = own.clone().map(|n| rows.rows[n as usize].pat).collect();
-    let mut names = Names::of(cx, &pats, subject.whole, false);
+    let mut names = Names::of(cx, &pats, subject.whole, false, failure.is_some());
     let body = (own.len() > 1).then(|| cx.func.block());
     let mut met = None::<Seen>;
     let mut both = Vec::new();
@@ -538,9 +602,15 @@ fn matched(
             Head::Any => (subject.whole, false),
             Head::Null => (subject.whole, true),
             Head::Case(_) => (subject.some, true),
-            Head::Other => (subject.some, false),
+            Head::Other | Head::Fault => (subject.some, false),
         };
-        if let Some(out) = names.try_one(cx, row.pat, value, mark, is_known) {
+        let out = match failure {
+            Some(failure) if row.head == Head::Fault => {
+                names.try_fault(cx, row.pat, failure.reg, mark)
+            }
+            _ => names.try_one(cx, row.pat, value, mark, is_known),
+        };
+        if let Some(out) = out {
             rows.outs.push((out, n + 1, seen));
         }
         met = Some(met.map_or(seen, |met| met.or(seen)));
@@ -559,7 +629,7 @@ fn matched(
 }
 
 /// Lays out a pattern in rows.
-fn heads(cx: &mut Cx<'_, '_, '_>, pat: PatId, rows: &mut Rows) {
+fn heads(cx: &mut Cx<'_, '_, '_>, pat: PatId, is_catch: bool, rows: &mut Rows) {
     let mut pending = vec![pat];
     while let Some(pat) = pending.pop() {
         let head = match &cx.body.pat(pat).kind {
@@ -570,6 +640,7 @@ fn heads(cx: &mut Cx<'_, '_, '_>, pat: PatId, rows: &mut Rows) {
             PatKind::Wildcard | PatKind::Bind(_) => Head::Any,
             PatKind::Literal(literal) if literal.literal.kind == LiteralKind::Null => Head::Null,
             PatKind::Case { case, .. } => Head::Case(*case),
+            PatKind::ErrorType { error, .. } if is_catch && is_fault(cx, *error) => Head::Fault,
             PatKind::Literal(_)
             | PatKind::Range { .. }
             | PatKind::ErrorType { .. }

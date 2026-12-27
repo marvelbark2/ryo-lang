@@ -33,10 +33,10 @@
 //!
 //! # For `lower::fail`
 //!
-//! [`value`] and [`unused`] are what it calls, with
-//! [`condition`](super::flow::condition) and [`arms`](super::flow::arms) of
-//! [`super::flow`], and the functions that [`frame`] lists. *Interim:* the
-//! signatures of the four are fixed here.
+//! Its functions are on the list like those here, and ask their
+//! [`Fx`] for what is in their nodes. Who has only a [`Cx`] calls [`value`] and
+//! [`unused`], or [`condition`](super::flow::condition), each of which begins a
+//! list of its own.
 //!
 //! ## Alternatives rejected
 //!
@@ -55,7 +55,7 @@ pub(in crate::lower) mod work;
 
 pub use frame::{Mark, State};
 
-use super::{Cx, Value, call, flow};
+use super::{Cx, Value, call, fail, flow};
 use ryo_sema::hir::{ExprId, ExprKind, LiteralKind, StmtKind};
 use work::{Fx, Job, Work, run};
 
@@ -89,12 +89,12 @@ pub(in crate::lower) fn leaf(cx: &mut Cx<'_, '_, '_>, expr: ExprId) -> Option<Va
 }
 
 /// The function that lowers something, on the list.
-pub(in crate::lower) fn start<'s>(f: Fx<'s, '_, '_, '_, '_>, job: Job<'s>) -> Work<'s> {
+pub(in crate::lower) fn start<'s>(f: Fx<'s, '_, '_, '_, '_>, job: Job) -> Work<'s> {
     match job {
         Job::Value(expr) => node(f, expr),
         Job::Stmt(stmt) => statement(f, stmt),
         Job::Condition { expr, yes, no } => Box::pin(flow::cond::condition(f, expr, yes, no)),
-        Job::Arms(arms) => Box::pin(flow::choose::caught(f, arms)),
+        Job::Body(root) => Box::pin(fail::body(f, root)),
     }
 }
 
@@ -117,7 +117,7 @@ fn node<'s>(f: Fx<'s, '_, '_, '_, '_>, expr: ExprId) -> Work<'s> {
         }
         ExprKind::In { value, within } => Box::pin(flow::cond::within(f, expr, *value, *within)),
         ExprKind::Is { .. } => Box::pin(flow::cond::as_bool(f, expr)),
-        ExprKind::Throw(_) => Box::pin(async move { outside(f, expr, super::fail::throw) }),
+        ExprKind::Throw(error) => Box::pin(fail::throw(f, *error, span)),
         ExprKind::Field { subject, name } => Box::pin(plain::field(f, expr, *subject, *name)),
         ExprKind::Safe {
             subject,
@@ -140,7 +140,7 @@ fn node<'s>(f: Fx<'s, '_, '_, '_, '_>, expr: ExprId) -> Work<'s> {
         ExprKind::Match { subject, arms } => {
             Box::pin(flow::choose::choose(f, expr, *subject, arms))
         }
-        ExprKind::Catch { .. } => Box::pin(async move { outside(f, expr, super::fail::catch) }),
+        ExprKind::Catch { operand, handler } => Box::pin(fail::catch(f, expr, *operand, handler)),
         ExprKind::For {
             over,
             names,
@@ -175,27 +175,6 @@ fn node<'s>(f: Fx<'s, '_, '_, '_, '_>, expr: ExprId) -> Work<'s> {
     }
 }
 
-/// What [`super::fail`] writes. It works with the [`Cx`] itself, and begins a
-/// list of its own for what is in its nodes.
-fn outside(
-    f: Fx<'_, '_, '_, '_, '_>,
-    expr: ExprId,
-    lower: fn(&mut Cx<'_, '_, '_>, ExprId) -> Value,
-) -> Value {
-    let mut cx = f.cx();
-    let known = cx.whole.missing.len();
-    let value = lower(&mut cx, expr);
-    // It notes what it cannot do, and only here is it known that the value of
-    // the node is not there because of it.
-    if value.is_none() && cx.whole.missing.len() > known {
-        cx.state.lacks = true;
-    }
-    if matches!(cx.body.expr(expr).kind, ExprKind::Throw(_)) {
-        cx.after_the_end();
-    }
-    value
-}
-
 fn statement<'s>(f: Fx<'s, '_, '_, '_, '_>, stmt: ryo_sema::hir::StmtId) -> Work<'s> {
     let node = f.body().stmt(stmt);
     match &node.kind {
@@ -204,7 +183,7 @@ fn statement<'s>(f: Fx<'s, '_, '_, '_, '_>, stmt: ryo_sema::hir::StmtId) -> Work
             local,
             ty: _,
             value,
-        } => Box::pin(flow::block::var(f, *local, *value)),
+        } => Box::pin(flow::block::var(f, *local, *value, node.span)),
         StmtKind::Assign { place, op, value } => {
             Box::pin(flow::assign::assign(f, node.span, place, *op, *value))
         }
@@ -212,14 +191,10 @@ fn statement<'s>(f: Fx<'s, '_, '_, '_, '_>, stmt: ryo_sema::hir::StmtId) -> Work
         StmtKind::Return(value) => Box::pin(flow::exits::back(f, *value)),
         StmtKind::Break => Box::pin(async move { flow::exits::out(&mut f.cx(), false) }),
         StmtKind::Continue => Box::pin(async move { flow::exits::out(&mut f.cx(), true) }),
-        StmtKind::Require { .. } => Box::pin(async move {
-            super::fail::require(&mut f.cx(), stmt);
-            None
-        }),
-        StmtKind::Defer(_) => Box::pin(async move {
-            super::fail::defer(&mut f.cx(), stmt);
-            None
-        }),
+        StmtKind::Require { cond, otherwise } => {
+            Box::pin(fail::require(f, *cond, *otherwise, node.span))
+        }
+        StmtKind::Defer(expr) => Box::pin(fail::defer(f, stmt, *expr)),
         StmtKind::Parallel(branches) => {
             Box::pin(async move { call::value::parallel(&mut f.cx(), node.span, branches) })
         }

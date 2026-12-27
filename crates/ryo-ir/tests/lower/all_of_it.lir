@@ -1,0 +1,245 @@
+fn f0 "a" function src1:2:7 direct () -> ()
+  r0: ref t4 ; "str"
+  r1: ref t14? ; "_"?
+b0:
+  r0 = const k0 ; "a"
+  r1 = const k1 ; null
+  call_native n0, <t14>, (r0, r1) @ src1:2:9 ; "t_info", "_"
+  return ()
+
+fn f1 "b" function src1:4:13 direct (t1 borrow) -> () ; "int"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: ref t14? ; "_"?
+b0:
+  r1 = text_build [k2, r0] @ src1:4:24 ; "b "
+  r2 = const k1 ; null
+  call_native n0, <t14>, (r1, r2) @ src1:4:15 owned (r1) ; "t_info", "_"
+  release r1
+  return ()
+
+fn f2 "risky" function src1:6:25 direct (t1 borrow) -> (t0) ; "int", "bool"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: t0 ; "bool"
+  r3: own t15 ; "Gone"
+  r4: t1 ; "int"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t0 ; "bool"
+b0:
+  r1 = const k3 ; 30
+  r2 = eq r0, r1
+  branch r2, b2, b3
+b1:
+  r4 = const k4 ; 100
+  r5 = const k5 ; 40
+  r6 = int_sub r0, r5 @ src1:8:8
+  r7 = int_rem r4, r6 @ src1:8:2
+  r8 = const k6 ; 50
+  r9 = lt r8, r7
+  return (r9)
+b2:
+  r3 = new_object t15, {} ; "Gone"
+  throw r3 @ src1:7:15
+b3:
+  jump b1
+
+fn f3 "f" function src1:11:23 direct (t13 borrow) -> (t1) ; "[int]", "int"
+  r0: ref t13 ; "[int]"
+  r1: own failure
+  r2: own failure
+  r3: own t13 ; "[int]"
+  r4: own t18 ; "[f.deferred0.0]"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: own failure
+  r8: own failure
+  r9: t1 ; "int"
+  r10: t0 ; "bool"
+  r11: t1 ; "int"
+  r12: t0 ; "bool"
+  r13: t1 ; "int"
+  r14: t1 ; "int"
+  r15: ref(r4) t17 ; "f.deferred0.0"
+  r16: t1 ; "int"
+  r17: t1 ; "int"
+  r18: t1 ; "int"
+  r19: t0 ; "bool"
+  r20: t1 ; "int"
+  r21: t0 ; "bool"
+  r22: t1 ; "int"
+  r23: t1 ; "int"
+  r24: ref(r4) t17 ; "f.deferred0.0"
+  r25: t1 ; "int"
+  r26: t1 ; "int"
+  r27: t1 ; "int"
+  r28: t1 ; "int"
+  r29: t1 ; "int"
+  r30: t1 ; "int"
+  r31: t1 ; "int"
+  r32: own failure
+  r33: own t17 ; "f.deferred0.0"
+  r34: t1 ; "int"
+  r35: t1 ; "int"
+  r36: t0 ; "bool"
+  r37: own failure
+  r38: t0 ; "bool"
+  r39: ref(r37) t12 ; "Error"
+  r40: t0 ; "bool"
+  r41: t0 ; "bool"
+  r42: t1 ; "int"
+  r43: t1 ; "int"
+  h0: cleanup b2 r1
+  h1: cleanup b4 r2 keeps (r1)
+  h2: cleanup b8 r7 outer h0 keeps (r3, r4)
+  h3: cleanup b10 r8 outer h0 keeps (r3, r4, r7)
+  h4: cleanup b23 r32 outer h2 keeps (r3, r4)
+  h5: catch b26 r37 outer h4 keeps (r3, r4)
+b0:
+  jump b1
+b1:
+  r3 = new_list ()
+  r4 = new_list ()
+  r6 = const k7 ; 0
+  r5 = copy r6
+  jump b7
+b2:
+  call f0, () @ src1:12:8 h1 owned (r1) ; "a"
+  jump b3
+b3:
+  rethrow r1 @ src1:12:2
+b4:
+  r1 = join_failures r1, r2
+  jump b3
+b5:
+  call f0, () @ src1:12:8 ; "a"
+  jump b6
+b6:
+  return (r42)
+b7:
+  r28 = const k9 ; -1
+  r27 = copy r28
+  jump b20
+b8:
+  jump b9
+b9:
+  r9 = const k7 ; 0
+  r10 = eq r5, r9
+  branch r10, b12, b13
+b10:
+  r7 = join_failures r7, r8
+  jump b9
+b11:
+  r11 = const k7 ; 0
+  r12 = eq r5, r11
+  branch r12, b12, b13
+b12:
+  rethrow r7 @ src1:13:2 h0 owned (r3, r4)
+b13:
+  signal_check hold @ src1:13:2 h3 owned (r3, r4, r7)
+  r13 = const k8 ; 1
+  r14 = int_sub r5, r13 @ src1:13:2 h3 owned (r3, r4, r7)
+  r5 = copy r14
+  r15 = list_get r4, r5, proved=false @ src1:13:2 h3 owned (r3, r4, r7)
+  r16 = field_get r15, .0
+  r17 = list_get r3, r16, proved=false @ src1:15:4 h3 owned (r3, r4, r7)
+  call f1, (r17) @ src1:15:10 h3 owned (r3, r4, r7) ; "b"
+  jump b11
+b14:
+  r18 = const k7 ; 0
+  r19 = eq r5, r18
+  branch r19, b16, b17
+b15:
+  r20 = const k7 ; 0
+  r21 = eq r5, r20
+  branch r21, b16, b17
+b16:
+  jump b18
+b17:
+  signal_check hold @ src1:13:2 h2 owned (r3, r4)
+  r22 = const k8 ; 1
+  r23 = int_sub r5, r22 @ src1:13:2 h2 owned (r3, r4)
+  r5 = copy r23
+  r24 = list_get r4, r5, proved=false @ src1:13:2 h2 owned (r3, r4)
+  r25 = field_get r24, .0
+  r26 = list_get r3, r25, proved=false @ src1:15:4 h2 owned (r3, r4)
+  call f1, (r26) @ src1:15:10 h2 owned (r3, r4) ; "b"
+  jump b15
+b18:
+  release r4
+  jump b19
+b19:
+  release r3
+  jump b5
+b20:
+  r29 = list_next r0, r27, b21, b22
+b21:
+  signal_check deliver @ src1:13:2 h2 owned (r3, r4)
+  r30 = copy r29
+  r31 = len r3
+  list_append r3, r30 @ src1:14:4 h2 owned (r3, r4)
+  jump b24
+b22:
+  r43 = const k7 ; 0
+  r42 = copy r43
+  jump b14
+b23:
+  store r3, [r31], r30 @ src1:14:4 h2 owned (r3, r4, r32)
+  rethrow r32 @ src1:14:4 h2 owned (r3, r4)
+b24:
+  r33 = new_object t17, {r31} ; "f.deferred0.0"
+  list_append r4, r33 @ src1:15:4 h4 owned (r3, r4)
+  r5 = len r4
+  r34 = const k10 ; 10
+  r35 = int_mul r30, r34 @ src1:16:4 h4 owned (r3, r4)
+  r30 = copy r35
+  r38 = call f2, (r30) @ src1:17:15 h5 owned (r3, r4) ; "risky"
+  r36 = copy r38
+  jump b25
+b25:
+  branch r36, b32, b33
+b26:
+  r39 = failure_error r37 @ src1:17:15 h4 owned (r3, r4, r37)
+  jump b28
+b27:
+  rethrow r37 @ src1:17:15 h4 owned (r3, r4)
+b28:
+  r40 = is_type r39, t15 ; "Gone"
+  branch r40, b29, b30
+b29:
+  r41 = const k11 ; false
+  r36 = copy r41
+  release r37
+  jump b25
+b30:
+  jump b27
+b31:
+  store r3, [r31], r30 @ src1:14:4 h2 owned (r3, r4)
+  jump b20
+b32:
+  r42 = copy r30
+  jump b34
+b33:
+  jump b31
+b34:
+  store r3, [r31], r30 @ src1:14:4 h2 owned (r3, r4)
+  jump b14
+
+fn f4 "Forbidden.message" added src0:11:31 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k12 ; ""
+  r1 = retain r0
+  return (r1)
+
+fn f5 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t14?) ; "_"?
+  r0: ref t14? ; "_"?
+  r1: own t14? ; "_"?
+b0:
+  r0 = const k1 ; null
+  r1 = retain r0
+  return (r1)
