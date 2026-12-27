@@ -3,6 +3,12 @@
 //! [`infer`] fills every slot but that of errors, by folding over the acts of
 //! [`crate::calls`]. The rest of this module is how others ask.
 //!
+//! What a page does that a route has by `error_page` or `invalid` is no effect of
+//! the route: no slot of the route has it, no question below about the route sees
+//! it, and [`Paths`] knows no way to it. Whoever asks what a page may do
+//! (§13.6(3)) asks the slots of its function. What a page reads is in the slots of
+//! the route ([`Place::Page`](crate::calls::Place::Page)).
+//!
 //! | Asks | What |
 //! |---|---|
 //! | the rule of safe routes, and of deferred parts of a page | [`unsafe_effects`], [`is_safe`] |

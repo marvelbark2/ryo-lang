@@ -68,7 +68,10 @@ impl<'c, 'p> Adds<'c, 'p> for Found<'c, 'p> {
         match act {
             Act::Does { effects, .. } => Marks::of(*effects),
             Act::Runs(doer) | Act::Names(doer) => self.doer(doer),
-            Act::Given { place, what } => When::of(*place).marks(self.doer(what)),
+            Act::Given { place, what } => match When::of(*place) {
+                Some(when) => when.marks(self.doer(what)),
+                None => Marks::default(),
+            },
             Act::Policy { site, .. } => {
                 let bodies = self.calls.program().bodies_of(BodyOwner::Site(*site));
                 bodies.fold(Marks::default(), |marks, body| {

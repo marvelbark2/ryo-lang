@@ -220,7 +220,7 @@ impl Check<'_, '_> {
 fn runs_now(act: &Act<'_>) -> bool {
     match act {
         Act::Does { .. } | Act::Runs(_) | Act::Policy { .. } => true,
-        Act::Given { place, .. } => *place != Place::Kept,
+        Act::Given { place, .. } => !matches!(place, Place::Kept | Place::Page),
         Act::Names(_) | Act::Context(_) | Act::Reads(_) | Act::Writes(_) | Act::Sql => false,
     }
 }

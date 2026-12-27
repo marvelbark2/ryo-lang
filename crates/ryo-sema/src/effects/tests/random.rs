@@ -65,7 +65,10 @@ impl Maker {
         let kinds = (0..functions).map(|_| match dice.below(14) {
             0..=6 => Which::Plain,
             7 | 8 => Which::Taker,
-            9 | 10 => Which::Route(Vec::new()),
+            9 | 10 => Which::Route {
+                default: Vec::new(),
+                page: None,
+            },
             11 | 12 => Which::Let,
             _ => Which::Test,
         });
@@ -94,7 +97,10 @@ impl Maker {
         let contexts = (0..self.contexts).map(|_| self.block(2, false)).collect();
         let functions = self.kinds.clone().into_iter().map(|kind| {
             let kind = match kind {
-                Which::Route(_) => Which::Route(self.block(1, false)),
+                Which::Route { .. } => Which::Route {
+                    default: self.block(1, false),
+                    page: (!self.dice.one_in(3)).then(|| self.value(false)),
+                },
                 kind => kind,
             };
             let body = self.block(4, kind == Which::Taker);
@@ -199,9 +205,17 @@ impl Maker {
     }
 }
 
-/// Every list of a program from which something can be taken.
+/// The program without one of its pages, or without one item of a list.
 fn shorter(source: &Source) -> Vec<Source> {
     let mut all = Vec::new();
+    for n in 0..source.functions.len() {
+        let mut less = source.clone();
+        if let Which::Route { page, .. } = &mut less.functions[n].kind
+            && page.take().is_some()
+        {
+            all.push(less);
+        }
+    }
     for n in 0.. {
         let (mut less, mut left) = (source.clone(), n);
         let mut is_gone = false;
@@ -215,8 +229,11 @@ fn shorter(source: &Source) -> Vec<Source> {
         };
         less.contexts.iter_mut().for_each(&mut stmts);
         for function in &mut less.functions {
-            if let Which::Route(default) = &mut function.kind {
+            if let Which::Route { default, page } = &mut function.kind {
                 stmts(default);
+                if let Some(Value::Lambda(lambda)) = page {
+                    stmts(&mut lambda.body);
+                }
             }
             stmts(&mut function.body);
         }
@@ -269,6 +286,7 @@ fn unit_of(made: &Made, who: Who) -> Unit {
             BodyOwner::Site(made.policies[n][usize::from(writes)].expect("it has one"))
         }
         Who::Default(n) => BodyOwner::Site(made.defaults[&n]),
+        Who::Option(n) => BodyOwner::Site(made.pages[&n]),
         Who::Lambda(id) => return made.lambdas[&id],
         Who::Thunks | Who::Takers => {
             let ty = made.types[usize::from(who == Who::Takers)];
@@ -477,6 +495,7 @@ fn verdict(source: &Source) -> Option<String> {
 fn every_answer_is_what_the_statements_say() {
     let start = Instant::now();
     let (mut count, mut with_cycle, mut with_later, mut with_policy) = (0, 0, 0, 0);
+    let mut with_page = 0;
     for seed in SEED..SEED + PROGRAMS {
         if start.elapsed() > TIME {
             break;
@@ -492,6 +511,13 @@ fn every_answer_is_what_the_statements_say() {
             with_later +=
                 any(&|answer| !answer.effects[1].is_empty() && !answer.effects[2].is_empty());
             with_policy += any(&|answer| !answer.policy_contexts.is_empty());
+            // The page has an effect that its route lacks.
+            let effects = |who| model.answers.get(&who).map(|answer| answer.effects[0]);
+            with_page += usize::from((0..source.functions.len()).any(|n| {
+                let route = effects(Who::Function(n)).unwrap_or_default();
+                let page = effects(Who::Option(n)).unwrap_or_default();
+                page.iter().any(|effect| !route.contains(effect))
+            }));
             continue;
         };
         // The smallest program that still fails, by whatever.
@@ -510,10 +536,12 @@ fn every_answer_is_what_the_statements_say() {
         ("a cycle", with_cycle),
         ("both blocks for later", with_later),
         ("a policy that reads a context", with_policy),
+        ("a page that does more than its route", with_page),
     ] {
         assert!(many >= 20, "{what}: {many} of {count}");
     }
     println!(
-        "{count} programs, {with_cycle} with a cycle, {with_later} later, {with_policy} policy"
+        "{count} programs, {with_cycle} with a cycle, {with_later} later, {with_policy} policy, \
+         {with_page} page"
     );
 }

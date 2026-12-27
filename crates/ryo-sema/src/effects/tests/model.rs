@@ -18,6 +18,8 @@ pub enum Who {
     Policy(usize, bool),
     /// The default of a route.
     Default(usize),
+    /// The option of a route that has its page.
+    Option(usize),
     Lambda(usize),
     /// Any `() -> void` that is a value somewhere.
     Thunks,
@@ -31,9 +33,12 @@ pub enum When {
     Now,
     Commit,
     Response,
+    /// In a turn of its own. No answer has it.
+    Elsewhere,
 }
 
 impl When {
+    /// Those of an answer.
     pub const ALL: [When; 3] = [When::Now, When::Commit, When::Response];
 
     /// What `then` is for a unit that has this run at this time: later wins.
@@ -134,15 +139,14 @@ impl Model {
         for (n, function) in source.functions.iter().enumerate() {
             let is_test = function.kind == Which::Test;
             read.unit(Who::Function(n), &function.body, is_test);
-            if let Which::Route(default) = &function.kind {
+            if let Which::Route { default, page } = &function.kind {
                 read.unit(Who::Default(n), default, false);
+                let mut header = vec![uses(Who::Default(n), Policies::Same, When::Now, false)];
+                if let Some(page) = page {
+                    header.extend(read.page(n, page));
+                }
                 let all = read.units.get_mut(&Who::Function(n));
-                all.expect("it is there").push(Deed::Uses {
-                    who: Who::Default(n),
-                    policies: Policies::Same,
-                    when: When::Now,
-                    waits: false,
-                });
+                all.expect("it is there").extend(header);
             }
         }
         let units = read.units;
@@ -351,6 +355,35 @@ impl Read<'_> {
         deeds.push(uses(Who::Function(n), Policies::Exposed, When::Now, false));
     }
 
+    /// The option with the page of a route, and what a request to the route does
+    /// with the page: it can read what the page reads, and does nothing of what the
+    /// page does. If the option does not say which function it is, it is any.
+    fn page(&mut self, n: usize, page: &Value) -> Vec<Deed> {
+        let mut deeds = Vec::new();
+        let pages = match page {
+            Value::Function(n) => {
+                self.named(&mut deeds, *n);
+                vec![Who::Function(*n)]
+            }
+            Value::Local(n) => {
+                self.named(&mut deeds, *n);
+                vec![Who::Function(*n), Who::Thunks]
+            }
+            Value::Lambda(lambda) => {
+                let who = self.lambda(lambda, false);
+                self.is_value(who);
+                deeds.push(uses(who, Policies::Exposed, When::Now, false));
+                vec![who]
+            }
+            Value::Param => panic!("an option has no parameter"),
+        };
+        self.units.insert(Who::Option(n), deeds);
+        let pages = pages.into_iter();
+        pages
+            .map(|who| uses(who, Policies::Exposed, When::Elsewhere, false))
+            .collect()
+    }
+
     /// A function that is given to something. `inherits`: whether a lambda
     /// there is over before what is around it.
     fn given(
@@ -499,7 +532,7 @@ fn add_up(deeds: &[Deed], known: &BTreeMap<Who, Known>) -> Known {
                 own.contexts.extend(&other.contexts);
                 own.read.extend(&other.read);
                 own.written.extend(&other.written);
-                own.sql |= other.sql;
+                own.sql |= other.sql && when != When::Elsewhere;
                 own.waits |= waits && other.waits;
                 let exposed = other.exposed.iter();
                 own.exposed
@@ -527,8 +560,9 @@ fn answer(own: &Known, known: &BTreeMap<Who, Known>) -> Answer {
         ..Answer::default()
     };
     let mut add = |when: When, effect: Effect| {
-        let set = &mut answer.effects[when as usize];
-        *set = set.with(effect);
+        if let Some(set) = answer.effects.get_mut(when as usize) {
+            *set = set.with(effect);
+        }
     };
     own.effects
         .iter()
@@ -548,12 +582,12 @@ fn answer(own: &Known, known: &BTreeMap<Who, Known>) -> Answer {
         let exposed = policy.exposed.iter();
         pending.extend(of_policy.chain(exposed.map(|&(then, other)| (when.then(then), other))));
     }
-    for (_, table, writes) in seen {
+    for (when, table, writes) in seen {
         let policy = &known[&Who::Policy(table, writes)];
         answer.policy_contexts.extend(&policy.contexts);
         answer.read.extend(&policy.read);
         answer.written.extend(&policy.written);
-        answer.sql |= policy.sql;
+        answer.sql |= policy.sql && when != When::Elsewhere;
     }
     answer
 }

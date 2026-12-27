@@ -232,7 +232,7 @@ impl World {
         def
     }
 
-    fn path(&mut self) -> RoutePath {
+    pub fn path(&mut self) -> RoutePath {
         let span = self.span();
         let text = format!("r{}", span.start()).into();
         RoutePath {
@@ -241,7 +241,7 @@ impl World {
         }
     }
 
-    fn option_of(&mut self, owner: DefId, name: &str) -> OptionDecl {
+    pub fn option_of(&mut self, owner: DefId, name: &str) -> OptionDecl {
         let name = self.name(name);
         let site = self.p.site(owner, SiteKind::Option(name.symbol), name.span);
         OptionDecl { name, site }

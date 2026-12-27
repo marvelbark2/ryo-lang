@@ -9,7 +9,8 @@
 //!   it is only made: whoever calls it is a node that can wait.
 //! - **It sends** what its nodes send, and what those send that they run, name or
 //!   give on. That is what [`Within`](ryo_sema::effects::Within) tells of it. What
-//!   is left for `after_commit` or `after_response` is not among it.
+//!   is left for `after_commit` or `after_response` is not among it, nor is what a
+//!   page does that a route has for its errors.
 //! - **Nobody can say** what a parameter does that is called or given on, nor what
 //!   a stream does that is read. A function that is called can hide both. So each
 //!   unit of the program is *open* if it does one of the two itself, or uses one
@@ -260,7 +261,10 @@ impl<'a, 'p> Units<'a, 'p> {
             Act::Runs(who) | Act::Names(who) => self.doer(who),
             Act::Given { place, what } => {
                 let mut does = self.doer(what);
-                does.sends &= !matches!(place, Place::AfterCommit | Place::AfterResponse);
+                does.sends &= !matches!(
+                    place,
+                    Place::AfterCommit | Place::AfterResponse | Place::Page
+                );
                 does
             }
             Act::Policy { site, .. } => {

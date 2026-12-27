@@ -184,6 +184,12 @@ fn from_slots(calls: &Calls<'_>, unit: Unit) -> Answer {
                     other.after_response = other.after_response.union(all);
                     (other.effects, other.after_commit) = (Effects::NONE, Effects::NONE);
                 }
+                Some(Place::Page) => {
+                    other.effects = Effects::NONE;
+                    other.after_commit = Effects::NONE;
+                    other.after_response = Effects::NONE;
+                    other.sql = false;
+                }
                 _ => {}
             }
             found.effects = found.effects.union(other.effects);

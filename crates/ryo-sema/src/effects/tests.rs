@@ -8,6 +8,7 @@ mod incomplete;
 mod lab;
 mod lost;
 mod model;
+mod pages;
 mod random;
 mod rules;
 mod situations;

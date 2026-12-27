@@ -228,6 +228,15 @@ pub(super) fn sorted<T: Ord>(items: impl IntoIterator<Item = T>) -> Vec<T> {
 /// guards of its groups and the functions of its option `use` do is not in
 /// them: these are bodies with slots of their own.
 ///
+/// The functions in the other options that hold for a route count in its slots,
+/// too, but for `can_wait`. Of those in `error_page` and `invalid` only the lists
+/// have anything: which contexts and tables they use. Such a function has a turn
+/// of its own (§13.6(3)), so its errors, its effects at whatever time and its
+/// `sql` are in its own slots alone. That goes for an effect of a context as well,
+/// if nothing but the page reads the context. The turn of the route evaluates such
+/// a context all the same if it is a guard (§12.6(3)); whoever has to know what a
+/// guard does asks the slots of the context.
+///
 /// A call runs what it is given for a parameter that is function-typed, and so
 /// it can throw what a lambda there throws, and waits if the lambda can. A
 /// parameter of any other type keeps the function or hands it on, a nullable

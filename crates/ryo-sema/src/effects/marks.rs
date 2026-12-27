@@ -61,9 +61,11 @@ pub(super) enum When {
 }
 
 impl When {
-    /// When a function runs that is given there.
-    pub(super) const fn of(place: Place) -> When {
-        match place {
+    /// When a function runs that is given there. `None` for one that has a turn
+    /// of its own: what it does is no part of what the unit does.
+    pub(super) const fn of(place: Place) -> Option<When> {
+        Some(match place {
+            Place::Page => return None,
             Place::AfterCommit => When::AfterCommit,
             Place::AfterResponse => When::AfterResponse,
             Place::Library
@@ -74,7 +76,7 @@ impl When {
             | Place::Producer
             | Place::Statement
             | Place::Branch => When::Now,
-        }
+        })
     }
 
     /// Which part of the user's answer a part of the answer of what it uses

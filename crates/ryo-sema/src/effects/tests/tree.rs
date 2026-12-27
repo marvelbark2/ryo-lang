@@ -9,9 +9,9 @@ use super::sema::hir::{
     Arg, ArgParam, ArgValue, Block, BodyBuilder, BodyKind, BodyOwner, Branch, Call, CallForm,
     Callee, ContextDecl, ContextRef, Conversion, DefKind, ErrorSet, ExprId, ExprKind, FunctionDecl,
     HeaderPart, Implementation, ItRole, LetDecl, LibraryEntry, Literal, LiteralKind, LocalId,
-    LocalOrigin, LogicOp, ModuleFile, ModuleId, NameRef, Parent, PartKind, PatKind, Program,
-    ProgramBuilder, RouteDecl, RouteParam, RoutePath, Segment, SiteKind, StmtId, StmtKind, Subject,
-    TestDecl, TypeDecl, Verb, Visibility,
+    LocalOrigin, LogicOp, ModuleFile, ModuleId, NameRef, OptionDecl, Parent, PartKind, PatKind,
+    Program, ProgramBuilder, RouteDecl, RouteParam, RoutePath, Segment, SiteKind, StmtId, StmtKind,
+    Subject, TestDecl, TypeDecl, Verb, Visibility,
 };
 use super::sema::ty::{
     Contents, DeclKind, DefId, EntryRef, Kind, LibraryPart, Name, OpaqueDecl, Param, ParamDefault,
@@ -62,8 +62,13 @@ pub enum Which {
     Plain,
     /// `(f: () -> void) -> void`.
     Taker,
-    /// A route with a parameter whose default does this.
-    Route(Vec<Stmt>),
+    /// A route with a parameter.
+    Route {
+        /// What the default of the parameter does.
+        default: Vec<Stmt>,
+        /// The value of its option `error_page`, if it has one.
+        page: Option<Value>,
+    },
     /// A test, in which policies are off.
     Test,
     /// A `let` at the top of a file.
@@ -150,6 +155,8 @@ pub struct Made {
     pub policies: Vec<[Option<SiteId>; 2]>,
     /// The defaults of the routes, by function.
     pub defaults: BTreeMap<usize, SiteId>,
+    /// The options that have the pages of the routes, by function.
+    pub pages: BTreeMap<usize, SiteId>,
     /// By [`Lambda::id`].
     pub lambdas: BTreeMap<usize, Unit>,
     /// The types of a [`Which::Plain`] and of a [`Which::Taker`].
@@ -189,12 +196,13 @@ pub fn made(source: &Source) -> Made {
             def
         })
         .collect();
-    let mut defaults = BTreeMap::new();
+    let (mut defaults, mut pages) = (BTreeMap::new(), BTreeMap::new());
     let mut functions = Vec::new();
     for (n, function) in source.functions.iter().enumerate() {
-        let (def, site) = w.function(n, &function.kind);
+        let (def, [default, page]) = w.function(n, &function.kind);
         functions.push(def);
-        defaults.extend(site.map(|site| (n, site)));
+        defaults.extend(default.map(|site| (n, site)));
+        pages.extend(page.map(|site| (n, site)));
     }
     let mut made = Drawn {
         w,
@@ -220,14 +228,17 @@ pub fn made(source: &Source) -> Made {
         let takes = function.kind == Which::Taker;
         let kind = match &function.kind {
             Which::Plain | Which::Taker => BodyKind::Function,
-            Which::Route(_) => BodyKind::Route,
+            Which::Route { .. } => BodyKind::Route,
             Which::Test => BodyKind::Test,
             Which::Let => BodyKind::Let,
         };
         made.body(owner, kind, Ty::VOID, takes, &function.body);
-        if let Which::Route(default) = &function.kind {
+        if let Which::Route { default, page } = &function.kind {
             let owner = BodyOwner::Site(defaults[&n]);
             made.body(owner, BodyKind::Default, Ty::BOOL, false, default);
+            if let Some(page) = page {
+                made.option(pages[&n], page);
+            }
         }
     }
     let Drawn { mut w, lambdas, .. } = made;
@@ -249,6 +260,7 @@ pub fn made(source: &Source) -> Made {
         functions,
         policies,
         defaults,
+        pages,
         types,
     }
 }
@@ -373,14 +385,15 @@ impl World {
         sites
     }
 
-    fn function(&mut self, n: usize, kind: &Which) -> (DefId, Option<SiteId>) {
+    /// A declaration, and of a route the default and the page.
+    fn function(&mut self, n: usize, kind: &Which) -> (DefId, [Option<SiteId>; 2]) {
         let taken = match kind {
-            Which::Route(_) => return self.route(n),
+            Which::Route { page, .. } => return self.route(n, page.is_some()),
             Which::Test => {
                 let def = self.define_unnamed();
                 let title = format!("test {n}").into();
                 self.p.set_kind(def, DefKind::Test(TestDecl { title }));
-                return (def, None);
+                return (def, [None; 2]);
             }
             Which::Let => {
                 let def = self.define(&format!("f{n}"));
@@ -390,7 +403,7 @@ impl World {
                     order: None,
                 };
                 self.p.set_kind(def, DefKind::Let(decl));
-                return (def, None);
+                return (def, [None; 2]);
             }
             Which::Plain => Vec::new(),
             Which::Taker => vec![self.thunk()],
@@ -403,13 +416,19 @@ impl World {
             component,
         };
         self.p.set_kind(def, DefKind::Function(decl));
-        (def, None)
+        (def, [None; 2])
     }
 
-    fn route(&mut self, n: usize) -> (DefId, Option<SiteId>) {
+    fn route(&mut self, n: usize, has_page: bool) -> (DefId, [Option<SiteId>; 2]) {
         let def = self.define_unnamed();
         let span = self.span();
         let site = self.p.site(def, SiteKind::ParamDefault(0), span);
+        let page = has_page.then(|| {
+            let name = self.name("error_page");
+            let site = self.p.site(def, SiteKind::Option(name.symbol), name.span);
+            OptionDecl { name, site }
+        });
+        let of_page = page.as_ref().map(|page| page.site);
         let text = format!("r{n}").into();
         let decl = RouteDecl {
             verb: Verb::Get,
@@ -424,11 +443,11 @@ impl World {
                 default: Some(site),
                 origin: None,
             }],
-            options: Vec::new(),
+            options: page.into_iter().collect(),
             handler: None,
         };
         self.p.set_kind(def, DefKind::Route(decl));
-        (def, Some(site))
+        (def, [Some(site), of_page])
     }
 
     /// A signature without type parameters and defaults.
@@ -527,6 +546,24 @@ pub enum Piece {
 
 impl Drawn<'_> {
     fn body(&mut self, owner: BodyOwner, kind: BodyKind, ty: Ty, takes: bool, body: &[Stmt]) {
+        let mut writer = self.writer(owner, kind, takes);
+        let root = writer.block(body, ty == Ty::BOOL);
+        writer.pen.finish(root, ty);
+    }
+
+    /// An option whose value is this function.
+    fn option(&mut self, site: SiteId, value: &Value) {
+        let mut writer = self.writer(BodyOwner::Site(site), BodyKind::Option, false);
+        let mut pieces = Vec::new();
+        let mut root = writer.value(&mut pieces, value);
+        if !pieces.is_empty() {
+            root = writer.pen.block(pieces, Some(root));
+        }
+        let ty = writer.pen.ty(root);
+        writer.pen.finish(root, ty);
+    }
+
+    fn writer(&mut self, owner: BodyOwner, kind: BodyKind, takes: bool) -> Writer<'_, '_> {
         let span = self.w.span();
         let mut pen = Pen::new(&mut self.w, owner, kind, span);
         let param = takes.then(|| {
@@ -536,7 +573,7 @@ impl Drawn<'_> {
         if kind == BodyKind::Route {
             pen.param("p", Ty::BOOL, LocalOrigin::Param(0));
         }
-        let mut writer = Writer {
+        Writer {
             pen,
             source: self.source,
             tables: self.tables,
@@ -545,9 +582,7 @@ impl Drawn<'_> {
             lambdas: &mut self.lambdas,
             owner,
             param,
-        };
-        let root = writer.block(body, ty == Ty::BOOL);
-        writer.pen.finish(root, ty);
+        }
     }
 
     fn policy(&mut self, site: SiteId, conds: &[Cond]) {

@@ -40,7 +40,11 @@ fn leads(calls: &Calls<'_>, unit: Unit, effect: Effect) -> Vec<Lead> {
                 lead(None, When::Now);
             }
             Act::Runs(who) | Act::Names(who) => doer(who, When::Now),
-            Act::Given { place, what } => doer(what, When::of(*place)),
+            Act::Given { place, what } => {
+                if let Some(when) = When::of(*place) {
+                    doer(what, when);
+                }
+            }
             Act::Policy { site, is_later, .. } if *is_later || !is_off => {
                 for body in calls.program().bodies_of(BodyOwner::Site(*site)) {
                     lead(Some(Unit::Body(body)), When::Now);

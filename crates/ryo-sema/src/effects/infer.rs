@@ -178,18 +178,19 @@ enum Parts {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct How {
     parts: Parts,
-    when: When,
+    /// `None` where none of its effects count, and what it reads does.
+    when: Option<When>,
 }
 
 impl How {
     const RUNS: How = How {
         parts: Parts::AsTheyAre,
-        when: When::Now,
+        when: Some(When::Now),
     };
 
     const NAMES: How = How {
         parts: Parts::ToSecond,
-        when: When::Now,
+        when: Some(When::Now),
     };
 
     fn given(place: Place) -> How {
@@ -237,10 +238,13 @@ trait Grows: Copy + Default + PartialEq {
 
 impl Grows for [Marks; RECORDS] {
     fn learn(&mut self, used: &Self, how: How) {
+        let Some(when) = how.when else {
+            return;
+        };
         for from in Record::ALL {
             if let Some(to) = how.record(from) {
                 let to = &mut self[to as usize];
-                *to = to.union(how.when.marks(used[from as usize]));
+                *to = to.union(when.marks(used[from as usize]));
             }
         }
     }
@@ -491,7 +495,7 @@ impl<'p> Read<'_, '_, 'p> {
                     false if is_off => return,
                     false => Parts::PolicyFirst,
                 };
-                let when = When::Now;
+                let when = Some(When::Now);
                 for body in self.calls.program().bodies_of(BodyOwner::Site(*site)) {
                     self.doer(uses, &Doer::Unit(Unit::Body(body)), How { parts, when });
                 }

@@ -302,7 +302,13 @@ impl Find<'_, '_, '_> {
         match act {
             Act::Does { effects, .. } => self.start(at, *effects, When::Now),
             Act::Runs(doer) | Act::Names(doer) => self.doer(at, doer, When::Now),
-            Act::Given { place, what } => self.doer(at, what, When::of(*place)),
+            Act::Given { place, what } => {
+                // The handler may have the effect as well, so that the slot does
+                // not tell that no way leads through a page.
+                if let Some(when) = When::of(*place) {
+                    self.doer(at, what, when);
+                }
+            }
             Act::Policy { site, is_later, .. } => {
                 if is_off && !is_later {
                     return;

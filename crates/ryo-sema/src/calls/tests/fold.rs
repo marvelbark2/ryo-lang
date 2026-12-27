@@ -16,6 +16,8 @@ enum When {
     Now,
     Commit,
     Response,
+    /// In a turn of its own, for which this unit does not answer.
+    Elsewhere,
 }
 
 /// What a unit does, as far as it is known.
@@ -144,6 +146,7 @@ impl<'c, 'p> Fold<'c, 'p> {
                 let when = match place {
                     Place::AfterCommit => When::Commit,
                     Place::AfterResponse => When::Response,
+                    Place::Page => When::Elsewhere,
                     _ => When::Now,
                 };
                 self.add(found, what, parts, when, is_off);
@@ -175,6 +178,7 @@ impl<'c, 'p> Fold<'c, 'p> {
             (When::Commit, When::Now) => When::Commit,
             (When::Commit, then) => then,
             (When::Response, _) => When::Response,
+            (When::Elsewhere, _) => When::Elsewhere,
         };
         let mut effects = |then: When, effects: Effects| {
             let own = found.effects.entry(later(then)).or_insert(Effects::NONE);
@@ -202,7 +206,7 @@ impl<'c, 'p> Fold<'c, 'p> {
         found.contexts.extend(&other.contexts);
         found.read.extend(&other.read);
         found.written.extend(&other.written);
-        found.sql |= other.sql;
+        found.sql |= other.sql && when != When::Elsewhere;
         let second = other.second.iter();
         found
             .second

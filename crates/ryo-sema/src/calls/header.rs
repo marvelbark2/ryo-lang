@@ -1,6 +1,7 @@
 //! What the runtime does for a route beside its body: it finds the values of
 //! the parameters (§12.4), and calls the functions that the options in force
-//! have (§12.8).
+//! have (§12.8). Those of `error_page` and `invalid` it calls when the route has
+//! failed, so they stand here for what they read alone ([`Place::Page`]).
 
 use super::acts::{Acts, Finder, Shared, is_function_name};
 use super::{Act, Doer, Place, Unit, unit_nodes};
@@ -35,8 +36,7 @@ pub(super) fn of_routes<'p>(shared: &mut Shared<'p>, bodies: &mut IdVec<BodyId, 
                 continue;
             }
             let place = match option {
-                // A page that fails is replaced by another one (§13.6(3)).
-                Some(RouteOption::Invalid | RouteOption::ErrorPage) => Place::Kept,
+                Some(RouteOption::Invalid | RouteOption::ErrorPage) => Place::Page,
                 _ => Place::Handed,
             };
             let functions = options

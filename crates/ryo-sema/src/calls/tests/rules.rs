@@ -1230,7 +1230,7 @@ fn is_given(header: &[Act<'_>], unit: Unit) -> Option<Place> {
 }
 
 /// A route has what the functions in its options do, named or written there
-/// (§12.6(2), §12.8). What an error page throws is no answer of the route.
+/// (§12.6(2), §12.8). One that makes a page of an error is none of them.
 #[test]
 fn a_function_named_in_an_option_counts_for_the_route() {
     let mut w = World::new();
@@ -1255,7 +1255,7 @@ fn a_function_named_in_an_option_counts_for_the_route() {
     let calls = made.calls();
     let header = calls.header(made.body(route));
     assert_eq!(is_given(header, made.unit(by_user)), Some(Place::Handed));
-    assert_eq!(is_given(header, made.unit(page)), Some(Place::Kept));
+    assert_eq!(is_given(header, made.unit(page)), Some(Place::Page));
     let first = |site| Unit::Lambda(made.site(site), Id::new(0));
     assert_eq!(is_given(header, first(host)), Some(Place::Handed));
     // The functions of `use` have slots of their own, which T-WB-02 reads.
@@ -1307,8 +1307,43 @@ fn an_option_that_yields_a_function_counts_by_its_type() {
     let summary = Unit::Values(made.program.types.identity(thunk));
     assert_eq!(
         is_given(calls.header(made.body(route)), summary),
-        Some(Place::Kept)
+        Some(Place::Page)
     );
+}
+
+/// Of a page the route has what it reads, and nothing that it does (§13.6(3)). It
+/// does not throw to the route, does not make it wait and outlives any `sudo`.
+#[test]
+fn a_page_is_only_read_for_the_route() {
+    let place = Place::Page;
+    assert!(!place.throws() && !place.waits() && !place.is_over());
+    let (mut w, user) = with_context();
+    let note = w.table("Note", &[]);
+    let send = w.prelude("doers");
+    let send = w.entry(send, "send", &[], |_, _| (Vec::new(), Ty::INT));
+    let info = w.info(send);
+    (info.effects, info.waits) = (Effects::NONE.with(Effect::NetWrite), true);
+    let page = w.function("Page", &[], Ty::HTML, |d| {
+        let read = [d.context(user), d.count(note)];
+        let sent = d.library(send, Vec::new(), Vec::new(), Ty::INT);
+        let stmts = read.into_iter().chain([sent]).map(|one| d.stmt(one));
+        let stmts = stmts.collect();
+        let markup = d.markup();
+        d.block(stmts, Some(markup))
+    });
+    let page_ty = w.thunk(Ty::HTML);
+    let made = w.group(Verb::Get, &[], &["error_page"]);
+    w.value(made.outer[0], page_ty, |d| d.function(page));
+    let route = made.route;
+    let made = w.finish();
+    let calls = made.calls();
+    let fold = Fold::of(&calls);
+    let (own, route) = (fold.answer(made.unit(page)), fold.answer(made.unit(route)));
+    let does = [Effect::DbRead, Effect::NetWrite].into_iter().collect();
+    assert_eq!((own.effects, own.waits), (does, true));
+    assert_eq!(route.contexts, [ContextRef::Def(user)].into());
+    assert_eq!(route.read, [note].into());
+    assert_eq!((route.effects, route.waits), (Effects::NONE, false));
 }
 
 /// Of an option that a route and its group have, the inner one is in force;

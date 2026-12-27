@@ -93,11 +93,11 @@ pub(super) fn mark<'p>(
 }
 
 /// Whether what is given there runs after everything else, whoever reads. One
-/// that is kept counts as such a one already.
+/// that is kept, and one that makes a page, count as such already.
 const fn comes_by_itself(place: Place) -> bool {
     matches!(
         place,
-        Place::AfterCommit | Place::AfterResponse | Place::Kept
+        Place::AfterCommit | Place::AfterResponse | Place::Kept | Place::Page
     )
 }
 

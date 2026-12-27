@@ -35,7 +35,9 @@
 //!    lambda is in no node: it is a unit, and the node that is given it, or that makes
 //!    it, has an act that says so.
 //! 2. `Runs` counts in full. `Names` counts in full but for waiting. What
-//!    `Given` counts for is said by its [`Place`].
+//!    `Given` counts for is said by its [`Place`]. At [`Place::Page`] only the
+//!    contexts and the tables count, and no effect does, now or later, nor an
+//!    `sql` literal.
 //! 3. `catch` is no act. It takes errors from what its operand throws, so
 //!    whoever computes errors goes up the tree.
 //! 4. A unit keeps apart what comes from policies, in two parts: what a `sudo`
@@ -162,6 +164,13 @@ pub enum Place {
     /// function that may have built a query whose rows are read later: it has run,
     /// which another act beside this one says, and its policies are still to come.
     Kept,
+    /// To `error_page` or `invalid`, for each route that the option holds for. It
+    /// has a turn of its own when that of the route has failed (§13.6(3)). So
+    /// nothing that it does is done by the route: no effect at any time, no error
+    /// and no waiting. What it reads the route can read, since a context that
+    /// refuses callers guards the route wherever that is (§12.6(2)). Only a
+    /// [header](Calls::header) has it.
+    Page,
     /// To `after_commit`: no errors, and its effects go to the slot for them.
     AfterCommit,
     /// To `after_response`: the same with the other slot.
@@ -190,14 +199,29 @@ impl Place {
             | Place::Producer
             | Place::Statement
             | Place::Branch => true,
-            Place::Kept | Place::AfterCommit | Place::AfterResponse | Place::Message => false,
+            Place::Kept
+            | Place::Page
+            | Place::AfterCommit
+            | Place::AfterResponse
+            | Place::Message => false,
         }
     }
 
     /// Whether the node can wait if it can.
     #[must_use]
     pub const fn waits(self) -> bool {
-        !matches!(self, Place::Kept)
+        match self {
+            Place::Library
+            | Place::Sudo
+            | Place::Handed
+            | Place::AfterCommit
+            | Place::AfterResponse
+            | Place::Message
+            | Place::Producer
+            | Place::Statement
+            | Place::Branch => true,
+            Place::Kept | Place::Page => false,
+        }
     }
 
     /// Whether it is over before the node is, so that a `sudo` around the node
@@ -210,6 +234,7 @@ impl Place {
             }
             Place::Handed
             | Place::Kept
+            | Place::Page
             | Place::AfterCommit
             | Place::AfterResponse
             | Place::Producer => false,
@@ -330,7 +355,7 @@ impl<'p> Calls<'p> {
     /// it finds the values of the parameters (§12.4), and calls the functions
     /// that the options in force name or have written in them (§12.8). Nothing
     /// for any other body. It is a part of the unit of the body for all slots
-    /// but `can_wait`.
+    /// but `can_wait`, as far as the [`Place`] of a function lets it count.
     #[must_use]
     pub fn header(&self, body: BodyId) -> &[Act<'p>] {
         &self.bodies[body].header

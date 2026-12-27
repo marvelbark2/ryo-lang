@@ -113,7 +113,10 @@ impl Maker {
             let kind = match n % 50 {
                 0 => Which::Test,
                 1 => Which::Let,
-                _ => Which::Route(vec![Stmt::Do(Effect::Time)]),
+                _ => Which::Route {
+                    default: vec![Stmt::Do(Effect::Time)],
+                    page: None,
+                },
             };
             Function { kind, body }
         }));
@@ -289,11 +292,12 @@ fn main() {
     let source = maker.source();
     let lines = lines(&source);
     let made = made(&source);
-    // All of it is there.
+    // All of it is there, and no route has a page.
     assert_eq!(made.tables.len(), size.tables);
     assert_eq!(made.contexts.len(), size.contexts);
     assert_eq!(made.functions.len(), size.functions + size.routes);
     assert_eq!(made.lambdas.len(), maker.lambdas);
+    assert!(made.pages.is_empty());
     let policies = made.policies.iter().flatten().flatten().count();
     let nodes = made.program.bodies().iter();
     let nodes: usize = nodes
