@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a path with one value more, and one with its origin, are escaped once"
+rules = ["R-14.3-T2-1", "R-13.5-6", "R-14.8-10"]
+issues = ["SFI-367"]
+
+[[vector]]
+name = "signs"
+call = "shown"
+input = { text = 'b&"' }
+returns = { html = '<p><a href="/kites?a=1&amp;q=b%26%22"></a><img src="http://case.test/kites?a=1&amp;q=b%26%22"></p>' }

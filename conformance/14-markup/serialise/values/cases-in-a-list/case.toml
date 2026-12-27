@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "cases of a plain enum in a list are written by name"
+rules = ["R-24.2-T1-11", "R-14.3-P2"]
+
+[[vector]]
+name = "two cases"
+call = "both"
+returns = { html = "<p>strong_galecalm</p>" }

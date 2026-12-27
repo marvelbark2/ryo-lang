@@ -1,0 +1,7 @@
+# The mistake is at 1:26: the start tag, where the address is missing.
+kind = "reject"
+title = "a form with a verb that browsers lack needs an address to carry it"
+rules = ["R-14.8-8"]
+
+[expect]
+rejected_by = ["R-14.8-8"]

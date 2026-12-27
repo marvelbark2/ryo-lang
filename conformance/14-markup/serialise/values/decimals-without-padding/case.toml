@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a plain decimal drops the zeros behind its last digit"
+rules = ["R-24.2-T1-3", "R-14.3-T1-2", "R-14.3-T2-4"]
+
+[[vector]]
+name = "in content"
+call = "content"
+returns = { html = "<p>3 -0.75 1200 0.000000000000000001</p>" }
+
+[[vector]]
+name = "in attributes"
+call = "attribute"
+returns = { html = '<input value="0.1" step="5">' }

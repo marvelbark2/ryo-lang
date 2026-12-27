@@ -1,0 +1,3 @@
+table Berth { mark: str(1..6) key }
+
+pub fn shown() -> html { let berth = Berth.id("A&\"<1"); <a id={berth}>{berth}</a> }

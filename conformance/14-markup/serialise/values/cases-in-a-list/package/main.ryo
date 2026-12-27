@@ -1,0 +1,5 @@
+enum Wind { calm, strong_gale }
+
+fn Winds(winds: [Wind]) -> html { <p>{winds}</p> }
+
+pub fn both() -> html { Winds(winds: [.strong_gale, .calm]) }

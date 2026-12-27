@@ -1,0 +1,5 @@
+pub fn shown(v: str) -> html { <Json id="a" value={v.split(",")} /> }
+
+pub fn none() -> html { let sizes: [int] = []; <Json id="a" value={sizes} /> }
+
+pub fn mixed() -> html { let sizes: [[int?]] = [[1, null, 3], []]; <Json id="a" value={sizes} /> }

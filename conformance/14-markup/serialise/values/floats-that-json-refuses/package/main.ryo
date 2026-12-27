@@ -1,0 +1,3 @@
+pub fn words() -> html { let zero = 0f; <p title={1f / zero}>{-1f / zero} {zero / zero}</p> }
+
+pub fn digits() -> html { <p>{0.1f + 0.2f} {5e-7f} {-0f}</p> }

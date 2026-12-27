@@ -1,0 +1,1 @@
+get "/page" (old: bool = false) with { public: true } { <>{if old { <p>old</p> }}<html></html></> }

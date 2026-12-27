@@ -1,0 +1,5 @@
+pub fn handler(v: str) -> html { <b onclick={raw(v)}></b> }
+
+pub fn style(v: str) -> html { <b style={raw(v)}></b> }
+
+pub fn page(v: str) -> html { <iframe srcdoc={raw(v)}></iframe> }

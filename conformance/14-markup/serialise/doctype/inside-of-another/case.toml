@@ -1,0 +1,7 @@
+kind = "script"
+title = "an html element inside of another element gets no first line"
+rules = ["R-14.8-7"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<main><html><p>a</p></html></main>" } }

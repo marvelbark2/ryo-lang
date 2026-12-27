@@ -1,0 +1,6 @@
+kind = "accept"
+title = "an element closed at once is written like an empty one"
+rules = ["R-14.8-2", "R-3.7-1"]
+
+[expect]
+tests = "pass"

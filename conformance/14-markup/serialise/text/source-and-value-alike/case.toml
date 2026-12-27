@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "the same signs look the same whether the source or a value has them"
+rules = ["R-14.8-4", "R-14.3-T1-2", "R-14.8-10"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "side by side"
+input = { text = "R&D >" }
+returns = { html = "<p>R&amp;D &gt; R&amp;D &gt;</p>" }

@@ -1,0 +1,1 @@
+pub fn length() -> int { render(<ol>{for n in 0..<10_000 { <li>{n}</li> }}</ol>).len() }

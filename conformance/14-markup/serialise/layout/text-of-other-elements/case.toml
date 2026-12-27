@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "in a script the layout stays, beside it the text is joined"
+rules = ["R-14.8-5", "R-14.8-4", "R-2.10-P7"]
+
+[[vector]]
+name = "a script among text"
+call = "shown"
+returns = { html = "<div>a b<script>\n      let c = 1 // d\n\n    </script>e</div>" }

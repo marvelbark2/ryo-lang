@@ -1,0 +1,1 @@
+get "/page" (notes: int = 0) with { public: true } { <>{for n in 0..<notes { <p>{n}</p> }}<html></html></> }

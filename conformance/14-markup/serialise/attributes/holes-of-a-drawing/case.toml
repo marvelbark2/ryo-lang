@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "numbers in the attributes of a drawing"
+rules = ["R-14.3-T2-4", "R-14.8-3"]
+
+[[vector]]
+name = "a rectangle"
+call = "shown"
+returns = { html = '<svg viewBox="0 0 20 10"><rect x="0.5" y="-1" width="20" stroke-width="1.5"></rect></svg>' }

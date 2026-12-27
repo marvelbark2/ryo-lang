@@ -770,7 +770,6 @@
 # Answers that no document can be, and markup inside of data.
 "24-codecs/json/reject-bytes-as-an-answer" = "T-WB-03"
 "24-codecs/json/reject-nullable-answer" = "T-WB-03"
-"24-codecs/json/markup-in-a-record" = "T-WR-04"
 "24-codecs/json/deferred-markup-in-a-record" = "T-ST-04"
 
 # What is thrown and caught. Nothing can be said of these before bodies are
@@ -825,3 +824,6 @@
 
 # Errors of components.
 "09-errors/static/components" = "T-WB-04"
+
+# Attributes of markup that the checker of markup judges.
+"14-markup/serialise/forms/reject-verb-without-an-address" = "T-WB-04"

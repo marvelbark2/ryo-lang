@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a field that a record does not have is written as nothing"
+rules = ["R-14.3-P2", "R-5.4-3"]
+
+[[vector]]
+name = "absent"
+call = "without"
+returns = { html = "<li>Ash</li>" }
+
+[[vector]]
+name = "present"
+call = "with_one"
+returns = { html = '<li title=" (old)">Ash (old)</li>' }

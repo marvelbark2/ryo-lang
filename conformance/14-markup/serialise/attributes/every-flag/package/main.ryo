@@ -1,0 +1,10 @@
+pub fn shown(v: str) -> html {
+  let on = v == "on"
+  <p
+    selected={on} reversed={on} required={on} readonly={on} playsinline={on}
+    open={on} novalidate={on} nomodule={on} muted={on} multiple={on}
+    loop={on} itemscope={on} ismap={on} inert={on} hidden={on}
+    formnovalidate={on} disabled={on} defer={on} default={on} controls={on}
+    checked={on} autoplay={on} autofocus={on} async={on} allowfullscreen={on}
+  ></p>
+}

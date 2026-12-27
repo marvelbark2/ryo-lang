@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "the verb is added to an address of another origin in the source"
+rules = ["R-14.8-8", "R-13.5-4"]
+
+[[vector]]
+name = "without a query"
+call = "bare"
+returns = { html = '<form method="post" action="https://loom.example/a?_method=patch"></form>' }
+
+[[vector]]
+name = "with a query"
+call = "query"
+returns = { html = '<form method="post" action="https://loom.example/a?c=1&amp;_method=patch"></form>' }

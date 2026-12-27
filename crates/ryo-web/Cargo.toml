@@ -26,3 +26,7 @@ rustix = { workspace = true, features = ["time"] }
 [[bench]]
 name = "router"
 harness = false
+
+[[bench]]
+name = "markup"
+harness = false

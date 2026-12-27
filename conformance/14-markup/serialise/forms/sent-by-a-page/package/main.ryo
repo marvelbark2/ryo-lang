@@ -1,0 +1,5 @@
+get "/kites" with { public: true } { <form method="delete" action="/kites/ash?why=old"><button>Drop</button></form> }
+
+post "/kites/{name}" (name: str) with { public: true } { "posted {name}" }
+
+delete "/kites/{name}" (name: str, why: str) with { public: true } { "dropped {name}, {why}" }

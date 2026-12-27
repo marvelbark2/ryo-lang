@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a Json writes ampersands and the two line separators by number"
+rules = ["R-14.6-T1-1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "ampersands"
+input = { text = "a&b &amp;" }
+returns = { html = '<script type="application/json" id="a">"a\u0026b \u0026amp;"</script>' }
+
+[[vector]]
+name = "separators"
+input = { text = "a\u2028b\u2029c" }
+returns = { html = '<script type="application/json" id="a">"a\u2028b\u2029c"</script>' }
+
+[[vector]]
+name = "their neighbours stay"
+input = { text = "\u2027\u202a\u00a0\u0085" }
+returns = { html = "<script type=\"application/json\" id=\"a\">\"\u2027\u202a\u00a0\u0085\"</script>" }

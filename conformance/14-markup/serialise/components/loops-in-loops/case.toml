@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "the lists of an inner loop are written one after the other"
+rules = ["R-14.4-1", "R-14.4-2", "R-14.3-P2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two and one"
+input = { text = "a,b;c" }
+returns = { html = "<dl><dt>3</dt><dd>a</dd><dd>b</dd><dt>1</dt><dd>c</dd></dl>" }

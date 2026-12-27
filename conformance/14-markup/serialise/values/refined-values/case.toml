@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a value of a refined type is written like one of its base"
+rules = ["R-14.3-T1-2", "R-14.3-T2-4", "R-5.5-3"]
+
+[[vector]]
+name = "a name and a number"
+call = "one"
+returns = { html = '<li value="40">Ash &amp; Oak: 40</li>' }

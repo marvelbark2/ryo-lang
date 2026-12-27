@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "one hole escapes a text and leaves markup alone, as the type of the value says"
+rules = ["R-14.3-T1-1", "R-14.3-T1-2", "R-5.9-4"]
+
+[[vector]]
+name = "a text, an element and a number"
+call = "three"
+returns = { html = "<b>a&lt;</b><b><i>a</i></b><b>1.5</b>" }

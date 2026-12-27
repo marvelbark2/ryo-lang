@@ -1,0 +1,3 @@
+pub fn all(v: str) -> html {
+  <><area id={v}><base id={v}><br id={v}><col id={v}><embed id={v}><hr id={v}/><img id={v} /><input id={v}><link id={v}><meta id={v}><source id={v}><track id={v}><wbr id={v}></>
+}

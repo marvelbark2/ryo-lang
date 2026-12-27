@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "the JSON of markup escapes quotes, line ends and nothing of the tags"
+rules = ["R-24.3-T1-14", "R-24.3-P1", "R-26.7-T1-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a quote, a line end and a sign"
+input = { text = "\"\n&" }
+returns = { html = '<pre>"<b title=\"&quot;\n&amp;\">\"\n&amp;</b>"</pre>' }
+
+[[vector]]
+name = "letters and separators"
+input = { text = "é\u2028" }
+returns = { html = "<pre>\"<b title=\\\"é\u2028\\\">é\u2028</b>\"</pre>" }

@@ -1,0 +1,3 @@
+pub fn shown(v: str) -> html { <Json id="a" value={["b": 1, v: 2]} /> }
+
+pub fn none() -> html { let sizes: map<str, int> = [:]; <Json id="a" value={sizes} /> }

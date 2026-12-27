@@ -1,0 +1,14 @@
+kind = "vectors"
+title = "an attribute whose value is an empty text is written with empty quotes"
+rules = ["R-14.8-3", "R-14.3-T2-4"]
+
+[[vector]]
+name = "from a hole"
+call = "hole"
+input = { text = "" }
+returns = { html = '<input value="" name="a">' }
+
+[[vector]]
+name = "in the source"
+call = "literal"
+returns = { html = '<img alt="" class="" title="">' }

@@ -1,0 +1,5 @@
+fn Inner(top: html, children: html) -> html { <div>{top}<p>{children}</p></div> }
+
+fn Outer(children: html) -> html { <main><Inner top={children}>{children}!</Inner></main> }
+
+pub fn shown(v: str) -> html { <Outer><b title={v}>{v}</b></Outer> }

@@ -1,0 +1,12 @@
+fn Frame(name: str, children: html) -> html {
+  <html>
+    <head><title>{name}</title></head>
+    <body>{children}</body>
+  </html>
+}
+
+get "/page" with { public: true } {
+  <Frame name="a & b">
+    <p>c</p>
+  </Frame>
+}

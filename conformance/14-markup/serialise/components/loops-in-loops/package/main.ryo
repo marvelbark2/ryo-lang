@@ -1,0 +1,3 @@
+pub fn shown(v: str) -> html {
+  <dl>{for part in v.split(";") { <><dt>{part.len()}</dt>{for w in part.split(",") { <dd>{w}</dd> }}</> }}</dl>
+}

@@ -1,0 +1,27 @@
+kind = "vectors"
+title = "the verb is added to an address that is known only when the page is made"
+rules = ["R-14.8-8", "R-14.3-T2-1"]
+
+[[vector]]
+name = "a path"
+call = "path"
+input = { text = "/a/b" }
+returns = { html = '<form method="post" action="/a/b?_method=put"></form>' }
+
+[[vector]]
+name = "a path with a query"
+call = "path"
+input = { text = "/a?c=1" }
+returns = { html = '<form method="post" action="/a?c=1&amp;_method=put"></form>' }
+
+[[vector]]
+name = "another origin"
+call = "url"
+input = { text = "https://loom.example/a" }
+returns = { html = '<form method="post" action="https://loom.example/a?_method=put"></form>' }
+
+[[vector]]
+name = "another origin with a query"
+call = "url"
+input = { text = "https://loom.example/a?c=1" }
+returns = { html = '<form method="post" action="https://loom.example/a?c=1&amp;_method=put"></form>' }

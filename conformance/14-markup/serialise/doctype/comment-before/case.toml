@@ -1,0 +1,7 @@
+kind = "script"
+title = "a comment before the html element changes nothing"
+rules = ["R-14.8-7", "R-14.8-6"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html></html>" } }

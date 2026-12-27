@@ -1,0 +1,11 @@
+kind = "script"
+title = "a route that names a function sends the markup of that function"
+rules = ["R-13.1-4", "R-13.1-T1-3", "R-14.8-7"]
+
+[[step]]
+request = { target = "/card" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>a</p>" } }
+
+[[step]]
+request = { target = "/kites/a%3Cb" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html><b>a&lt;b</b></html>" } }

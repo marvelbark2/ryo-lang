@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a text of eighty thousand signs is written whole"
+rules = ["R-14.8-10", "R-14.7-7"]
+
+[[vector]]
+name = "how many characters come out"
+call = "length"
+returns = { json = "360007" }

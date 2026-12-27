@@ -1,0 +1,5 @@
+type Kite { name: str(1..3) }
+
+fn Again(form: Form<Kite>) -> html { <html><body><input name="name" value={form.value("name")}></body></html> }
+
+post "/kites" (input: Kite) with { public: true, invalid: Again } { input.name }

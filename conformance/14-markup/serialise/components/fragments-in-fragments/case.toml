@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a fragment adds nothing around its nodes"
+rules = ["R-14.2-4", "R-14.8-1"]
+
+[[vector]]
+name = "five of them"
+call = "shown"
+returns = { html = "a<b>c</b>de" }
+
+[[vector]]
+name = "an empty one"
+call = "empty"
+returns = { html = "" }

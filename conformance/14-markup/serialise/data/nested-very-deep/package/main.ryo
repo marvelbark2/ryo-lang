@@ -1,0 +1,18 @@
+fn stack(depth: int, innermost: html) -> html {
+  var h = innermost
+  for n in 0..<depth { h = <b>{h}</b> }
+  h
+}
+
+test "written" {
+  expect_eq(render(stack(20_000, <i>a</i>)).len(), 140_008)
+}
+
+test "compared" {
+  expect(stack(20_000, <i>a</i>) == stack(20_000, <i>a</i>))
+  expect(stack(20_000, <i>a</i>) != stack(20_000, <i>c</i>))
+}
+
+test "encoded" {
+  expect_eq(stack(20_000, <i>a</i>).to_json().text().len(), 140_010)
+}

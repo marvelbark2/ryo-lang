@@ -1,0 +1,1 @@
+get "/page" with { public: true } { <><html>a</html><html>b</html></> }

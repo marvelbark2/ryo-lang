@@ -1,0 +1,5 @@
+pub fn last() -> html { <Json id="a" value={9_007_199_254_740_991} /> }
+
+pub fn beyond() -> html { let h = <Json id="a" value={9_007_199_254_740_992} />; <p>{render(h).len()}</p> }
+
+pub fn inside() -> html { let h = <Json id="a" value={[{ n: -9_007_199_254_740_992 }]} />; <p>{render(h).len()}</p> }

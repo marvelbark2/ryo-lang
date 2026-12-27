@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "markup that is gathered in a list is written in the order of the list"
+rules = ["R-14.1-1", "R-14.3-P2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two and the last"
+input = { text = "a,b" }
+returns = { html = '<ol><li>a</li><li>b</li><li class="last"></li></ol>' }

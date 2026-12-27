@@ -1,0 +1,12 @@
+fn Note(children: html) -> html { <p>{children}</p> }
+
+pub fn closed() -> html { <Note /> }
+
+pub fn empty() -> html { <Note></Note> }
+
+pub fn blank_line() -> html {
+  <Note>
+  </Note>
+}
+
+pub fn blank() -> html { <Note> </Note> }

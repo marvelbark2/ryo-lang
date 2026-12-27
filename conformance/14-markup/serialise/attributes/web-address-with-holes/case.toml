@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "values in an address of another origin are encoded, then escaped"
+rules = ["R-14.3-T2-1", "R-13.5-4", "R-14.8-10"]
+issues = ["SFI-367", "SFI-395"]
+
+[[vector]]
+name = "signs and a slash"
+call = "shown"
+input = { text = 'a/&"' }
+returns = { html = '<a href="https://loom.example/k/a%2F%26%22?q=a%2F%26%22&amp;n=2"></a>' }

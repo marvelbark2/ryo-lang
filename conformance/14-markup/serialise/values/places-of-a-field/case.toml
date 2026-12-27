@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "fields, elements and values that may be null show the places of their type"
+rules = ["R-24.2-T1-3", "R-14.3-P2"]
+
+[[vector]]
+name = "one bill"
+call = "shown"
+returns = { html = '<p title="0.50">4.50 0.50 1.002.50 0.1</p>' }

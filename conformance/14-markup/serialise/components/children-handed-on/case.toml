@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "children that one component hands to the next arrive unchanged"
+rules = ["R-14.5-3", "R-14.5-4", "R-14.1-1"]
+
+[[vector]]
+name = "a sign"
+call = "shown"
+input = { text = '&' }
+returns = { html = '<main><div><b title="&amp;">&amp;</b><p><b title="&amp;">&amp;</b>!</p></div></main>' }

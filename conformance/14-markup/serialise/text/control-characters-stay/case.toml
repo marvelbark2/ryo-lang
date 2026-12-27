@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "tabs, line ends and other control characters of a value pass through content"
+rules = ["R-14.8-10", "R-24.2-T1-5"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a tab and line ends"
+input = { text = "a\tb\nc\rd\r\ne" }
+returns = { html = "<p>a\tb\nc\rd\r\ne</p>" }
+
+[[vector]]
+name = "others"
+input = { text = "a\u0001b\u001fc\u007fd" }
+returns = { html = "<p>a\u0001b\u001fc\u007fd</p>" }
+
+[[vector]]
+name = "a zero"
+input = { text = "a\u0000b" }
+returns = { html = "<p>a\u0000b</p>" }

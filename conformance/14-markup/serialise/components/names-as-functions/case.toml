@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a component is given to map by its name"
+rules = ["R-14.5-5", "R-14.3-P2"]
+issues = ["SFI-453"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two"
+input = { text = "a,&" }
+returns = { html = "<p><i>a</i><i>&amp;</i></p>" }

@@ -1,0 +1,7 @@
+type Two { a: html?, b: html? }
+
+fn Shown(two: Two) -> html { <p>{two.a}{two.b}</p> }
+
+get "/data" with { public: true } { Two(a: null, b: <></>) }
+
+get "/page" with { public: true } { Shown(two: { a: null, b: <></> }) }

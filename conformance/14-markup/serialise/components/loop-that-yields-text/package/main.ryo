@@ -1,0 +1,3 @@
+pub fn texts(v: str) -> html { <p>{for w in v.split(",") { w }}</p> }
+
+pub fn numbers() -> html { <p>{for n in 1..3 { n * n }}</p> }

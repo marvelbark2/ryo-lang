@@ -1,0 +1,12 @@
+kind = "script"
+title = "a list without elements before the html element changes nothing"
+rules = ["R-14.8-7", "R-14.3-P2"]
+issues = ["SFI-417"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html></html>" } }
+
+[[step]]
+request = { target = "/page?notes=2" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>0</p><p>1</p><html></html>" } }

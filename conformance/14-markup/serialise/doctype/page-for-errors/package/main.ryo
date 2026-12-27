@@ -1,0 +1,5 @@
+fn Sorry(error: Error) -> html { <html><body><h1>{error.status}</h1></body></html> }
+
+group "/kites" with { public: true, error_page: Sorry } {
+  get "/lost" { if 1 < 2 { throw NotFound("kite") } else { "found" } }
+}

@@ -1,0 +1,7 @@
+type Fare = decimal(scale: 2)
+
+fn Plain(amount: decimal) -> html { <i title={amount}>{amount}</i> }
+
+fn Exact(amount: Fare) -> html { <b title={amount}>{amount}</b> }
+
+pub fn both() -> html { let fare: Fare = 4.5; <><Plain amount={fare} /><Exact amount={fare} /></> }

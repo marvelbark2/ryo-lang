@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "each of the six addresses is left out when it is null"
+rules = ["R-14.3-T2-1"]
+
+[[vector]]
+name = "null"
+call = "none"
+returns = { html = "<a></a><img><video></video><q></q><form><button></button></form>" }
+
+[[vector]]
+name = "addresses"
+call = "some"
+returns = { html = '<a href="/kites"></a><img src="https://loom.example/a"><video poster="/kites"></video><q cite="https://loom.example/a"></q><form action="/kites"><button formaction="/kites"></button></form>' }

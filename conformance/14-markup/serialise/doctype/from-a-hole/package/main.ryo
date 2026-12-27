@@ -1,0 +1,5 @@
+get "/value" with { public: true } { let whole = <html>a</html>; <>{whole}</> }
+
+get "/list" with { public: true } { let parts = [<html>a</html>, <p>b</p>]; <>{parts}</> }
+
+get "/condition" with { public: true } { if 1 < 2 { <html>a</html> } else { <p>b</p> } }

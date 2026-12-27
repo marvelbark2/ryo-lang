@@ -1,0 +1,1 @@
+pub fn shown(v: str) -> html { let on = v == "on"; <p>{str(on)} {"{on}"} {if on { "yes" } else { "no" }}</p> }

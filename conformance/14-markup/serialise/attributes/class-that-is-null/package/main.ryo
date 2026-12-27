@@ -1,0 +1,5 @@
+fn Two(one: str?, many: [str]?) -> html { <i class={one}><b class={many}></b></i> }
+
+pub fn none() -> html { Two(one: null, many: null) }
+
+pub fn some() -> html { Two(one: " a  b ", many: ["c", "d"]) }

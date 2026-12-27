@@ -1,0 +1,9 @@
+get "/body" with { public: true } { <body>a</body> }
+
+get "/head" with { public: true } { <head></head> }
+
+get "/htmls" with { public: true } { <html-part>a</html-part> }
+
+get "/text" with { public: true } { <>a</> }
+
+get "/nothing" with { public: true } { <></> }

@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a match in content writes the arm that fits, or nothing"
+rules = ["R-14.4-1", "R-7.8-2", "R-14.3-P2"]
+
+[[vector]]
+name = "an element"
+call = "shown"
+input = { text = 'a' }
+returns = { html = '<p><b>one</b></p>' }
+
+[[vector]]
+name = "a fragment"
+call = "shown"
+input = { text = 'b' }
+returns = { html = '<p>two<br></p>' }
+
+[[vector]]
+name = "null"
+call = "shown"
+input = { text = 'c' }
+returns = { html = '<p></p>' }

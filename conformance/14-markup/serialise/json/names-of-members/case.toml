@@ -1,0 +1,20 @@
+kind = "vectors"
+title = "the keys of a map are escaped in a Json like its texts"
+rules = ["R-14.6-T1-1", "R-24.3-T1-11"]
+
+[[vector]]
+name = "a key with an end tag"
+call = "shown"
+input = { text = "</script>" }
+returns = { html = '<script type="application/json" id="a">{"\u003c/script\u003e":2,"b":1}</script>' }
+
+[[vector]]
+name = "a key with a separator"
+call = "shown"
+input = { text = "\u2028&" }
+returns = { html = '<script type="application/json" id="a">{"b":1,"\u2028\u0026":2}</script>' }
+
+[[vector]]
+name = "no entries"
+call = "none"
+returns = { html = '<script type="application/json" id="a">{}</script>' }

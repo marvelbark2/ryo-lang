@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a string put together from parts is escaped once, as a whole"
+rules = ["R-14.3-T1-2", "R-7.11-1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "signs from both"
+input = { text = "a&b" }
+returns = { html = "<p>&lt;a&amp;b&gt; &amp; a&amp;b</p>" }

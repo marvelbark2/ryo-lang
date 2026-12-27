@@ -1,0 +1,8 @@
+pub fn shown(v: str) -> html {
+  <pre><code>
+  a
+    <b>{v}</b>
+
+</code>
+</pre>
+}

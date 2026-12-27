@@ -1,0 +1,1 @@
+pub fn shown() -> html { <p>{render(<b title="x">a & b</b>)}</p> }

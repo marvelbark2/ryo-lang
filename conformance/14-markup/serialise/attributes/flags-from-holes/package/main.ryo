@@ -1,0 +1,1 @@
+pub fn shown(v: str) -> html { let on = v == "on"; <option selected={on} disabled={!on} hidden={on}>{v}</option> }

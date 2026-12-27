@@ -1,0 +1,7 @@
+get "/card" with { public: true } => card
+
+get "/kites/{name}" with { public: true } => kite
+
+fn card() -> html { <p>a</p> }
+
+fn kite(name: str) -> html { <html><b>{name}</b></html> }

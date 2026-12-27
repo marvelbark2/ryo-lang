@@ -1,0 +1,3 @@
+pub fn path(v: str) -> html { <form method="put" action={Path.parse(v)}></form> }
+
+pub fn url(v: str) -> html { <form method="put" action={Url.parse(v)}></form> }

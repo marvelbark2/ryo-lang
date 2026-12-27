@@ -1,0 +1,10 @@
+let mark = <b title="a">b & c</b>
+
+let newest = atom(<i>0</i>)
+
+get "/page" with { public: true } { <p>{mark}{newest.get()}{newest.get()}</p> }
+
+post "/page" (n: int) with { public: true, transaction: false } {
+  newest.set(<u>{n}</u>)
+  no_content()
+}

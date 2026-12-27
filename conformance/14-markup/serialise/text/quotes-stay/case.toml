@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "quotation marks need no escape between tags"
+rules = ["R-14.8-10", "R-14.3-T1-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "double ones"
+input = { text = '"a"' }
+returns = { html = '<p>"a"</p>' }
+
+[[vector]]
+name = "single ones"
+input = { text = "'a' it's" }
+returns = { html = "<p>'a' it's</p>" }
+
+[[vector]]
+name = "backward ones"
+input = { text = "`a`" }
+returns = { html = "<p>`a`</p>" }

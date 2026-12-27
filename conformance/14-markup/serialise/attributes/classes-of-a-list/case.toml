@@ -1,0 +1,26 @@
+kind = "vectors"
+title = "classes of a list are parted by one blank and escaped"
+rules = ["R-14.3-T2-3", "R-14.8-10"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "three"
+input = { text = "a,b,c" }
+returns = { html = '<i class="a b c"></i>' }
+
+[[vector]]
+name = "one"
+input = { text = "a" }
+returns = { html = '<i class="a"></i>' }
+
+[[vector]]
+name = "signs"
+input = { text = '[&>p]:m-0,a"b' }
+returns = { html = '<i class="[&amp;&gt;p]:m-0 a&quot;b"></i>' }
+
+[[vector]]
+name = "a blank within one"
+input = { text = "a b,c" }
+returns = { html = '<i class="a b c"></i>' }

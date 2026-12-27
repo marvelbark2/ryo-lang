@@ -1,0 +1,3 @@
+pub fn bare() -> html { <form method="patch" action="https://loom.example/a"></form> }
+
+pub fn query() -> html { <form method="patch" action="https://loom.example/a?c=1"></form> }

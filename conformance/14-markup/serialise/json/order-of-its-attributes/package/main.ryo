@@ -1,0 +1,7 @@
+test "four ways to call it" {
+  let expected = '<script type="application/json" id="a">[1]</script>'
+  expect_eq(render(<Json id="a" value={[1]} />), expected)
+  expect_eq(render(<Json value={[1]} id="a"></Json>), expected)
+  expect_eq(render(Json(value: [1], id: "a")), expected)
+  expect_eq(render(Json("a", [1])), expected)
+}

@@ -1,0 +1,11 @@
+kind = "script"
+title = "a text of a request is escaped in the page that shows it"
+rules = ["R-14.3-T1-2", "R-14.3-T2-4", "R-13.1-T1-3"]
+
+[[step]]
+request = { target = "/find?q=%22%3E%3Cscript%3E+%26amp%3B" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<input name="q" value="&quot;&gt;&lt;script&gt; &amp;amp;"><p>"&gt;&lt;script&gt; &amp;amp;</p>' } }
+
+[[step]]
+request = { target = "/find?q=" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<input name="q" value=""><p></p>' } }

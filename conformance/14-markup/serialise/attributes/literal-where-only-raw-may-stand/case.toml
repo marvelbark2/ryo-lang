@@ -1,0 +1,9 @@
+# A trusted text in the same places keeps its `<` and `>`: raw/signs-in-an-attribute.
+kind = "vectors"
+title = "a literal is escaped in full also in a style, a handler and an attribute nobody knows"
+rules = ["R-14.3-3", "R-14.3-T2-5", "R-14.8-10"]
+
+[[vector]]
+name = "four attributes"
+call = "shown"
+returns = { html = "<p style=\"content: '&lt;'\" onclick=\"a(1 &gt; 0 &amp;&amp; &quot;b&quot;)\" srcdoc=\"&lt;b&gt;\" kite-tail=\"&quot;3&quot;\"></p>" }

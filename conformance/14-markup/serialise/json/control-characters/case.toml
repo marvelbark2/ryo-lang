@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "control characters in a Json are those of JSON"
+rules = ["R-14.6-T1-1", "R-24.3-P1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "with a letter"
+input = { text = "\b\f\n\r\t" }
+returns = { html = '<script type="application/json" id="a">"\b\f\n\r\t"</script>' }
+
+[[vector]]
+name = "with a number"
+input = { text = "\u0000\u0001\u001f\u007f" }
+returns = { html = "<script type=\"application/json\" id=\"a\">\"\\u0000\\u0001\\u001f\u007f\"</script>" }
+
+[[vector]]
+name = "letters outside ASCII"
+input = { text = "é🌍" }
+returns = { html = '<script type="application/json" id="a">"é🌍"</script>' }

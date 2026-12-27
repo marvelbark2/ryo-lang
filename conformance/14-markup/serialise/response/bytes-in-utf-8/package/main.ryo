@@ -1,0 +1,1 @@
+get "/page" with { public: true } { <p>é 你 🌍</p> }

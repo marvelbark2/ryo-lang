@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "markup in the payload of a case becomes a string of JSON"
+rules = ["R-24.3-T1-14", "R-24.3-T1-8"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two parts"
+input = { text = '"<"' }
+returns = { json = '[{"type":"block","body":"<p>\"&lt;\"</p>","wide":true},{"type":"rule"}]' }

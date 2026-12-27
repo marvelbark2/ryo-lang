@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a loop that ends an arm gives the arm its list"
+rules = ["R-14.4-1", "R-14.4-2"]
+issues = ["SFI-249"]
+
+[[vector]]
+name = "the first arm"
+call = "shown"
+input = { text = '' }
+returns = { html = '<p><b>1</b><b>2</b></p>' }
+
+[[vector]]
+name = "the second"
+call = "shown"
+input = { text = 'a,b' }
+returns = { html = '<p><i>a</i><i>b</i></p>' }

@@ -1,0 +1,7 @@
+pub fn put() -> html { <form method="put" action="/kites"></form> }
+
+pub fn patch() -> html { <form method="patch" action="/kites"></form> }
+
+pub fn remove() -> html { <form method="delete" action="/kites"></form> }
+
+get "/kites" with { public: true } { "kites" }

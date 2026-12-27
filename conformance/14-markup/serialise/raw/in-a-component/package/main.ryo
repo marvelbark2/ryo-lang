@@ -1,0 +1,3 @@
+fn Icon(shape: Raw, look: Raw) -> html { <svg style={look}>{shape}</svg> }
+
+pub fn shown() -> html { <Icon look={raw("--a: '>'")} shape={raw("<path d='M0 0'/>")} /> }

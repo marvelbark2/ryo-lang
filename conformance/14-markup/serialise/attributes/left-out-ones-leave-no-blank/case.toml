@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "an attribute that is left out leaves no blank behind"
+rules = ["R-14.8-3", "R-14.3-T2-2", "R-14.3-T2-4"]
+
+[[vector]]
+name = "without them"
+call = "none"
+returns = { html = '<input type="text">' }
+
+[[vector]]
+name = "with them"
+call = "some"
+returns = { html = '<input name="a" checked size="0" type="text" disabled title="a">' }

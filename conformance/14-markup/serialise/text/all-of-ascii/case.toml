@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "of all the signs on a keyboard three change in content and four in an attribute"
+rules = ["R-14.8-10", "R-14.3-2"]
+
+[[vector]]
+name = "ninety-five characters"
+call = "shown"
+input = { text = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~" }
+returns = { html = "<p title=\" !&quot;#$%&amp;'()*+,-./0123456789:;&lt;=&gt;?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\"> !\"#$%&amp;'()*+,-./0123456789:;&lt;=&gt;?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~</p>" }

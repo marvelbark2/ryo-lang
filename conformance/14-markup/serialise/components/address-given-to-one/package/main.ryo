@@ -1,0 +1,5 @@
+fn Go(to: Path, children: html) -> html { <a href={to}>{children}</a> }
+
+pub fn shown(v: str) -> html { <Go to="/kites?q={v}&n=1">{v}</Go> }
+
+get "/kites" with { public: true } { "kites" }

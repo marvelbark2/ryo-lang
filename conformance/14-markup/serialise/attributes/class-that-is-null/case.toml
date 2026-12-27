@@ -1,0 +1,14 @@
+# The blanks of a single text are its own.
+kind = "vectors"
+title = "a class is left out when its text or its list is null"
+rules = ["R-14.3-T2-3"]
+
+[[vector]]
+name = "null"
+call = "none"
+returns = { html = "<i><b></b></i>" }
+
+[[vector]]
+name = "a text and a list"
+call = "some"
+returns = { html = '<i class=" a  b "><b class="c d"></b></i>' }

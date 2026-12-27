@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "the lines of a loop in the source leave no blank between its elements"
+rules = ["R-14.4-2", "R-14.8-1", "R-14.3-P2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two"
+input = { text = "a,b" }
+returns = { html = "<ul><li>a</li><li>b</li></ul>" }
+
+[[vector]]
+name = "a blank value"
+input = { text = " " }
+returns = { html = "<ul><li> </li></ul>" }

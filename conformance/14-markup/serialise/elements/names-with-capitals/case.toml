@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "capitals in the name of an element are written as they stand"
+rules = ["R-14.2-1", "R-14.8-2"]
+issues = ["SFI-108"]
+
+[[vector]]
+name = "three names"
+call = "shown"
+returns = { html = '<svg><linearGradient id="a"></linearGradient><bR><dIV>b</dIV></svg>' }

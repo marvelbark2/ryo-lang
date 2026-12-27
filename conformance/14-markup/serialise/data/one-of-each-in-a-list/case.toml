@@ -1,0 +1,27 @@
+kind = "vectors"
+title = "a list of markup without its doubles"
+rules = ["R-6.3-T1-15", "R-24.3-T1-14"]
+
+[[vector]]
+name = "three alike"
+call = "shown"
+input = { text = "a&b" }
+returns = { json = '["<b>a&amp;b</b>","a&amp;b"]' }
+
+[[vector]]
+name = "one more"
+call = "shown"
+input = { text = "c" }
+returns = { json = '["<b>c</b>","<b>a&amp;b</b>","c"]' }
+
+[[vector]]
+name = "found"
+call = "found"
+input = { text = "a&b" }
+returns = { json = "true" }
+
+[[vector]]
+name = "not found"
+call = "found"
+input = { text = "a" }
+returns = { json = "false" }

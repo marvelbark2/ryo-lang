@@ -1,0 +1,7 @@
+type Kite { name: str, note?: str }
+
+fn Label(kite: Kite) -> html { <li title={kite.note}>{kite.name}{kite.note}</li> }
+
+pub fn without() -> html { Label(kite: { name: "Ash" }) }
+
+pub fn with_one() -> html { Label(kite: { name: "Ash", note: " (old)" }) }

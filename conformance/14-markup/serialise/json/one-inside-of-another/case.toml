@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "a Json in the markup that another holds is escaped by both"
+rules = ["R-14.6-T1-1", "R-24.3-T1-14", "R-24.3-P1"]
+
+[[vector]]
+name = "a sign"
+call = "shown"
+input = { text = '<' }
+returns = { html = '<script type="application/json" id="a">{"body":"\u003cscript type=\"application/json\" id=\"b\"\u003e\"\\u003c\"\u003c/script\u003e"}</script>' }

@@ -1,0 +1,5 @@
+pub fn plain(v: str) -> html { <input value={v}> }
+
+pub fn listed(v: str) -> html { <i class={[v, "b"]}></i> }
+
+pub fn within(v: str) -> html { <i id="a-{v}"></i> }

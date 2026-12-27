@@ -1,0 +1,5 @@
+pub fn literal() -> html { let parts = [<i>a</i>, <>b<br></>, <></>, <b>c</b>]; <p>{parts}</p> }
+
+pub fn nothing() -> html { let parts: [html] = []; <p>{parts}</p> }
+
+pub fn turned() -> html { let parts = [<i>a</i>, <b>c</b>]; <p>{parts.reversed()}</p> }

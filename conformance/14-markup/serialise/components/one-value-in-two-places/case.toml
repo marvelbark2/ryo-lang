@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an html value is written wherever it is placed, as often as it is placed"
+rules = ["R-14.1-1", "R-14.3-T1-1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "three times"
+input = { text = "a&" }
+returns = { html = "<p><b>a&amp;</b><b>a&amp;</b><i><b>a&amp;</b></i></p>" }

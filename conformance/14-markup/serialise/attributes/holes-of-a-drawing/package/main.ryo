@@ -1,0 +1,1 @@
+pub fn shown() -> html { let w = 20; <svg viewBox="0 0 {w} {w.div(2)}"><rect x={0.5} y={-1} width={w} stroke-width={1.50} /></svg> }

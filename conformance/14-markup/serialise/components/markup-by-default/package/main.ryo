@@ -1,0 +1,3 @@
+fn Note(children: html, mark: html = <b>&</b>) -> html { <p>{mark}{children}</p> }
+
+pub fn shown(v: str) -> html { <><Note>{v}</Note><Note mark={<i>+</i>}>{v}</Note></> }

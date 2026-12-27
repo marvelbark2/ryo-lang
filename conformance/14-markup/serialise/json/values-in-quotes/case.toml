@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "decimals, days, moments, durations and cases are strings in a Json"
+rules = ["R-14.6-T1-1", "R-24.3-T1-3", "R-24.3-T1-7"]
+
+[[vector]]
+name = "five"
+call = "shown"
+returns = { html = '<script type="application/json" id="a">{"a":"2.5","b":"2026-02-03","c":"2026-02-03T04:05:06.000000Z","d":"PT1H30M","e":"strong_gale"}</script>' }

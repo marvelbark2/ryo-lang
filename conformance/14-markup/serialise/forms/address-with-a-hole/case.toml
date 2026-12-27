@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "the verb is added behind the values that holes put into the address"
+rules = ["R-14.8-8", "R-13.5-2"]
+issues = ["SFI-367"]
+
+[[vector]]
+name = "a segment"
+call = "segment"
+input = { text = "a?b" }
+returns = { html = '<form method="post" action="/kites/a%3Fb?_method=delete"></form>' }
+
+[[vector]]
+name = "a value of the query"
+call = "query"
+input = { text = "a&_method=put" }
+returns = { html = '<form method="post" action="/kites?q=a%26_method%3Dput&amp;_method=delete"></form>' }

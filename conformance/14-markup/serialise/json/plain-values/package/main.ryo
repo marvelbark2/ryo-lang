@@ -1,0 +1,11 @@
+pub fn whole() -> html { <Json id="a" value={-12} /> }
+
+pub fn yes() -> html { <Json id="a" value={true} /> }
+
+pub fn no() -> html { <Json id="a" value={false} /> }
+
+pub fn broken() -> html { <Json id="a" value={0.1f + 0.2f} /> }
+
+pub fn large() -> html { <Json id="a" value={1e21f} /> }
+
+pub fn none() -> html { let missing: str? = null; <Json id="a" value={missing} /> }

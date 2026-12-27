@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "elements and holes inside of a pre keep the line ends around them"
+rules = ["R-14.8-4", "R-2.10-P6"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "an element in an element"
+input = { text = "x" }
+returns = { html = "<pre><code>\n  a\n    <b>x</b>\n\n</code>\n</pre>" }

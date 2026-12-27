@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a plain attribute takes a number, a day, a moment and a case, or null"
+rules = ["R-14.3-T2-4", "R-24.2-T1-2", "R-24.2-T1-7", "R-24.2-T1-11"]
+
+[[vector]]
+name = "null"
+call = "none"
+returns = { html = "<input>" }
+
+[[vector]]
+name = "values"
+call = "some"
+returns = { html = '<input min="-1" max="2.5" step="0.25" value="2026-02-03" data-at="2026-02-03T04:05:06.000000Z" placeholder="strong_gale">' }

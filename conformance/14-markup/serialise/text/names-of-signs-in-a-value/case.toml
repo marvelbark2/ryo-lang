@@ -1,0 +1,26 @@
+kind = "vectors"
+title = "a value that spells out a character reference is shown letter for letter"
+rules = ["R-14.8-10", "R-14.3-T1-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a name"
+input = { text = "&lt;" }
+returns = { html = "<p>&amp;lt;</p>" }
+
+[[vector]]
+name = "the name of the ampersand"
+input = { text = "&amp;" }
+returns = { html = "<p>&amp;amp;</p>" }
+
+[[vector]]
+name = "numbers"
+input = { text = "&#39; &#x26;" }
+returns = { html = "<p>&amp;#39; &amp;#x26;</p>" }
+
+[[vector]]
+name = "without the semicolon"
+input = { text = "&copy 2026" }
+returns = { html = "<p>&amp;copy 2026</p>" }

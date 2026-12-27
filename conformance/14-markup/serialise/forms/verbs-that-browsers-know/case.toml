@@ -1,0 +1,28 @@
+kind = "vectors"
+title = "a form that reads or posts is written as it stands"
+rules = ["R-14.8-8", "R-14.8-3"]
+
+[[vector]]
+name = "get"
+call = "get_form"
+returns = { html = '<form method="get" action="/kites"></form>' }
+
+[[vector]]
+name = "post"
+call = "post_form"
+returns = { html = '<form method="post" action="/kites?a=1"></form>' }
+
+[[vector]]
+name = "dialog"
+call = "dialog_form"
+returns = { html = '<form method="dialog"></form>' }
+
+[[vector]]
+name = "no method"
+call = "neither"
+returns = { html = '<form action="/kites"></form>' }
+
+[[vector]]
+name = "no address"
+call = "nothing"
+returns = { html = '<form method="post"></form>' }

@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "an entry that is not in a map writes nothing"
+rules = ["R-14.3-P2", "R-7.6-5"]
+
+[[vector]]
+name = "one that is there and one that is not"
+call = "shown"
+returns = { html = "<p>3</p>" }

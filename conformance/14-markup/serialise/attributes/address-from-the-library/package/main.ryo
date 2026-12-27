@@ -1,0 +1,6 @@
+pub fn shown(v: str) -> html {
+  let to: Path = "/kites?a=1"
+  <p><a href={to.with_query("q", v)}></a><img src={absolute(to.with_query("q", v))}></p>
+}
+
+get "/kites" with { public: true } { "kites" }

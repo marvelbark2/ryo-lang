@@ -1,0 +1,8 @@
+type Price = decimal(scale: 2)
+type Kite { name: str, tail: int?, price: Price, note?: str }
+
+fn Data(kite: Kite) -> html { <Json id="a" value={kite} /> }
+
+pub fn short() -> html { Data(kite: { price: 4.5, name: "<a>", tail: null }) }
+
+pub fn long() -> html { Data(kite: { note: "b", price: 4.0, tail: 3, name: "a" }) }

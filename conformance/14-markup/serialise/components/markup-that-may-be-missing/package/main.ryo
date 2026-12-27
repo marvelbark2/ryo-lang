@@ -1,0 +1,5 @@
+fn Panel(head: html? = null, children: html) -> html { <div>{head}{if head != null { <hr> }}{children}</div> }
+
+pub fn without() -> html { <Panel>a</Panel> }
+
+pub fn with_one() -> html { <Panel head={<b>b</b>}>a</Panel> }

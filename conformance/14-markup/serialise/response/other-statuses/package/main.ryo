@@ -1,0 +1,5 @@
+get "/lost" with { public: true } { respond(<p>a & b</p>, status: 404) }
+
+post "/kites" with { public: true } { created(<p>c</p>, "/lost") }
+
+get "/marked" with { public: true } { respond(<p>d</p>).with_header("x-kite", "ash") }

@@ -1,0 +1,20 @@
+# The markup is made and written in one call, so that the case does not say which
+# of the two finds the fault.
+kind = "vectors"
+title = "an int that JSON cannot carry is a fault in a Json"
+rules = ["R-14.6-T1-1", "R-24.3-T1-2"]
+
+[[vector]]
+name = "the last one"
+call = "last"
+returns = { html = '<script type="application/json" id="a">9007199254740991</script>' }
+
+[[vector]]
+name = "one more"
+call = "beyond"
+faults = "encoding"
+
+[[vector]]
+name = "deep inside"
+call = "inside"
+faults = "encoding"

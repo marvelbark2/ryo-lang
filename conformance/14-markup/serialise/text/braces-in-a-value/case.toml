@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "braces and backslashes of a value have no meaning in a page"
+rules = ["R-14.3-T1-2", "R-14.8-10"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "what looks like a hole"
+input = { text = "{1 + 1}" }
+returns = { html = "<p>{1 + 1}</p>" }
+
+[[vector]]
+name = "what looks like an escape"
+input = { text = '\{a\} \n' }
+returns = { html = '<p>\{a\} \n</p>' }

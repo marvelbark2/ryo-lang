@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "a verb in a string that has a hole is a value and is written as it is"
+rules = ["R-14.8-8", "R-14.3-3"]
+
+[[vector]]
+name = "delete"
+call = "shown"
+input = { text = 'delete' }
+returns = { html = '<form method="delete" action="/kites"></form>' }

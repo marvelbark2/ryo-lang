@@ -1,0 +1,3 @@
+fn Nothing(children: html) -> html { children }
+
+get "/page" with { public: true } { <><></><Nothing /><html></html></> }

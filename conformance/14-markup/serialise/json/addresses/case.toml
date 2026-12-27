@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "an address in a Json is a string whose ampersands are written by number"
+rules = ["R-14.6-T1-1", "R-24.3-T1-7"]
+
+[[vector]]
+name = "a path and a Url"
+call = "shown"
+returns = { html = '<script type="application/json" id="a">{"to":"/kites?a=1\u0026b=2","home":"https://loom.example/?c=3\u0026d=4"}</script>' }

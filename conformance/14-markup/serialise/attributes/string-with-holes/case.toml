@@ -1,0 +1,15 @@
+kind = "vectors"
+title = "the fixed parts of a value with holes are escaped like the holes"
+rules = ["R-14.3-3", "R-14.3-2", "R-14.3-T2-3"]
+
+[[vector]]
+name = "signs in both"
+call = "shown"
+input = { text = 'b&"' }
+returns = { html = '<p title="R&amp;D &lt;b&amp;&quot;&gt; &quot;b&amp;&quot;&quot;" class="a&amp;b b&amp;&quot;"></p>' }
+
+[[vector]]
+name = "nothing in the hole"
+call = "shown"
+input = { text = '' }
+returns = { html = '<p title="R&amp;D &lt;&gt; &quot;&quot;" class="a&amp;b "></p>' }

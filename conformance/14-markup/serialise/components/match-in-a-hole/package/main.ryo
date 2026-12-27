@@ -1,0 +1,7 @@
+pub fn shown(v: str) -> html {
+  <p>{match v {
+    "a" => <b>one</b>
+    "b" => <>two<br></>
+    _ => null
+  }}</p>
+}

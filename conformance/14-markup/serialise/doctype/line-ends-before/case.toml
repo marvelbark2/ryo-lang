@@ -1,0 +1,9 @@
+# A run of white space with a line end has no text left, so it is taken for no node.
+kind = "script"
+title = "line ends and blanks between the tags before the html element change nothing"
+rules = ["R-14.8-7", "R-14.8-4", "R-2.10-P5"]
+issues = ["SFI-417"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html></html>" } }

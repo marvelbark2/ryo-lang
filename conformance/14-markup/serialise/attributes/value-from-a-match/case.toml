@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a match in an attribute writes the value of its arm, or nothing"
+rules = ["R-14.3-T2-4", "R-14.3-T2-3", "R-14.8-3"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "small"
+input = { text = "small" }
+returns = { html = '<hr class="s x" width="1" title="1">' }
+
+[[vector]]
+name = "large"
+input = { text = "large" }
+returns = { html = '<hr class="large" width="9" title="9">' }
+
+[[vector]]
+name = "neither"
+input = { text = "b" }
+returns = { html = '<hr class="b">' }

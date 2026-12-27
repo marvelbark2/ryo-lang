@@ -1,0 +1,3 @@
+pub fn shown(v: str) -> html { <p>{raw(v)}{v}{raw("{v}")}{"{raw_name()}"}</p> }
+
+fn raw_name() -> str { "<raw>" }

@@ -1,0 +1,9 @@
+fn Six(path: Path?, url: Url?) -> html {
+  <><a href={path}></a><img src={url}><video poster={path}></video><q cite={url}></q><form action={path}><button formaction={path}></button></form></>
+}
+
+pub fn none() -> html { Six(path: null, url: null) }
+
+pub fn some() -> html { Six(path: "/kites", url: "https://loom.example/a") }
+
+get "/kites" with { public: true } { "kites" }

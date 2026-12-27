@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a Json leaves an absent field out and writes one that is null"
+rules = ["R-14.6-T1-1", "R-24.3-T1-9"]
+
+[[vector]]
+name = "absent and null"
+call = "short"
+returns = { html = '<script type="application/json" id="a">{"name":"\u003ca\u003e","tail":null,"price":"4.50"}</script>' }
+
+[[vector]]
+name = "all four"
+call = "long"
+returns = { html = '<script type="application/json" id="a">{"name":"a","tail":3,"price":"4.00","note":"b"}</script>' }

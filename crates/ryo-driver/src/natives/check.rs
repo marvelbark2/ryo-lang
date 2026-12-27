@@ -60,6 +60,8 @@ use ryo_sig::{Definition, Function, Implementation, Kind, Type};
 pub(super) const LASTING: &[&str] = &[
     // `sessions` has the mark `toplevel`.
     "std_identity_types_sessions",
+    // Its text, and nothing else. A `let` of a module can hold one.
+    "std_markup_types_raw",
     // `open` has the mark `toplevel`.
     "std_sql_types_database",
     // The number of a pattern that the image holds.

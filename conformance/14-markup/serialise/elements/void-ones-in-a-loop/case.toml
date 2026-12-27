@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "void elements follow each other without an end tag"
+rules = ["R-14.8-2", "R-14.8-1", "R-14.4-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two lines"
+input = { text = "a,b" }
+returns = { html = "<p>a<br>b<br></p>" }

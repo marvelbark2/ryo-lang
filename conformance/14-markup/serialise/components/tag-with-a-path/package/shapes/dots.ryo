@@ -1,0 +1,1 @@
+pub fn Dot(size: int, children: html) -> html { <i class="dot" data-size={size}>{children}</i> }

@@ -1,0 +1,3 @@
+get "/page" with { public: true } { <html>a</html> }
+
+get "/gone" with { public: true } { respond(<p>b</p>, status: 410) }

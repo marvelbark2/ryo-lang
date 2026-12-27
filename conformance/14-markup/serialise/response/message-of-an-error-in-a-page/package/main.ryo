@@ -1,0 +1,7 @@
+error Torn(kite: str, message: str) -> 409
+
+fn Sorry(error: Error) -> html { <><h1 title={error.message}>{error.name} {error.status}</h1><p>{error.message}</p></> }
+
+group "/kites" with { public: true, error_page: Sorry } {
+  get "/{name}" (name: str) { if name == "ash" { "whole" } else { throw Torn(name, "<{name}> isn't \"whole\"") } }
+}

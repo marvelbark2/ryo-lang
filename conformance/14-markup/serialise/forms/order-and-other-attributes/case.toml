@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "the attributes of such a form keep their order and their neighbours"
+rules = ["R-14.8-8", "R-14.8-3"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "five attributes"
+input = { text = "c" }
+returns = { html = '<form id="c" action="/kites?_method=put" class="a" method="post" hidden><button>b</button></form>' }

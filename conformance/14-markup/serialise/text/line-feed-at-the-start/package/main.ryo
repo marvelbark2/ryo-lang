@@ -1,0 +1,3 @@
+pub fn block(v: str) -> html { <pre>{v}</pre> }
+
+pub fn area(v: str) -> html { <textarea>{v}</textarea> }

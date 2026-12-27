@@ -1,0 +1,6 @@
+pub fn positions(v: str) -> html { <ol>{for i, w in v.split(",") { <li value={i}>{w}</li> }}</ol> }
+
+pub fn keys() -> html {
+  let sizes = ["oak": 5, "ash": 3]
+  <p>{for tree, size in sizes { <i title={tree}>{size}</i> }}</p>
+}

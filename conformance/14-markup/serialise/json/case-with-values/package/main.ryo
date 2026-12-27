@@ -1,0 +1,5 @@
+enum Move { stay, go(by: int, why: str) }
+
+fn Data(moves: [Move]) -> html { <Json id="a" value={moves} /> }
+
+pub fn shown() -> html { Data(moves: [.go(by: 2, why: "a&b"), .stay]) }

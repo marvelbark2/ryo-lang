@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "quotes and backslashes in a Json have the escapes of JSON, not of a page"
+rules = ["R-14.6-T1-1", "R-24.3-P1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "quotes"
+input = { text = "\"a\" 'b' `c`" }
+returns = { html = "<script type=\"application/json\" id=\"a\">\"\\\"a\\\" 'b' `c`\"</script>" }
+
+[[vector]]
+name = "a backslash"
+input = { text = 'a\b/c' }
+returns = { html = '<script type="application/json" id="a">"a\\b/c"</script>' }

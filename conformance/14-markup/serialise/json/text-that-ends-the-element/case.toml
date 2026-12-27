@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "no text in a Json can end its element or open another"
+rules = ["R-14.6-T1-1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "an end tag"
+input = { text = "</script><b>" }
+returns = { html = '<script type="application/json" id="a">"\u003c/script\u003e\u003cb\u003e"</script>' }
+
+[[vector]]
+name = "an end tag in capitals"
+input = { text = "</SCRIPT >" }
+returns = { html = '<script type="application/json" id="a">"\u003c/SCRIPT \u003e"</script>' }
+
+[[vector]]
+name = "a start tag"
+input = { text = "<script>" }
+returns = { html = '<script type="application/json" id="a">"\u003cscript\u003e"</script>' }

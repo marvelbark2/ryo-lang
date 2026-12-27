@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "an empty list leaves its element empty"
+rules = ["R-14.3-P2", "R-14.8-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "no elements"
+input = { text = "" }
+returns = { html = "<ul></ul>" }
+
+[[vector]]
+name = "one"
+input = { text = ",a" }
+returns = { html = "<ul>a</ul>" }

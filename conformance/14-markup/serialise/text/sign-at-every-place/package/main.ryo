@@ -1,0 +1,13 @@
+test "behind letters" {
+  for n in 0..80 {
+    let v = "x".repeat(n) + "<y"
+    expect_eq(render(<>{v}</>), "x".repeat(n) + "&lt;y")
+  }
+}
+
+test "behind letters of two bytes" {
+  for n in 0..80 {
+    let v = "é".repeat(n) + "&"
+    expect_eq(render(<>{v}</>), "é".repeat(n) + "&amp;")
+  }
+}

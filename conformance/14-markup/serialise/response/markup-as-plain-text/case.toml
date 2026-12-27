@@ -1,0 +1,7 @@
+kind = "script"
+title = "markup made a text is sent as plain text with its tags"
+rules = ["R-13.2-T1-6", "R-14.7-7"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/plain; charset=utf-8"]], body = { text = '<p title="a">b &amp; c</p>' } }

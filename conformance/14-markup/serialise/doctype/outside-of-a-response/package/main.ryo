@@ -1,0 +1,6 @@
+pub fn rendered() -> str { render(<html>a</html>) }
+
+pub fn encoded() -> json {
+  let data = { page: <html>a</html> }
+  data.to_json()
+}

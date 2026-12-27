@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an element that nobody knows is written like any other, with an end tag"
+rules = ["R-14.2-1", "R-14.8-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "four of them"
+input = { text = "2" }
+returns = { html = '<kite-card size="2"><kite-tail></kite-tail><h7>2</h7><image></image></kite-card>' }

@@ -1,0 +1,15 @@
+kind = "vectors"
+title = "an empty text writes nothing and leaves its neighbours as they are"
+rules = ["R-14.3-T1-2", "R-14.8-1"]
+
+[[vector]]
+name = "alone"
+call = "alone"
+input = { text = "" }
+returns = { html = "<p></p>" }
+
+[[vector]]
+name = "between other text"
+call = "between"
+input = { text = "" }
+returns = { html = "<p>ab  c</p>" }

@@ -1,0 +1,12 @@
+kind = "vectors"
+title = "a component takes a path of the source as an address"
+rules = ["R-14.5-2", "R-13.5-2", "R-14.3-T2-1"]
+issues = ["SFI-367"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "with a value in its query"
+input = { text = "a&b" }
+returns = { html = '<a href="/kites?q=a%26b&amp;n=1">a&amp;b</a>' }

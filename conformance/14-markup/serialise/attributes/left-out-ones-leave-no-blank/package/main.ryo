@@ -1,0 +1,5 @@
+fn Box(name: str?, on: bool, size: int?) -> html { <input name={name} checked={on} size={size} type="text" disabled={on} title={name}> }
+
+pub fn none() -> html { Box(name: null, on: false, size: null) }
+
+pub fn some() -> html { Box(name: "a", on: true, size: 0) }

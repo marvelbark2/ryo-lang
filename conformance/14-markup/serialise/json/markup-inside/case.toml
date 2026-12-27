@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "markup inside of a Json is a string whose tags are escaped"
+rules = ["R-14.6-T1-1", "R-24.3-T1-14"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "an element"
+input = { text = "x & y" }
+returns = { html = '<script type="application/json" id="a">{"body":"\u003cb title=\"c\"\u003ex \u0026amp; y\u003c/b\u003e"}</script>' }

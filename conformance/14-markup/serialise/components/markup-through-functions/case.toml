@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an html value passes through functions, records and lists unchanged"
+rules = ["R-14.1-1", "R-14.5-5", "R-5.9-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "one element"
+input = { text = "a<" }
+returns = { html = "<td><b>a&lt;</b></td>" }

@@ -1,0 +1,1 @@
+pub fn shown() -> html { <svg><linearGradient id="a" /><bR><dIV>b</dIV></svg> }

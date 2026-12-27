@@ -1,0 +1,11 @@
+kind = "script"
+title = "markup that is null and markup without nodes differ in JSON, not in a page"
+rules = ["R-24.3-T1-14", "R-24.3-T1-13", "R-14.3-P2"]
+
+[[step]]
+request = { target = "/data" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { json = '{"a":null,"b":""}' } }
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p></p>" } }

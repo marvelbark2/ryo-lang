@@ -1,0 +1,15 @@
+kind = "vectors"
+title = "a value is escaped inside of title and textarea as anywhere"
+rules = ["R-14.3-T1-2", "R-14.8-10"]
+
+[[vector]]
+name = "title"
+call = "head"
+input = { text = "</title><b> &" }
+returns = { html = "<title>&lt;/title&gt;&lt;b&gt; &amp;</title>" }
+
+[[vector]]
+name = "textarea"
+call = "area"
+input = { text = "</textarea><b> &" }
+returns = { html = "<textarea>&lt;/textarea&gt;&lt;b&gt; &amp;</textarea>" }

@@ -1,0 +1,15 @@
+pub fn touching() -> html {
+  <p>
+    <b>one</b>
+    <i>two</i>
+  </p>
+}
+
+pub fn parted() -> html {
+  <p>
+    <b>one</b>{" "}
+    <i>two</i>
+  </p>
+}
+
+pub fn on_one_line() -> html { <p><b>one</b> <i>two</i></p> }

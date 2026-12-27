@@ -1,0 +1,3 @@
+pub fn head(v: str) -> html { <title>{v}</title> }
+
+pub fn area(v: str) -> html { <textarea>{v}</textarea> }

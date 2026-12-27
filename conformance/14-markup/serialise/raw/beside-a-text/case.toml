@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "trust in one text does not reach its neighbour"
+rules = ["R-14.3-4", "R-14.3-T1-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "three holes"
+input = { text = "<i>" }
+returns = { html = "<p><i>&lt;i&gt;<i>&lt;raw&gt;</p>" }

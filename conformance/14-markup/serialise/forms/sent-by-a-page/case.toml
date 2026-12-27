@@ -1,0 +1,15 @@
+kind = "script"
+title = "the address that a page gives its form leads to the route of the verb"
+rules = ["R-14.8-8", "R-15.6-P1"]
+
+[[step]]
+request = { target = "/kites" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<form method="post" action="/kites/ash?why=old&amp;_method=delete"><button>Drop</button></form>' } }
+
+[[step]]
+request = { method = "POST", target = "/kites/ash?why=old&_method=delete" }
+expect = { status = 200, body = { json = '"dropped ash, old"' } }
+
+[[step]]
+request = { method = "POST", target = "/kites/ash?why=old" }
+expect = { status = 200, body = { json = '"posted ash"' } }

@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a bool gets into content once it is made a text"
+rules = ["R-24.2-T1-1", "R-14.3-T1-2", "R-7.11-1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "true"
+input = { text = "on" }
+returns = { html = "<p>true true yes</p>" }
+
+[[vector]]
+name = "false"
+input = { text = "off" }
+returns = { html = "<p>false false no</p>" }

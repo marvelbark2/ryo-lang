@@ -1,0 +1,15 @@
+kind = "script"
+title = "a page for errors escapes the message of the error, and has its status"
+rules = ["R-13.6-T1-3", "R-14.8-10"]
+
+[[step]]
+request = { target = "/kites/oak", headers = [["accept", "text/html"]] }
+expect = { status = 409, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<h1 title=\"&lt;oak&gt; isn't &quot;whole&quot;\">Torn 409</h1><p>&lt;oak&gt; isn't \"whole\"</p>" } }
+
+[[step]]
+request = { target = "/kites/ash", headers = [["accept", "text/html"]] }
+expect = { status = 200, body = { json = '"whole"' } }
+
+[[step]]
+request = { target = "/kites/oak" }
+expect = { status = 409, headers_include = [["content-type", "application/problem+json"]] }

@@ -1,0 +1,6 @@
+kind = "accept"
+title = "markup made by a loop equals the same markup written out"
+rules = ["R-6.3-T1-15", "R-14.4-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,13 @@
+test "behind letters" {
+  for n in 0..80 {
+    let v = "x".repeat(n) + "\"y"
+    expect_eq(render(<i title={v}></i>), "<i title=\"" + "x".repeat(n) + "&quot;y\"></i>")
+  }
+}
+
+test "behind letters of three bytes" {
+  for n in 0..80 {
+    let v = "你".repeat(n) + "<"
+    expect_eq(render(<i class={v}></i>), "<i class=\"" + "你".repeat(n) + "&lt;\"></i>")
+  }
+}

@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a page shows an int of any size"
+rules = ["R-24.2-T1-2", "R-14.3-T1-2", "R-14.3-T2-4"]
+
+[[vector]]
+name = "the ends of its range"
+call = "ends"
+returns = { html = "<p>9223372036854775807 -9223372036854775808 0</p>" }
+
+[[vector]]
+name = "one that a float cannot hold"
+call = "beyond"
+returns = { html = '<data value="9007199254740993">9007199254740993</data>' }

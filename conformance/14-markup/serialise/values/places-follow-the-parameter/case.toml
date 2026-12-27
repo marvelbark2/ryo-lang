@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a component decides by the type of its parameter how many places are shown"
+rules = ["R-24.2-T1-3", "R-14.5-2", "R-14.3-T1-2"]
+
+[[vector]]
+name = "one amount in two components"
+call = "both"
+returns = { html = '<i title="4.5">4.5</i><b title="4.50">4.50</b>' }

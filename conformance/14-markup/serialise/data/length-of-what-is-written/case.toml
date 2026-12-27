@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "the length of rendered markup counts each sign by its name"
+rules = ["R-14.7-7", "R-14.8-10"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "signs"
+input = { text = '"&' }
+returns = { json = "33" }
+
+[[vector]]
+name = "two letters"
+input = { text = "éü" }
+returns = { json = "20" }
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { json = "16" }

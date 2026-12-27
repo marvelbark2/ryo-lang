@@ -1,0 +1,14 @@
+kind = "vectors"
+title = "text without an element around it is escaped too"
+rules = ["R-14.1-2", "R-14.8-1", "R-14.8-10"]
+
+[[vector]]
+name = "from a value"
+call = "from_a_value"
+input = { text = "<i> &" }
+returns = { html = "&lt;i&gt; &amp;" }
+
+[[vector]]
+name = "from the source"
+call = "from_the_source"
+returns = { html = "salt &amp; pepper" }

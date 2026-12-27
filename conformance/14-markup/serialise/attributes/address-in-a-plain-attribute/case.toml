@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "paths and Urls are plain text in an attribute that is no address"
+rules = ["R-14.3-T2-4", "R-24.2-T1-12"]
+
+[[vector]]
+name = "two of them"
+call = "shown"
+returns = { html = '<p title="/kites?a=1&amp;b=2" data-home="https://loom.example/"></p>' }

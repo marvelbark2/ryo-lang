@@ -1,0 +1,11 @@
+kind = "script"
+title = "markup in a list or a map becomes a string of JSON"
+rules = ["R-24.3-T1-14", "R-24.3-T1-10", "R-24.3-T1-11"]
+
+[[step]]
+request = { target = "/list" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { json = '["<b>1</b>","<br>",""]' } }
+
+[[step]]
+request = { target = "/map" }
+expect = { status = 200, headers_include = [["content-type", "application/json"]], body = { json = '{"a":"x","b":"<i>&amp;</i>"}' } }

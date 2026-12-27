@@ -1,0 +1,3 @@
+fn Name(text: str, size: int) -> html { <b title={text} data-n={text.len()}>{text}:{size}</b> }
+
+pub fn shown(v: str) -> html { <><Name text={v} size={1} /><Name text="a & 'b'" size={2} /></> }

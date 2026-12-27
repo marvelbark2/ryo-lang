@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "the ampersands and quotes of an address are escaped where it is written"
+rules = ["R-14.3-T2-1", "R-14.8-10", "R-13.5-5"]
+issues = ["SFI-375"]
+
+[[vector]]
+name = "a path"
+call = "path"
+input = { text = '/kites?a="1"&b=<2>' }
+returns = { html = '<a href="/kites?a=&quot;1&quot;&amp;b=&lt;2&gt;"></a>' }
+
+[[vector]]
+name = "an address of the web"
+call = "url"
+input = { text = "https://loom.example/?a=1&amp;b=%26#c" }
+returns = { html = '<a href="https://loom.example/?a=1&amp;amp;b=%26#c"></a>' }
+
+[[vector]]
+name = "in the source"
+call = "literal"
+returns = { html = "<a href=\"/kites?a=1&amp;b='2'\"></a>" }

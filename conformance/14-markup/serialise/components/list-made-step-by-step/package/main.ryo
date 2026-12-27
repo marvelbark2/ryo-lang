@@ -1,0 +1,6 @@
+pub fn shown(v: str) -> html {
+  var rows: [html] = []
+  for w in v.split(",") { rows.push(<li>{w}</li>) }
+  rows.push(<li class="last"></li>)
+  <ol>{rows}</ol>
+}

@@ -1,0 +1,11 @@
+pub fn get_form() -> html { <form method="get" action="/kites"></form> }
+
+pub fn post_form() -> html { <form method="post" action="/kites?a=1"></form> }
+
+pub fn dialog_form() -> html { <form method="dialog"></form> }
+
+pub fn neither() -> html { <form action="/kites"></form> }
+
+pub fn nothing() -> html { <form method="post"></form> }
+
+get "/kites" with { public: true } { "kites" }

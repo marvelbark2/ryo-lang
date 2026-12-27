@@ -1,0 +1,17 @@
+kind = "vectors"
+title = "values in an address are encoded for the address first and for the attribute then"
+rules = ["R-13.5-2", "R-14.3-T2-1", "R-14.8-10"]
+issues = ["SFI-367"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "signs and a slash"
+input = { text = 'a/b &"<' }
+returns = { html = '<a href="/kites/a%2Fb%20%26%22%3C?q=a%2Fb%20%26%22%3C&amp;n=2">a/b &amp;"&lt;</a>' }
+
+[[vector]]
+name = "a letter outside ASCII"
+input = { text = "é" }
+returns = { html = '<a href="/kites/%C3%A9?q=%C3%A9&amp;n=2">é</a>' }

@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a component of another module leaves no trace of its name"
+rules = ["R-14.2-2", "R-14.8-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two calls"
+input = { text = "a&" }
+returns = { html = '<p><i class="dot" data-size="3">a&amp;</i><i class="dot" data-size="4"></i></p>' }

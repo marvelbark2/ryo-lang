@@ -1,0 +1,15 @@
+kind = "vectors"
+title = "each of the twenty-five flags is a bare name or nothing"
+rules = ["R-14.3-T2-2", "R-14.8-3"]
+
+[[vector]]
+name = "true"
+call = "shown"
+input = { text = 'on' }
+returns = { html = '<p selected reversed required readonly playsinline open novalidate nomodule muted multiple loop itemscope ismap inert hidden formnovalidate disabled defer default controls checked autoplay autofocus async allowfullscreen></p>' }
+
+[[vector]]
+name = "false"
+call = "shown"
+input = { text = 'off' }
+returns = { html = '<p></p>' }

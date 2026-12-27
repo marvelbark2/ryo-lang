@@ -1,0 +1,17 @@
+fn Loud(children: html) -> html { <b>{children}</b> }
+
+fn Code(children: html) -> html { <pre>{children}</pre> }
+
+pub fn within() -> html {
+  <pre><Loud>
+a
+  b
+</Loud></pre>
+}
+
+pub fn placed() -> html {
+  <Code>
+    a
+    b
+  </Code>
+}

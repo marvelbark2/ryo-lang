@@ -1,0 +1,8 @@
+type Fare = decimal(scale: 2)
+
+type Bill { total: Fare, tip: Fare?, parts: [Fare], rate: decimal }
+
+pub fn shown() -> html {
+  let bill = Bill(total: 4.5, tip: 0.5, parts: [1, 2.5], rate: 0.10)
+  <p title={bill.tip}>{bill.total} {bill.tip} {bill.parts} {bill.rate}</p>
+}

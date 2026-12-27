@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "the id of a Json is an attribute like any other"
+rules = ["R-14.6-T1-1", "R-14.8-10"]
+
+[[vector]]
+name = "signs"
+call = "from_a_hole"
+input = { text = '"><b> &amp;' }
+returns = { html = '<script type="application/json" id="&quot;&gt;&lt;b&gt; &amp;amp;">1</script>' }
+
+[[vector]]
+name = "empty"
+call = "from_a_hole"
+input = { text = "" }
+returns = { html = '<script type="application/json" id="">1</script>' }
+
+[[vector]]
+name = "with a hole"
+call = "from_a_string"
+input = { text = "3" }
+returns = { html = '<script type="application/json" id="kite-3">1</script>' }

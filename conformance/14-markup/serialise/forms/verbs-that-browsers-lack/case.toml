@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "a form that changes, patches or deletes is sent by post with its verb in the query"
+rules = ["R-14.8-8"]
+
+[[vector]]
+name = "put"
+call = "put"
+returns = { html = '<form method="post" action="/kites?_method=put"></form>' }
+
+[[vector]]
+name = "patch"
+call = "patch"
+returns = { html = '<form method="post" action="/kites?_method=patch"></form>' }
+
+[[vector]]
+name = "delete"
+call = "remove"
+returns = { html = '<form method="post" action="/kites?_method=delete"></form>' }

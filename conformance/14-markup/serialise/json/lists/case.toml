@@ -1,0 +1,19 @@
+kind = "vectors"
+title = "a Json holds a list, also an empty one and one with null"
+rules = ["R-14.6-T1-1", "R-24.3-T1-10"]
+
+[[vector]]
+name = "texts"
+call = "shown"
+input = { text = "a,>" }
+returns = { html = '<script type="application/json" id="a">["a","\u003e"]</script>' }
+
+[[vector]]
+name = "empty"
+call = "none"
+returns = { html = '<script type="application/json" id="a">[]</script>' }
+
+[[vector]]
+name = "lists in a list"
+call = "mixed"
+returns = { html = '<script type="application/json" id="a">[[1,null,3],[]]</script>' }

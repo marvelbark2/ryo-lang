@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "single and backward quotes, slashes and equals signs of a value need no escape"
+rules = ["R-14.3-2", "R-14.8-10"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "single quotes"
+input = { text = "it's 'a'" }
+returns = { html = "<p title=\"it's 'a'\"></p>" }
+
+[[vector]]
+name = "the rest"
+input = { text = '`a`=/b/ {c}\' }
+returns = { html = '<p title="`a`=/b/ {c}\"></p>' }

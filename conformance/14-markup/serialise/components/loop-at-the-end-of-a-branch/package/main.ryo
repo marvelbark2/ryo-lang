@@ -1,0 +1,6 @@
+pub fn shown(v: str) -> html {
+  <p>{if v != "" {
+    let words = v.split(",")
+    for w in words { <b>{w}</b> }
+  } else { [<i>none</i>] }}</p>
+}

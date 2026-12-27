@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "numbers of a list run into each other, each in the form of its type"
+rules = ["R-14.3-P2", "R-24.2-T1-2", "R-24.2-T1-3"]
+
+[[vector]]
+name = "whole numbers"
+call = "whole"
+returns = { html = "<p>1-230</p>" }
+
+[[vector]]
+name = "decimals"
+call = "broken"
+returns = { html = "<p>2.53</p>" }
+
+[[vector]]
+name = "decimals with two places"
+call = "fares"
+returns = { html = "<p>4.503.00</p>" }

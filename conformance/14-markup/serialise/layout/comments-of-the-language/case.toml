@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "two slashes are text in markup and begin a comment in a hole"
+rules = ["R-14.8-4", "R-14.8-1", "R-2.10-T1-8"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two places"
+input = { text = "x" }
+returns = { html = '<p title="x">a // x/* b */ x</p>' }

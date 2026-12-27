@@ -1,0 +1,14 @@
+fn Label(text: str, tone: str = "calm", bold: bool = false, children: html) -> html { <p class={tone} data-b="{bold}">{text}{children}</p> }
+
+test "the same bytes" {
+  let expected = '<p class="loud" data-b="true">a<i>b</i></p>'
+  expect_eq(render(<Label text="a" tone="loud" bold><i>b</i></Label>), expected)
+  expect_eq(render(<Label bold={true} tone={"loud"} text='a'><i>b</i></Label>), expected)
+  expect_eq(render(Label(text: "a", tone: "loud", bold: true, children: <i>b</i>)), expected)
+  expect_eq(render(Label("a", "loud", true, <i>b</i>)), expected)
+}
+
+test "with its defaults" {
+  expect_eq(render(<Label text="a" />), '<p class="calm" data-b="false">a</p>')
+  expect_eq(render(Label(text: "a", children: <></>)), '<p class="calm" data-b="false">a</p>')
+}

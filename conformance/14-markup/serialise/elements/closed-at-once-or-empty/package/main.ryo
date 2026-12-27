@@ -1,0 +1,6 @@
+test "the same bytes" {
+  expect_eq(render(<i class="a" />), '<i class="a"></i>')
+  expect_eq(render(<i class="a"></i>), '<i class="a"></i>')
+  expect_eq(render(<script src="https://loom.example/a.js" />), '<script src="https://loom.example/a.js"></script>')
+  expect_eq(render(<textarea name="b" />), '<textarea name="b"></textarea>')
+}

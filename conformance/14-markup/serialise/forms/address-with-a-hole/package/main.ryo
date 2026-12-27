@@ -1,0 +1,7 @@
+pub fn segment(v: str) -> html { <form method="delete" action="/kites/{v}"></form> }
+
+pub fn query(v: str) -> html { <form method="delete" action="/kites?q={v}"></form> }
+
+get "/kites" with { public: true } { "kites" }
+
+delete "/kites/{name}" (name: str) with { public: true } { name }

@@ -1,0 +1,3 @@
+pub fn shown(v: str) -> html { <form method={v} action="/kites"></form> }
+
+get "/kites" with { public: true } { "kites" }

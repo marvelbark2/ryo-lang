@@ -1,0 +1,14 @@
+kind = "vectors"
+title = "a loop may yield texts or numbers"
+rules = ["R-14.4-2", "R-14.3-P2"]
+
+[[vector]]
+name = "texts"
+call = "texts"
+input = { text = "a,<,b" }
+returns = { html = "<p>a&lt;b</p>" }
+
+[[vector]]
+name = "numbers"
+call = "numbers"
+returns = { html = "<p>149</p>" }

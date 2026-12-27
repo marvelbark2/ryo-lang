@@ -1,0 +1,1 @@
+pub fn shown() -> html { let wait = 90m; <p title="{wait}">{str(wait)}, {"{-wait}"}</p> }

@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "text between the tags of a component is joined as between those of an element"
+rules = ["R-14.8-4", "R-2.10-P5", "R-14.5-3"]
+
+[[vector]]
+name = "four words"
+call = "shown"
+returns = { html = "<aside>one two <b>three</b>four</aside>" }

@@ -1,0 +1,11 @@
+pub fn code() -> html {
+  <pre>
+  a
+</pre>
+}
+
+pub fn program() -> html {
+  <script>
+  a()
+</script>
+}

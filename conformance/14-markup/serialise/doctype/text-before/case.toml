@@ -1,0 +1,15 @@
+kind = "script"
+title = "a text before the html element keeps the first line away"
+rules = ["R-14.8-7", "R-2.10-P5"]
+
+[[step]]
+request = { target = "/word" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "a<html></html>" } }
+
+[[step]]
+request = { target = "/blank" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = " <html></html>" } }
+
+[[step]]
+request = { target = "/hole" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "1<html></html>" } }

@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "a value written in the source is escaped like one from a hole"
+rules = ["R-14.3-3", "R-14.3-2", "R-14.8-10"]
+
+[[vector]]
+name = "a string"
+call = "string"
+returns = { html = "<p title=\"R&amp;D &lt;1&gt; it's &quot;new&quot;\n\"></p>" }
+
+[[vector]]
+name = "a raw string"
+call = "raw_string"
+returns = { html = '<p title="R&amp;D &lt;1&gt; &quot;new&quot;\n"></p>' }
+
+[[vector]]
+name = "names of signs"
+call = "names"
+returns = { html = '<p title="&amp;lt; &amp;quot;"></p>' }

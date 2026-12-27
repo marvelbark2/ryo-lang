@@ -1,0 +1,7 @@
+kind = "accept"
+title = "type comes before id in the tag of a Json, however it is called"
+rules = ["R-14.6-T1-1", "R-14.5-2", "R-14.5-5"]
+issues = ["SFI-187"]
+
+[expect]
+tests = "pass"

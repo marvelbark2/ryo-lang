@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a sign in a Json is found wherever it stands"
+rules = ["R-14.6-T1-1"]
+
+[expect]
+tests = "pass"

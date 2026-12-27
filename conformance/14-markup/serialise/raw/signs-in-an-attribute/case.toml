@@ -1,0 +1,22 @@
+# The browser undoes both names before it reads the value as code.
+kind = "vectors"
+title = "in an attribute a trusted text loses only its double quotes and ampersands"
+rules = ["R-14.3-4", "R-14.3-T2-5"]
+
+[[vector]]
+name = "a handler"
+call = "handler"
+input = { text = "if (a < 1 && b > 2) go('c', \"d\")" }
+returns = { html = "<b onclick=\"if (a < 1 &amp;&amp; b > 2) go('c', &quot;d&quot;)\"></b>" }
+
+[[vector]]
+name = "a style"
+call = "style"
+input = { text = "background: url('a>b')" }
+returns = { html = "<b style=\"background: url('a>b')\"></b>" }
+
+[[vector]]
+name = "a page"
+call = "page"
+input = { text = '<p title="a">b &amp; c</p>' }
+returns = { html = '<iframe srcdoc="<p title=&quot;a&quot;>b &amp;amp; c</p>"></iframe>' }

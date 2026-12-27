@@ -1,0 +1,7 @@
+kind = "script"
+title = "an html element without content is a document too"
+rules = ["R-14.8-7", "R-14.8-2"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html class=\"a\"></html>" } }

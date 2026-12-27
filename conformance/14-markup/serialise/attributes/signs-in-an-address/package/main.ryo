@@ -1,0 +1,7 @@
+pub fn path(v: str) -> html { <a href={Path.parse(v)}></a> }
+
+pub fn url(v: str) -> html { <a href={Url.parse(v)}></a> }
+
+pub fn literal() -> html { <a href="/kites?a=1&b='2'"></a> }
+
+get "/kites" with { public: true } { "kites" }

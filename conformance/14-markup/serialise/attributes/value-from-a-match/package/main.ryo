@@ -1,0 +1,4 @@
+pub fn shown(v: str) -> html {
+  let size: int? = match v { "small" => 1, "large" => 9, _ => null }
+  <hr class={match v { "small" => ["s", "x"], _ => [v] }} width={size} title={size}>
+}

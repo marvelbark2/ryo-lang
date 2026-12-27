@@ -1,0 +1,17 @@
+# A browser drops the first line feed of these two elements. The bytes are the same
+# as for any other element.
+kind = "vectors"
+title = "a value that begins with a line feed gets no second one in a pre or a textarea"
+rules = ["R-14.8-2", "R-14.8-10"]
+
+[[vector]]
+name = "pre"
+call = "block"
+input = { text = "\na" }
+returns = { html = "<pre>\na</pre>" }
+
+[[vector]]
+name = "textarea"
+call = "area"
+input = { text = "\na" }
+returns = { html = "<textarea>\na</textarea>" }

@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "letters of any script, odd blanks and line separators pass through an attribute"
+rules = ["R-14.8-10", "R-14.3-T2-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a mixture"
+input = { text = "\u00a0é ß 你好 مرحبا 🌍\u00ad\u200b \u2028\u2029 ©€\ufeff" }
+returns = { html = "<p title=\"\u00a0é ß 你好 مرحبا 🌍\u00ad\u200b \u2028\u2029 ©€\ufeff\"></p>" }

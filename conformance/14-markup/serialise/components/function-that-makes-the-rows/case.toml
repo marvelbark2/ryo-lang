@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "a component is given a function that makes markup"
+rules = ["R-14.5-2", "R-8.3-2", "R-14.4-2"]
+
+[[vector]]
+name = "two rows"
+call = "shown"
+input = { text = 'a,<' }
+returns = { html = '<ul><li><i title="a,&lt;">a</i></li><li><i title="a,&lt;">&lt;</i></li></ul>' }

@@ -1,0 +1,12 @@
+# The length of the body cannot be named in this format.
+kind = "script"
+title = "a request for the head of a page has its status and its type, and no body"
+rules = ["R-12.13-1", "R-13.1-T1-3", "R-14.8-7"]
+
+[[step]]
+request = { method = "HEAD", target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { text = "" } }
+
+[[step]]
+request = { method = "HEAD", target = "/gone" }
+expect = { status = 410, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { text = "" } }

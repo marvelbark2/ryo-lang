@@ -1,0 +1,14 @@
+kind = "vectors"
+title = "a loop over positions, and one over the keys of a map, give markup in order"
+rules = ["R-14.4-2", "R-7.7-T1-1", "R-7.7-T1-2"]
+
+[[vector]]
+name = "positions"
+call = "positions"
+input = { text = 'b,a' }
+returns = { html = '<ol><li value="0">b</li><li value="1">a</li></ol>' }
+
+[[vector]]
+name = "keys"
+call = "keys"
+returns = { html = '<p><i title="ash">3</i><i title="oak">5</i></p>' }

@@ -1,0 +1,13 @@
+enum Wind { calm, gale }
+
+fn Row(a: str?, b: int?, c: decimal?, d: float?, e: date?, f: time?, g: Wind?, h: Path?, i: Url?, j: html?, k: Raw?) -> html {
+  <p>{a},{b},{c},{d},{e},{f},{g},{h},{i},{j},{k}</p>
+}
+
+pub fn nothing() -> html { Row(null, null, null, null, null, null, null, null, null, null, null) }
+
+pub fn something() -> html {
+  Row("x", 1, 2.50, 0.5f, make_date(2026, 2, 3), time.parse("2026-02-03T04:05:06Z"), Wind.gale, "/kites", "https://loom.example/", <b>y</b>, raw("<hr>"))
+}
+
+get "/kites" with { public: true } { "kites" }

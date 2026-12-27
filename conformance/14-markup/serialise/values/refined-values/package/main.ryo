@@ -1,0 +1,6 @@
+type Name = str(1..12)
+type Share = int(0..100)
+
+fn Line(name: Name, share: Share) -> html { <li value={share}>{name}: {share}</li> }
+
+pub fn one() -> html { Line(name: "Ash & Oak", share: 40) }

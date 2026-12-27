@@ -1,0 +1,15 @@
+kind = "script"
+title = "markup made when the program starts, or kept in an atom, is written on each page anew"
+rules = ["R-14.1-1", "R-11.7-1", "R-11.7-2", "R-14.3-T1-1"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<p><b title="a">b &amp; c</b><i>0</i><i>0</i></p>' } }
+
+[[step]]
+request = { method = "POST", target = "/page?n=3" }
+expect = { status = 204, body = { text = "" } }
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = '<p><b title="a">b &amp; c</b><u>3</u><u>3</u></p>' } }

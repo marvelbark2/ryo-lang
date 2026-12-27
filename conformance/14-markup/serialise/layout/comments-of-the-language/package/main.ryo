@@ -1,0 +1,8 @@
+pub fn shown(v: str) -> html {
+  <p title={v // the name
+  }>
+    a // {v}
+    /* b */ {v // the name again
+    }<!-- // c -->
+  </p>
+}

@@ -1,0 +1,23 @@
+type Cell { body: html, n: int }
+
+fn Item(n: int, children: html) -> html { <li value={n}>{children}</li> }
+
+test "a loop, components and a trusted text" {
+  let written = <ul><li value="1">a</li><li value="2">a</li></ul>
+  expect_eq(<ul>{for n in 1..2 { <li value={n}>a</li> }}</ul>, written)
+  expect_eq(<ul><Item n={1}>a</Item><Item n={2}>{"a"}</Item></ul>, written)
+  expect_eq(<>{raw(render(written))}</>, written)
+}
+
+test "inside of a record, a list and a map" {
+  let one = Item(n: 1, children: <>a</>)
+  let two = <li value="1">a</li>
+  expect(Cell(body: one, n: 1) == Cell(body: two, n: 1))
+  expect([one, two] == [two, one])
+  expect(["x": one] == ["x": two])
+}
+
+test "only the bytes count" {
+  expect(<p>a <b>b</b></p> != <p>a<b> b</b></p>)
+  expect(<i>1.0</i> != <i>{1.0}</i>)
+}

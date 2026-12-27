@@ -1,0 +1,9 @@
+fn Note(children: html) -> html { <aside>{children}</aside> }
+
+pub fn shown() -> html {
+  <Note>
+    one
+    two <b>three</b>
+    four
+  </Note>
+}

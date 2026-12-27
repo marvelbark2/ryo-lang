@@ -1,0 +1,3 @@
+pub fn one() -> html { let on = true; <input name="z" required class="c" checked={on} id="a" value="1"> }
+
+pub fn other() -> html { let on = true; <input value="1" id="a" checked={on} class="c" required name="z"> }

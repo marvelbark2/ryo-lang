@@ -1,0 +1,9 @@
+# For a browser all three flags are set.
+kind = "vectors"
+title = "a flag that is given a text in the source keeps that text"
+rules = ["R-14.3-3", "R-14.8-3"]
+
+[[vector]]
+name = "three texts"
+call = "shown"
+returns = { html = '<input checked="checked" disabled="false" hidden="">' }

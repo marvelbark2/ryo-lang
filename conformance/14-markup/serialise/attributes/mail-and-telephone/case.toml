@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "addresses for mail and for a telephone are written like those of the web"
+rules = ["R-14.3-T2-1", "R-13.5-4", "R-14.8-10"]
+issues = ["SFI-375"]
+
+[[vector]]
+name = "both"
+call = "shown"
+returns = { html = '<p><a href="mailto:ada@loom.example?subject=a&amp;body=b"></a><a href="tel:+390000"></a></p>' }

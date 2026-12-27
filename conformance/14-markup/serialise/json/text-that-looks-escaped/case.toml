@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a text that spells out an escape comes back as that text"
+rules = ["R-14.6-T1-1", "R-24.3-P1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "six characters"
+input = { text = '\u003c' }
+returns = { html = '<script type="application/json" id="a">"\\u003c"</script>' }
+
+[[vector]]
+name = "before a sign"
+input = { text = '\<' }
+returns = { html = '<script type="application/json" id="a">"\\\u003c"</script>' }

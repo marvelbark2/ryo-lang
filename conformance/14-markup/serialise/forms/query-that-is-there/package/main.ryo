@@ -1,0 +1,3 @@
+pub fn shown() -> html { <form method="delete" action="/kites?sort=name&page=2"></form> }
+
+get "/kites" with { public: true } { "kites" }

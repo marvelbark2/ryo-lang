@@ -1,0 +1,33 @@
+kind = "vectors"
+title = "a Json holds a number, a bool or null without quotes"
+rules = ["R-14.6-T1-1", "R-24.3-T1-1", "R-24.3-T1-2", "R-24.3-T1-4", "R-24.3-T1-13"]
+
+[[vector]]
+name = "an int"
+call = "whole"
+returns = { html = '<script type="application/json" id="a">-12</script>' }
+
+[[vector]]
+name = "true"
+call = "yes"
+returns = { html = '<script type="application/json" id="a">true</script>' }
+
+[[vector]]
+name = "false"
+call = "no"
+returns = { html = '<script type="application/json" id="a">false</script>' }
+
+[[vector]]
+name = "a float"
+call = "broken"
+returns = { html = '<script type="application/json" id="a">0.30000000000000004</script>' }
+
+[[vector]]
+name = "a large float"
+call = "large"
+returns = { html = '<script type="application/json" id="a">1e+21</script>' }
+
+[[vector]]
+name = "null"
+call = "none"
+returns = { html = '<script type="application/json" id="a">null</script>' }

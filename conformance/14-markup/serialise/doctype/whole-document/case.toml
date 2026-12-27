@@ -1,0 +1,7 @@
+kind = "script"
+title = "a page that begins with html gets its first line from the server"
+rules = ["R-14.8-7", "R-13.1-T1-3"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html lang=\"gl\"><head><title>Kites</title></head><body><p>a</p></body></html>" } }

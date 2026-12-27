@@ -1,0 +1,1 @@
+pub fn length() -> int { render(<p>{"&<".repeat(40_000)}</p>).len() }

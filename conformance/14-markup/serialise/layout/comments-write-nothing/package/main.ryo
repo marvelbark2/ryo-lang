@@ -1,0 +1,7 @@
+pub fn alone() -> html { <p><!-- a --></p> }
+
+pub fn in_a_pre() -> html { <pre>a <!-- <b>{1}</b> --> b
+<!-- c -->
+</pre> }
+
+pub fn in_a_fragment() -> html { <><!-- a --><i>b</i><!-- c --></> }

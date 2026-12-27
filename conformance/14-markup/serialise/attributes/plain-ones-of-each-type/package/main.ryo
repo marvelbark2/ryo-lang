@@ -1,0 +1,9 @@
+enum Wind { calm, strong_gale }
+
+fn Entry(n: int?, x: decimal?, y: float?, day: date?, at: time?, wind: Wind?) -> html {
+  <input min={n} max={x} step={y} value={day} data-at={at} placeholder={wind}>
+}
+
+pub fn none() -> html { Entry(null, null, null, null, null, null) }
+
+pub fn some() -> html { Entry(-1, 2.50, 0.25f, make_date(2026, 2, 3), time.parse("2026-02-03T04:05:06Z"), Wind.strong_gale) }

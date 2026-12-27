@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a condition without a second branch leaves the class out"
+rules = ["R-14.3-T2-3", "R-7.5-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "true"
+input = { text = "here" }
+returns = { html = '<a class="now">here</a>' }
+
+[[vector]]
+name = "false"
+input = { text = "there" }
+returns = { html = "<a>there</a>" }

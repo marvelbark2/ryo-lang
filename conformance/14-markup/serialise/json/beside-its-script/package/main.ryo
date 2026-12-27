@@ -1,0 +1,8 @@
+pub fn shown(v: str) -> html {
+  <main>
+    <Json id="sizes" value={{ list: v.split(",") }} />
+    <script>
+      show(JSON.parse(document.getElementById("sizes").textContent))
+    </script>
+  </main>
+}

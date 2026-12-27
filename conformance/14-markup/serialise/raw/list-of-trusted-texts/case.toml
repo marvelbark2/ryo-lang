@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "trusted texts in a list may open and close an element"
+rules = ["R-14.3-P2", "R-14.3-T1-3"]
+
+[[vector]]
+name = "three"
+call = "shown"
+returns = { html = "<p><b>a &</b></p>" }

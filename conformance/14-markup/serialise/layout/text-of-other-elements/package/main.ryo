@@ -1,0 +1,11 @@
+pub fn shown() -> html {
+  <div>
+    a
+    b
+    <script>
+      let c = 1 // d
+
+    </script>
+    e
+  </div>
+}

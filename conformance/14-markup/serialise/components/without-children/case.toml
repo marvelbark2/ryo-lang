@@ -1,0 +1,23 @@
+kind = "vectors"
+title = "children that are not there are empty markup"
+rules = ["R-14.5-3"]
+
+[[vector]]
+name = "closed at once"
+call = "closed"
+returns = { html = "<p></p>" }
+
+[[vector]]
+name = "nothing between the tags"
+call = "empty"
+returns = { html = "<p></p>" }
+
+[[vector]]
+name = "a line end between the tags"
+call = "blank_line"
+returns = { html = "<p></p>" }
+
+[[vector]]
+name = "a blank between the tags"
+call = "blank"
+returns = { html = "<p> </p>" }

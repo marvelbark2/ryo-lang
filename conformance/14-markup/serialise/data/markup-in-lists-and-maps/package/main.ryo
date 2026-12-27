@@ -1,0 +1,3 @@
+get "/list" with { public: true } { [<b>1</b>, <br>, <></>] }
+
+get "/map" with { public: true } { ["b": <i>&</i>, "a": <>x</>] }

@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "texts of a list are escaped one by one and nothing is put between them"
+rules = ["R-14.3-P2", "R-14.3-T1-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "three texts"
+input = { text = "a & b,<c>,d" }
+returns = { html = "<p>a &amp; b&lt;c&gt;d</p>" }
+
+[[vector]]
+name = "an empty one among them"
+input = { text = "a,,b" }
+returns = { html = "<p>ab</p>" }
+
+[[vector]]
+name = "one"
+input = { text = "a" }
+returns = { html = "<p>a</p>" }

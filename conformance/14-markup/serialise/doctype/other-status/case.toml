@@ -1,0 +1,15 @@
+kind = "script"
+title = "a document sent with another status has its first line too"
+rules = ["R-14.8-7", "R-13.2-T1-1", "R-13.2-T1-2", "R-13.2-T1-10"]
+
+[[step]]
+request = { target = "/gone" }
+expect = { status = 410, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html>a</html>" } }
+
+[[step]]
+request = { method = "POST", target = "/kites" }
+expect = { status = 201, headers_include = [["content-type", "text/html; charset=utf-8"], ["location", "/gone"]], body = { html = "<!doctype html>\n<html>b</html>" } }
+
+[[step]]
+request = { target = "/later" }
+expect = { status = 202, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html>c</html>" } }

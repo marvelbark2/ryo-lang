@@ -1,0 +1,7 @@
+pub fn shown() -> html {
+  let to: Path = "/kites?a=1&b=2"
+  let home: Url = "https://loom.example/"
+  <p title={to} data-home={home}></p>
+}
+
+get "/kites" with { public: true } { "kites" }

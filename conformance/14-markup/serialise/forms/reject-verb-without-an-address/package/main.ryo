@@ -1,0 +1,1 @@
+pub fn shown() -> html { <form method="delete"><button>a</button></form> }

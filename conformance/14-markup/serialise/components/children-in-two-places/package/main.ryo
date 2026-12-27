@@ -1,0 +1,5 @@
+fn Twice(children: html) -> html { <><b>{children}</b><i>{children}</i></> }
+
+fn Never(children: html) -> html { <hr> }
+
+pub fn shown() -> html { <p><Twice>a<br>&</Twice><Never>c</Never></p> }

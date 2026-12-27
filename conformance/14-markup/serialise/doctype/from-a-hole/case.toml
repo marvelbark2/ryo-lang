@@ -1,0 +1,15 @@
+kind = "script"
+title = "the html element may come out of a value, a list or a condition"
+rules = ["R-14.8-7", "R-14.3-T1-1", "R-14.3-P2"]
+
+[[step]]
+request = { target = "/value" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html>a</html>" } }
+
+[[step]]
+request = { target = "/list" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html>a</html><p>b</p>" } }
+
+[[step]]
+request = { target = "/condition" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html>a</html>" } }

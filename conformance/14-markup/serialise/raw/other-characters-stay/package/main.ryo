@@ -1,0 +1,3 @@
+pub fn content(v: str) -> html { <p>{raw(v)}</p> }
+
+pub fn attribute(v: str) -> html { <p style={raw(v)}></p> }

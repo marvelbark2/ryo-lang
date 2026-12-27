@@ -1,0 +1,6 @@
+get "/kites" (want: str = "page") with { public: true } {
+  if want == "page" { return <p title="a">b</p> }
+  if want == "data" { return { body: <p title="a">b</p> } }
+  if want == "text" { return render(<p title="a">b</p>) }
+  no_content()
+}

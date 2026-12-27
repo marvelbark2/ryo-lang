@@ -1,0 +1,5 @@
+pub fn string() -> html { <p title="R&D <1> it's \"new\"\n"></p> }
+
+pub fn raw_string() -> html { <p title='R&D <1> "new"\n'></p> }
+
+pub fn names() -> html { <p title="&lt; &quot;"></p> }

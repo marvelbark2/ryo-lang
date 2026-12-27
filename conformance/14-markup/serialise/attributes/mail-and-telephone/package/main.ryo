@@ -1,0 +1,1 @@
+pub fn shown() -> html { <p><a href="mailto:ada@loom.example?subject=a&body=b"></a><a href="tel:+390000"></a></p> }

@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "in an attribute the double quote is written by name as well as the three signs"
+rules = ["R-14.3-2", "R-14.3-T2-4", "R-14.8-10"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "an ampersand"
+input = { text = "a&b" }
+returns = { html = '<p title="a&amp;b"></p>' }
+
+[[vector]]
+name = "a sign that opens a tag"
+input = { text = "a<b" }
+returns = { html = '<p title="a&lt;b"></p>' }
+
+[[vector]]
+name = "a sign that closes a tag"
+input = { text = "a>b" }
+returns = { html = '<p title="a&gt;b"></p>' }
+
+[[vector]]
+name = "a double quote"
+input = { text = 'a"b' }
+returns = { html = '<p title="a&quot;b"></p>' }
+
+[[vector]]
+name = "all of them twice"
+input = { text = '""<<&&>>' }
+returns = { html = '<p title="&quot;&quot;&lt;&lt;&amp;&amp;&gt;&gt;"></p>' }

@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "attributes are written in the order of the source, whatever their kind"
+rules = ["R-14.8-3"]
+
+[[vector]]
+name = "one order"
+call = "one"
+returns = { html = '<input name="z" required class="c" checked id="a" value="1">' }
+
+[[vector]]
+name = "the other way round"
+call = "other"
+returns = { html = '<input value="1" id="a" checked class="c" required name="z">' }

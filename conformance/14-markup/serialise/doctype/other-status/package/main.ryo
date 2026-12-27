@@ -1,0 +1,5 @@
+get "/gone" with { public: true } { respond(<html>a</html>, status: 410) }
+
+post "/kites" with { public: true } { created(<html>b</html>, "/gone") }
+
+get "/later" with { public: true } { respond(<html>c</html>).with_status(202) }

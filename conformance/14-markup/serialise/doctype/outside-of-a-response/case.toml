@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a document that is rendered or encoded by the program has no first line"
+rules = ["R-14.8-7", "R-14.7-7", "R-24.3-T1-14"]
+
+[[vector]]
+name = "rendered"
+call = "rendered"
+returns = { json = '"<html>a</html>"' }
+
+[[vector]]
+name = "encoded"
+call = "encoded"
+returns = { json = '{"page":"<html>a</html>"}' }

@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "each void element is written as one tag, whatever its attributes"
+rules = ["R-14.8-2", "R-14.8-3"]
+
+[[vector]]
+name = "thirteen"
+call = "all"
+input = { text = "a" }
+returns = { html = '<area id="a"><base id="a"><br id="a"><col id="a"><embed id="a"><hr id="a"><img id="a"><input id="a"><link id="a"><meta id="a"><source id="a"><track id="a"><wbr id="a">' }

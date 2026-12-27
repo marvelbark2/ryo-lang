@@ -1,0 +1,7 @@
+kind = "script"
+title = "a form that is shown again is a document like any other"
+rules = ["R-14.8-7", "R-15.3-1", "R-15.3-2"]
+
+[[step]]
+request = { method = "POST", target = "/kites", headers = [["accept", "text/html"]], body = { form = [["name", '<"a">']] } }
+expect = { status = 422, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html><body><input name=\"name\" value=\"&lt;&quot;a&quot;&gt;\"></body></html>" } }

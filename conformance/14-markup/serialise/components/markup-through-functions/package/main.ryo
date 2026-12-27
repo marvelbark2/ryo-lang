@@ -1,0 +1,7 @@
+type Cell { body: html, wide: bool }
+
+fn same<T>(x: T) -> T { x }
+
+fn cell(body: html) -> Cell { Cell(body: same(body), wide: true) }
+
+pub fn shown(v: str) -> html { let cells = [cell(<b>{v}</b>)]; <td>{same(cells[0].body)}</td> }

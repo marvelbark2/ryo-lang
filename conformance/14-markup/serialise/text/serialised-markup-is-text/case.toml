@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "markup turned into a str is shown and not rendered"
+rules = ["R-14.7-7", "R-14.3-T1-2"]
+
+[[vector]]
+name = "tags and a name"
+call = "shown"
+returns = { html = '<p>&lt;b title="x"&gt;a &amp;amp; b&lt;/b&gt;</p>' }

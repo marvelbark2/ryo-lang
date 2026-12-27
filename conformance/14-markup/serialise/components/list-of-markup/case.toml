@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "html values of a list follow each other"
+rules = ["R-14.3-P2", "R-14.3-T1-1"]
+
+[[vector]]
+name = "four parts"
+call = "literal"
+returns = { html = "<p><i>a</i>b<br><b>c</b></p>" }
+
+[[vector]]
+name = "none"
+call = "nothing"
+returns = { html = "<p></p>" }
+
+[[vector]]
+name = "in the other order"
+call = "turned"
+returns = { html = "<p><b>c</b><i>a</i></p>" }

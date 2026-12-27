@@ -1,0 +1,7 @@
+kind = "script"
+title = "a page is sent in UTF-8 and says so"
+rules = ["R-13.1-T1-3", "R-14.8-10"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { hex = "3c 70 3e c3 a9 20 e4 bd a0 20 f0 9f 8c 8d 3c 2f 70 3e" } }

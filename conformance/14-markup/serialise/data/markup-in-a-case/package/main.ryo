@@ -1,0 +1,3 @@
+enum Part { rule, block(body: html, wide: bool) }
+
+pub fn shown(v: str) -> [Part] { [.block(body: <p>{v}</p>, wide: true), .rule] }

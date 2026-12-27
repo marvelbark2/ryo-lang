@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a duration gets into a page inside of a string"
+rules = ["R-24.2-T1-9", "R-7.11-1"]
+
+[[vector]]
+name = "an hour and a half"
+call = "shown"
+returns = { html = '<p title="PT1H30M">PT1H30M, -PT1H30M</p>' }

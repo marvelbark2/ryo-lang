@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "null writes nothing in content, whatever type it could have had"
+rules = ["R-14.3-P2", "R-14.3-T1-1", "R-14.3-T1-2", "R-14.3-T1-3"]
+
+[[vector]]
+name = "eleven times null"
+call = "nothing"
+returns = { html = "<p>,,,,,,,,,,</p>" }
+
+[[vector]]
+name = "eleven values"
+call = "something"
+returns = { html = "<p>x,1,2.5,0.5,2026-02-03,2026-02-03T04:05:06.000000Z,gale,/kites,https://loom.example/,<b>y</b>,<hr></p>" }

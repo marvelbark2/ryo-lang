@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a case that holds values is an object with its name first"
+rules = ["R-14.6-T1-1", "R-24.3-T1-8"]
+
+[[vector]]
+name = "two cases"
+call = "shown"
+returns = { html = '<script type="application/json" id="a">[{"type":"go","by":2,"why":"a\u0026b"},{"type":"stay"}]</script>' }

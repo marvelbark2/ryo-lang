@@ -810,7 +810,8 @@ fn at_once(program: &Program, def: DefId) -> Option<Kind> {
             let class = match (name, opaque.kind) {
                 ("Error", _) if of_library => return Some(Kind::AnyError),
                 (
-                    "Regex" | "Atom" | "Cron" | "Sessions" | "Database" | "Topic" | "Broadcast",
+                    "Regex" | "Raw" | "Atom" | "Cron" | "Sessions" | "Database" | "Topic"
+                    | "Broadcast",
                     _,
                 ) if of_library => OpaqueClass::Function,
                 (_, Class::Data) => OpaqueClass::Data {

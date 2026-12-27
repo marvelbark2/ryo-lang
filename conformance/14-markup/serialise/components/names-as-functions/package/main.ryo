@@ -1,0 +1,3 @@
+fn Tag(text: str) -> html { <i>{text}</i> }
+
+pub fn shown(v: str) -> html { <p>{v.split(",").map(Tag)}</p> }

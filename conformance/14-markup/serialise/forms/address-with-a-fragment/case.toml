@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "the verb goes into the query and not behind the fragment"
+rules = ["R-14.8-8"]
+issues = ["SFI-375"]
+
+[[vector]]
+name = "without a query"
+call = "shown"
+input = { text = 'https://loom.example/a#d' }
+returns = { html = '<form method="post" action="https://loom.example/a?_method=put#d"></form>' }
+
+[[vector]]
+name = "with a query"
+call = "shown"
+input = { text = 'https://loom.example/a?c=1#d' }
+returns = { html = '<form method="post" action="https://loom.example/a?c=1&amp;_method=put#d"></form>' }

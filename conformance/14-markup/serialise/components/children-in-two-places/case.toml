@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "children may be written twice, or not at all"
+rules = ["R-14.5-3", "R-14.1-1"]
+
+[[vector]]
+name = "twice, and never"
+call = "shown"
+returns = { html = "<p><b>a<br>&amp;</b><i>a<br>&amp;</i><hr></p>" }

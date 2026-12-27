@@ -1,0 +1,14 @@
+# A hole shows both of them as words: values/floats-that-json-refuses.
+kind = "vectors"
+title = "a float that is no finite number is a fault in a Json"
+rules = ["R-14.6-T1-1", "R-24.3-T1-4"]
+
+[[vector]]
+name = "without an end"
+call = "endless"
+faults = "encoding"
+
+[[vector]]
+name = "no number"
+call = "no_number"
+faults = "encoding"

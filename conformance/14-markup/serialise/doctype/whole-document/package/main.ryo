@@ -1,0 +1,6 @@
+get "/page" with { public: true } {
+  <html lang="gl">
+    <head><title>Kites</title></head>
+    <body><p>a</p></body>
+  </html>
+}

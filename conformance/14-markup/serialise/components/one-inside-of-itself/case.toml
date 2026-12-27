@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a component may use itself"
+rules = ["R-14.5-5", "R-14.4-3"]
+
+[[vector]]
+name = "three levels"
+call = "shown"
+returns = { html = "<ul><li>2<ul><li>1<ul><li>0</li></ul></li></ul></li></ul>" }

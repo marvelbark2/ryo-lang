@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a component gives the same markup as a tag and as a call"
+rules = ["R-14.5-5", "R-14.5-2"]
+
+[expect]
+tests = "pass"

@@ -1,0 +1,15 @@
+kind = "script"
+title = "markup may be sent with any status and more headers"
+rules = ["R-13.2-T1-1", "R-13.2-T1-2", "R-13.2-T1-11", "R-13.1-T1-3"]
+
+[[step]]
+request = { target = "/lost" }
+expect = { status = 404, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>a &amp; b</p>" } }
+
+[[step]]
+request = { method = "POST", target = "/kites" }
+expect = { status = 201, headers_include = [["content-type", "text/html; charset=utf-8"], ["location", "/lost"]], body = { html = "<p>c</p>" } }
+
+[[step]]
+request = { target = "/marked" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"], ["x-kite", "ash"]], body = { html = "<p>d</p>" } }

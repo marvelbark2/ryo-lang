@@ -1,0 +1,5 @@
+pub fn length() -> int {
+  var h = <i></i>
+  for n in 0..<1000 { h = <b>{h}</b> }
+  render(h).len()
+}

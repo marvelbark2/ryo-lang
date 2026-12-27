@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "each branch of a condition gives markup of its own"
+rules = ["R-14.4-1", "R-14.4-3"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "the first"
+input = { text = "a" }
+returns = { html = "<p><b>one</b></p>" }
+
+[[vector]]
+name = "the second"
+input = { text = "b" }
+returns = { html = "<p>two<br><i>also</i></p>" }
+
+[[vector]]
+name = "neither"
+input = { text = "c" }
+returns = { html = "<p></p>" }

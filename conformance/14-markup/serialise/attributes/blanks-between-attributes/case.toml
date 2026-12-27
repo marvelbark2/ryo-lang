@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "between two attributes one blank is written, however the source parts them"
+rules = ["R-14.8-3", "R-2.10-2"]
+
+[[vector]]
+name = "blanks, line ends and a tab"
+call = "shown"
+returns = { html = '<a id="a" title="b" hidden class="c">d</a>' }

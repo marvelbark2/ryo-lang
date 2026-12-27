@@ -1,0 +1,3 @@
+fn Shown<T>(value: T) -> html { <b>{value}</b> }
+
+pub fn three() -> html { <><Shown value="a<" /><Shown value={<i>a</i>} /><Shown value={1.50} /></> }

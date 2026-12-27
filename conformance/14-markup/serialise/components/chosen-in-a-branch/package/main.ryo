@@ -1,0 +1,3 @@
+pub fn shown(v: str) -> html {
+  <p>{if v == "a" { <b>one</b> } else if v == "b" { <>two<br></> } else { <></> }}{if v == "b" { <i>also</i> }}</p>
+}

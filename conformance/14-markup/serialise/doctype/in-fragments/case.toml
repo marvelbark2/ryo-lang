@@ -1,0 +1,7 @@
+kind = "script"
+title = "fragments around the html element change nothing"
+rules = ["R-14.8-7", "R-14.2-4"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html><p>a</p></html>" } }

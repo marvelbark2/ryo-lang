@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a verb that comes from a value is written as it is"
+rules = ["R-14.8-8", "R-14.3-T2-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "delete"
+input = { text = "delete" }
+returns = { html = '<form method="delete" action="/kites"></form>' }
+
+[[vector]]
+name = "post"
+input = { text = "post" }
+returns = { html = '<form method="post" action="/kites"></form>' }

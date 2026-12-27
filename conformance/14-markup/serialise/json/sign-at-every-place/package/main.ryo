@@ -1,0 +1,15 @@
+fn boxed(content: str) -> str { "<script type=\"application/json\" id=\"a\">\"{content}\"</script>" }
+
+test "a sign that opens a tag, behind letters" {
+  for n in 0..80 {
+    let v = "x".repeat(n)
+    expect_eq(render(<Json id="a" value={v + "<y"} />), boxed(v + "\\u003cy"))
+  }
+}
+
+test "a line separator behind letters of two bytes" {
+  for n in 0..80 {
+    let v = "é".repeat(n)
+    expect_eq(render(<Json id="a" value={v + "\u{2028}y"} />), boxed(v + "\\u2028y"))
+  }
+}

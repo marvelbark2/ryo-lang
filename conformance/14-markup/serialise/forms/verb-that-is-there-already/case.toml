@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a verb that an address has already stays, and that of the form comes last"
+rules = ["R-14.8-8"]
+
+[[vector]]
+name = "another verb"
+call = "shown"
+returns = { html = '<form method="post" action="/kites?_method=put&amp;a=1&amp;_method=delete"></form>' }

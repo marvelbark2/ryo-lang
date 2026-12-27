@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a trusted text is written between tags as it is"
+rules = ["R-14.3-T1-3", "R-14.3-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "an element and a name"
+input = { text = '<b class="x">a &amp; b</b> & "c" &nbsp;' }
+returns = { html = '<p><b class="x">a &amp; b</b> & "c" &nbsp;</p>' }
+
+[[vector]]
+name = "a tag that nobody closes"
+input = { text = "</p><i>" }
+returns = { html = "<p></p><i></p>" }
+
+[[vector]]
+name = "nothing"
+input = { text = "" }
+returns = { html = "<p></p>" }

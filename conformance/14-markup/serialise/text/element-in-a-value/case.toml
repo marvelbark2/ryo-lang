@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a value with tags in it makes no element"
+rules = ["R-14.3-P1", "R-14.3-T1-2"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a script behind an end tag"
+input = { text = '</p><script>alert("x")</script>' }
+returns = { html = '<p>&lt;/p&gt;&lt;script&gt;alert("x")&lt;/script&gt;</p>' }
+
+[[vector]]
+name = "a comment"
+input = { text = "<!-- a -->" }
+returns = { html = "<p>&lt;!-- a --&gt;</p>" }

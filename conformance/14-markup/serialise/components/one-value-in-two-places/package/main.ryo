@@ -1,0 +1,1 @@
+pub fn shown(v: str) -> html { let mark = <b>{v}</b>; <p>{mark}{mark}<i>{mark}</i></p> }

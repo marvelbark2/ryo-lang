@@ -1,0 +1,3 @@
+pub fn endless() -> html { let zero = 0f; let h = <Json id="a" value={1f / zero} />; <p>{render(h).len()}</p> }
+
+pub fn no_number() -> html { let zero = 0f; let h = <Json id="a" value={["a": zero / zero]} />; <p>{render(h).len()}</p> }

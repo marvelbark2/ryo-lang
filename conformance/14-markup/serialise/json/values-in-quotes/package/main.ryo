@@ -1,0 +1,6 @@
+enum Wind { calm, strong_gale }
+
+pub fn shown() -> html {
+  let wind: Wind = .strong_gale
+  <Json id="a" value={{ a: 2.50, b: make_date(2026, 2, 3), c: time.parse("2026-02-03T04:05:06Z"), d: 90m, e: wind }} />
+}

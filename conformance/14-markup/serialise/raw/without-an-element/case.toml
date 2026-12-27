@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "markup that is nothing but a trusted text"
+rules = ["R-14.3-4", "R-14.2-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a comment and an element"
+input = { text = "<!-- a --><b>c</b>" }
+returns = { html = "<!-- a --><b>c</b>" }

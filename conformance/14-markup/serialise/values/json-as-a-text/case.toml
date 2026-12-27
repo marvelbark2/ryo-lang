@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "the text of a json value is escaped like any other"
+rules = ["R-14.3-T1-2", "R-26.7-T1-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "quotes and signs"
+input = { text = '{"b": "<i> &", "a": 1}' }
+returns = { html = '<code>{"a":1,"b":"&lt;i&gt; &amp;"}</code>' }

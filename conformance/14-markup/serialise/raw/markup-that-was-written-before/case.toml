@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "markup turned into a str and trusted again gives the same bytes"
+rules = ["R-14.3-4", "R-14.7-7"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "twice the same"
+input = { text = '"&' }
+returns = { html = '<p><b title="&quot;&amp;">"&amp;</b><b title="&quot;&amp;">"&amp;</b></p>' }

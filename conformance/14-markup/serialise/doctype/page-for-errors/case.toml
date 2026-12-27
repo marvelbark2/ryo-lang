@@ -1,0 +1,7 @@
+kind = "script"
+title = "a page for errors is a document like any other"
+rules = ["R-14.8-7", "R-13.6-T1-3"]
+
+[[step]]
+request = { target = "/kites/lost", headers = [["accept", "text/html"]] }
+expect = { status = 404, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html><body><h1>404</h1></body></html>" } }

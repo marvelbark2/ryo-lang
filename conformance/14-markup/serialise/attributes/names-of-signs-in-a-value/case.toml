@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a value that holds the name of a quote is not taken for the quote"
+rules = ["R-14.3-2", "R-14.8-10"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a quote"
+input = { text = "&quot;" }
+returns = { html = '<p title="&amp;quot;"></p>' }
+
+[[vector]]
+name = "a number"
+input = { text = "&#34; &amp;" }
+returns = { html = '<p title="&amp;#34; &amp;amp;"></p>' }

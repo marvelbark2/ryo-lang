@@ -1,0 +1,3 @@
+get "/without" with { public: true } { <>{raw("<html>a</html>")}</> }
+
+get "/with" with { public: true } { <>{raw("<!DOCTYPE html><html>a</html>")}</> }

@@ -1,0 +1,11 @@
+pub fn shown(v: str) -> html {
+  <ul>
+    {for w in v.split(",") {
+
+      <li>
+        {w}
+      </li>
+
+    }}
+  </ul>
+}

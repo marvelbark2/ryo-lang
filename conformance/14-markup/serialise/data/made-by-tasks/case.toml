@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "markup made by several tasks at once stands in the order of the list"
+rules = ["R-11.6-7", "R-26.2-T1-16", "R-14.3-P2"]
+
+[[vector]]
+name = "three"
+call = "shown"
+input = { text = 'c,a,b' }
+returns = { html = '<ul><li title="c,a,b">c</li><li title="c,a,b">a</li><li title="c,a,b">b</li></ul>' }

@@ -1,0 +1,15 @@
+kind = "vectors"
+title = "a trusted text keeps odd blanks, line ends and control characters"
+rules = ["R-14.3-4", "R-14.8-10"]
+
+[[vector]]
+name = "in content"
+call = "content"
+input = { text = "\t\r\n\u00a0é ß 你好 مرحبا 🌍\u00ad\u200b \u2028\u2029 ©€\ufeff\u0001" }
+returns = { html = "<p>\t\r\n\u00a0é ß 你好 مرحبا 🌍\u00ad\u200b \u2028\u2029 ©€\ufeff\u0001</p>" }
+
+[[vector]]
+name = "in an attribute"
+call = "attribute"
+input = { text = "\t\r\n\u00a0é ß 你好 مرحبا 🌍\u00ad\u200b \u2028\u2029 ©€\ufeff\u0001" }
+returns = { html = "<p style=\"\t\r\n\u00a0é ß 你好 مرحبا 🌍\u00ad\u200b \u2028\u2029 ©€\ufeff\u0001\"></p>" }

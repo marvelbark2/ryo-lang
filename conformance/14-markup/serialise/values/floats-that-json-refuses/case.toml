@@ -1,0 +1,13 @@
+kind = "vectors"
+title = "a page shows a float without an end and one that is no number"
+rules = ["R-24.2-T1-4", "R-14.3-T1-2", "R-14.3-T2-4"]
+
+[[vector]]
+name = "three words"
+call = "words"
+returns = { html = '<p title="Infinity">-Infinity NaN</p>' }
+
+[[vector]]
+name = "digits"
+call = "digits"
+returns = { html = "<p>0.30000000000000004 5e-7 0</p>" }

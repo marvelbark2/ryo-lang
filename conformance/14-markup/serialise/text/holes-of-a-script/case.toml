@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "braces in a script or a style are its text and hold no value"
+rules = ["R-14.3-5", "R-14.8-5"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a value of that name"
+input = { text = "1" }
+returns = { html = '<b>1</b><script>let a = {v}; f("&lt;", a && v)</script><style>{v} > b { top: 0 }</style>' }

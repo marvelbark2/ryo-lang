@@ -1,0 +1,9 @@
+type Fare = decimal(scale: 2)
+
+fn Fares(fares: [Fare]) -> html { <p>{fares}</p> }
+
+pub fn whole() -> html { <p>{[1, -2, 30]}</p> }
+
+pub fn broken() -> html { <p>{[2.50, 3.0]}</p> }
+
+pub fn fares() -> html { Fares(fares: [4.5, 3.0]) }

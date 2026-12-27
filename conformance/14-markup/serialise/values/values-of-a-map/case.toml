@@ -1,0 +1,9 @@
+# A map itself cannot stand in a hole.
+kind = "vectors"
+title = "keys and values of a map are lists in the order of the keys"
+rules = ["R-14.3-P2", "R-26.2-T2-2"]
+
+[[vector]]
+name = "two lists"
+call = "shown"
+returns = { html = "<p>ashoak 35</p>" }

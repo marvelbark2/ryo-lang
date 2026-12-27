@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "line ends and tabs of a value stay in an attribute as they are"
+rules = ["R-14.8-10", "R-14.3-T2-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "line ends"
+input = { text = "a\nb\r\nc\rd" }
+returns = { html = "<p title=\"a\nb\r\nc\rd\"></p>" }
+
+[[vector]]
+name = "a tab and others"
+input = { text = "\ta\u0001\u007f\u0000" }
+returns = { html = "<p title=\"\ta\u0001\u007f\u0000\"></p>" }

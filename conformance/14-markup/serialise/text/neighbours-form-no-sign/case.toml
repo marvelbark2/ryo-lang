@@ -1,0 +1,15 @@
+kind = "vectors"
+title = "two values side by side cannot join into a tag or a reference"
+rules = ["R-14.3-P1", "R-14.8-1", "R-14.8-10"]
+
+[[vector]]
+name = "a reference"
+call = "reference"
+input = { text = "lt;" }
+returns = { html = "<p>&amp;lt;</p>" }
+
+[[vector]]
+name = "a tag"
+call = "tag"
+input = { text = "b" }
+returns = { html = "<p>&lt;b&gt;</p>" }

@@ -1,0 +1,5 @@
+get "/word" with { public: true } { <>a<html></html></> }
+
+get "/blank" with { public: true } { <> <html></html></> }
+
+get "/hole" with { public: true } { <>{1}<html></html></> }

@@ -1,0 +1,3 @@
+pub fn shown() -> html { <kite-form method="delete" action="/kites"><button formmethod="put" formaction="/kites">a</button></kite-form> }
+
+get "/kites" with { public: true } { "kites" }

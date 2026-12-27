@@ -1,0 +1,18 @@
+kind = "vectors"
+title = "a comment writes nothing, wherever it stands"
+rules = ["R-14.8-6", "R-2.10-T1-3"]
+
+[[vector]]
+name = "alone"
+call = "alone"
+returns = { html = "<p></p>" }
+
+[[vector]]
+name = "in a pre"
+call = "in_a_pre"
+returns = { html = "<pre>a  b\n\n</pre>" }
+
+[[vector]]
+name = "in a fragment"
+call = "in_a_fragment"
+returns = { html = "<i>b</i>" }

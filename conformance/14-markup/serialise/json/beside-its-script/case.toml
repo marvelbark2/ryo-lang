@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a Json among other elements"
+rules = ["R-14.6-T1-1", "R-14.8-1", "R-14.8-5"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "data and code"
+input = { text = "a" }
+returns = { html = "<main><script type=\"application/json\" id=\"sizes\">{\"list\":[\"a\"]}</script><script>\n      show(JSON.parse(document.getElementById(\"sizes\").textContent))\n    </script></main>" }

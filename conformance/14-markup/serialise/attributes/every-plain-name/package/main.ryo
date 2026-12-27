@@ -1,0 +1,25 @@
+fn All(v: str?) -> html {
+  <p
+    wrap={v} width={v} value={v} type={v} translate={v} title={v}
+    target={v} tabindex={v} summary={v} step={v} start={v} srclang={v}
+    spellcheck={v} span={v} slot={v} sizes={v} size={v} shape={v}
+    scope={v} rowspan={v} rows={v} role={v} rel={v} referrerpolicy={v}
+    popovertargetaction={v} popovertarget={v} popover={v} placeholder={v} pattern={v} optimum={v}
+    nonce={v} name={v} minlength={v} min={v} method={v} media={v}
+    maxlength={v} max={v} low={v} loading={v} list={v} lang={v}
+    label={v} kind={v} integrity={v} inputmode={v} id={v} hreflang={v}
+    high={v} height={v} headers={v} form={v} for={v} fetchpriority={v}
+    enterkeyhint={v} enctype={v} draggable={v} download={v} dirname={v} dir={v}
+    decoding={v} datetime={v} crossorigin={v} coords={v} contenteditable={v} content={v}
+    colspan={v} cols={v} charset={v} autocomplete={v} autocapitalize={v} as={v}
+    alt={v} accesskey={v} accept-charset={v} accept={v} abbr={v} opacity={v}
+    transform={v} points={v} y2={v} x2={v} y1={v} x1={v}
+    y={v} x={v} ry={v} rx={v} r={v} cy={v}
+    cx={v} stroke-linejoin={v} stroke-linecap={v} stroke-width={v} stroke={v} fill={v}
+    d={v} viewBox={v}
+  ></p>
+}
+
+pub fn some(v: str) -> html { All(v) }
+
+pub fn none() -> html { All(null) }

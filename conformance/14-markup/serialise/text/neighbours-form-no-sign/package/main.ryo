@@ -1,0 +1,3 @@
+pub fn reference(v: str) -> html { <p>{"&"}{v}</p> }
+
+pub fn tag(v: str) -> html { <p>{"<"}{v}{">"}</p> }

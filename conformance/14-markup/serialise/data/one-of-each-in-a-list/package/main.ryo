@@ -1,0 +1,3 @@
+pub fn shown(v: str) -> [html] { [<b>{v}</b>, <b>a&b</b>, <b>{raw("a&amp;b")}</b>, <>{v}</>].unique() }
+
+pub fn found(v: str) -> bool { [<i>1</i>, <b>a&b</b>].contains(<b>{v}</b>) }

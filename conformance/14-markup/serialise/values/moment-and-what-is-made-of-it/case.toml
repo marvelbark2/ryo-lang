@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a time in an attribute has all its digits, beside a shorter text for people"
+rules = ["R-24.2-T1-8", "R-14.3-T2-4", "R-26.5-T1-11"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "a fraction and an offset"
+input = { text = "2026-02-03T04:05:06.7+01:00" }
+returns = { html = '<time datetime="2026-02-03T03:05:06.700000Z">03:05</time>' }

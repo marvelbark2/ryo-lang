@@ -1,0 +1,1 @@
+pub fn shown(v: str) -> html { <code>{parse_json(v).text()}</code> }

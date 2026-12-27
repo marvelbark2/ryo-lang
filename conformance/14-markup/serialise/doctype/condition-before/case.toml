@@ -1,0 +1,12 @@
+kind = "script"
+title = "a condition that is not met before the html element changes nothing"
+rules = ["R-14.8-7", "R-14.4-3"]
+issues = ["SFI-417"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html></html>" } }
+
+[[step]]
+request = { target = "/page?old=true" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<p>old</p><html></html>" } }

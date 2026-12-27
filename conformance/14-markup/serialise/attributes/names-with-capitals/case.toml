@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a name in capitals has the class of its small letters and is written as it stands"
+rules = ["R-14.3-T2-2", "R-14.3-T2-3", "R-14.3-T2-4", "R-14.8-3"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "five names"
+input = { text = "a" }
+returns = { html = '<input DISABLED CLASS="a b" tabIndex="3" ID="a">' }

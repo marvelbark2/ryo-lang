@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a void element between two texts takes neither of them in"
+rules = ["R-14.8-2", "R-14.8-1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "three texts"
+input = { text = "a" }
+returns = { html = '<label>a<input name="a">a<img alt="a">a</label>' }

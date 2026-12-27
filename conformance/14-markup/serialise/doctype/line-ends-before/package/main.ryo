@@ -1,0 +1,6 @@
+get "/page" with { public: true } {
+  <>
+    <!-- a -->
+    <html></html>
+  </>
+}

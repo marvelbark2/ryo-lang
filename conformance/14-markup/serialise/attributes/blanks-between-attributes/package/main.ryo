@@ -1,0 +1,7 @@
+pub fn shown() -> html {
+  <a   id = "a"
+     title={"b"}
+
+     hidden	class="c"
+  >d</a>
+}

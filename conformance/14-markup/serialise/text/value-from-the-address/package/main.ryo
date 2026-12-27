@@ -1,0 +1,1 @@
+get "/find" (q: str) with { public: true } { <><input name="q" value={q}><p>{q}</p></> }

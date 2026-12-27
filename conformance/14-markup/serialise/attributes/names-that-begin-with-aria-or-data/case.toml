@@ -1,0 +1,17 @@
+# A bool stands in a string here: by itself it is refused in these places.
+kind = "vectors"
+title = "any name behind aria- or data- takes a value"
+rules = ["R-14.3-T2-4", "R-24.2-T1-1"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "open"
+input = { text = "open" }
+returns = { html = '<i aria-expanded="true" aria-label="open" data-n="3" data-kite-tail="open" data-x-2="2"></i>' }
+
+[[vector]]
+name = "closed"
+input = { text = "shut" }
+returns = { html = '<i aria-expanded="false" aria-label="shut" data-n="3" data-kite-tail="shut" data-x-2="2"></i>' }

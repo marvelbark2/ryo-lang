@@ -1,0 +1,14 @@
+# Every line of main.ryo ends with U+000D U+000A.
+kind = "vectors"
+title = "a pre and a script keep the carriage returns of the source"
+rules = ["R-14.8-4", "R-14.8-5", "R-2.10-P6", "R-2.10-P7", "R-2.1-2"]
+
+[[vector]]
+name = "a pre"
+call = "code"
+returns = { html = "<pre>\r\n  a\r\n</pre>" }
+
+[[vector]]
+name = "a script"
+call = "program"
+returns = { html = "<script>\r\n  a()\r\n</script>" }

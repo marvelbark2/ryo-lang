@@ -1,0 +1,31 @@
+kind = "vectors"
+title = "three signs of a text in content are written by name, each for itself"
+rules = ["R-14.3-T1-2", "R-14.8-10"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "an ampersand"
+input = { text = "a&b" }
+returns = { html = "<p>a&amp;b</p>" }
+
+[[vector]]
+name = "a sign that opens a tag"
+input = { text = "a<b" }
+returns = { html = "<p>a&lt;b</p>" }
+
+[[vector]]
+name = "a sign that closes a tag"
+input = { text = "a>b" }
+returns = { html = "<p>a&gt;b</p>" }
+
+[[vector]]
+name = "each of them twice"
+input = { text = "<<&&>>" }
+returns = { html = "<p>&lt;&lt;&amp;&amp;&gt;&gt;</p>" }
+
+[[vector]]
+name = "an ampersand behind another sign"
+input = { text = "<&>&" }
+returns = { html = "<p>&lt;&amp;&gt;&amp;</p>" }

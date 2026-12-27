@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "an address in content is its text, with the ampersand escaped"
+rules = ["R-14.3-T1-2", "R-24.2-T1-12"]
+
+[[vector]]
+name = "a path and a Url"
+call = "shown"
+returns = { html = '<p>/kites?a=1&amp;b=2 https://loom.example/?c=3&amp;d=4</p>' }

@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "the verb of a form comes behind the values that its address has already"
+rules = ["R-14.8-8", "R-14.8-10"]
+
+[[vector]]
+name = "two values"
+call = "shown"
+returns = { html = '<form method="post" action="/kites?sort=name&amp;page=2&amp;_method=delete"></form>' }

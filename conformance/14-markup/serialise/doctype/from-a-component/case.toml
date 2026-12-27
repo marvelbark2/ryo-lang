@@ -1,0 +1,7 @@
+kind = "script"
+title = "the html element may come from a component"
+rules = ["R-14.8-7", "R-14.5-3"]
+
+[[step]]
+request = { target = "/page" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<!doctype html>\n<html><head><title>a &amp; b</title></head><body><p>c</p></body></html>" } }

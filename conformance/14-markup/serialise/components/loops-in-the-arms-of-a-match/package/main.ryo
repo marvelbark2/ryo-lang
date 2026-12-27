@@ -1,0 +1,6 @@
+pub fn shown(v: str) -> html {
+  <p>{match v {
+    "" => { for n in 1..2 { <b>{n}</b> } }
+    _ => { for w in v.split(",") { <i>{w}</i> } }
+  }}</p>
+}

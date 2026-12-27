@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "an attribute that no list holds takes a trusted text"
+rules = ["R-14.3-T2-5", "R-14.3-4"]
+
+[[vector]]
+name = "three"
+call = "shown"
+returns = { html = '<img srcset="a.png 1x, b.png?c&amp;d 2x" kite-tail="<3>" usemap="">' }

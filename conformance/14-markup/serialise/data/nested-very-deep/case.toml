@@ -1,0 +1,8 @@
+# Writing and comparing call no function of the program, so the depth of its
+# calls is no limit here.
+kind = "accept"
+title = "markup nested twenty thousand deep is written, compared and encoded"
+rules = ["R-14.8-2", "R-6.3-T1-15", "R-24.3-T1-14"]
+
+[expect]
+tests = "pass"

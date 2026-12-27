@@ -1,0 +1,14 @@
+kind = "vectors"
+title = "each name of a plain attribute takes a text, and vanishes for null"
+rules = ["R-14.3-T2-4", "R-14.3-2", "R-14.8-3"]
+
+[[vector]]
+name = "a text"
+call = "some"
+input = { text = 'a"' }
+returns = { html = '<p wrap="a&quot;" width="a&quot;" value="a&quot;" type="a&quot;" translate="a&quot;" title="a&quot;" target="a&quot;" tabindex="a&quot;" summary="a&quot;" step="a&quot;" start="a&quot;" srclang="a&quot;" spellcheck="a&quot;" span="a&quot;" slot="a&quot;" sizes="a&quot;" size="a&quot;" shape="a&quot;" scope="a&quot;" rowspan="a&quot;" rows="a&quot;" role="a&quot;" rel="a&quot;" referrerpolicy="a&quot;" popovertargetaction="a&quot;" popovertarget="a&quot;" popover="a&quot;" placeholder="a&quot;" pattern="a&quot;" optimum="a&quot;" nonce="a&quot;" name="a&quot;" minlength="a&quot;" min="a&quot;" method="a&quot;" media="a&quot;" maxlength="a&quot;" max="a&quot;" low="a&quot;" loading="a&quot;" list="a&quot;" lang="a&quot;" label="a&quot;" kind="a&quot;" integrity="a&quot;" inputmode="a&quot;" id="a&quot;" hreflang="a&quot;" high="a&quot;" height="a&quot;" headers="a&quot;" form="a&quot;" for="a&quot;" fetchpriority="a&quot;" enterkeyhint="a&quot;" enctype="a&quot;" draggable="a&quot;" download="a&quot;" dirname="a&quot;" dir="a&quot;" decoding="a&quot;" datetime="a&quot;" crossorigin="a&quot;" coords="a&quot;" contenteditable="a&quot;" content="a&quot;" colspan="a&quot;" cols="a&quot;" charset="a&quot;" autocomplete="a&quot;" autocapitalize="a&quot;" as="a&quot;" alt="a&quot;" accesskey="a&quot;" accept-charset="a&quot;" accept="a&quot;" abbr="a&quot;" opacity="a&quot;" transform="a&quot;" points="a&quot;" y2="a&quot;" x2="a&quot;" y1="a&quot;" x1="a&quot;" y="a&quot;" x="a&quot;" ry="a&quot;" rx="a&quot;" r="a&quot;" cy="a&quot;" cx="a&quot;" stroke-linejoin="a&quot;" stroke-linecap="a&quot;" stroke-width="a&quot;" stroke="a&quot;" fill="a&quot;" d="a&quot;" viewBox="a&quot;"></p>' }
+
+[[vector]]
+name = "null"
+call = "none"
+returns = { html = '<p></p>' }

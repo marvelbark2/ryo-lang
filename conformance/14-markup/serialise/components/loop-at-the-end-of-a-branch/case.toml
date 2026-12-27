@@ -1,0 +1,17 @@
+kind = "vectors"
+title = "a loop that ends a branch gives its list"
+rules = ["R-14.4-1", "R-14.4-2"]
+issues = ["SFI-249"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "two"
+input = { text = "a,b" }
+returns = { html = "<p><b>a</b><b>b</b></p>" }
+
+[[vector]]
+name = "none"
+input = { text = "" }
+returns = { html = "<p><i>none</i></p>" }

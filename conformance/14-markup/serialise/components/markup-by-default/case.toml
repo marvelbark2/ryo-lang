@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "a parameter that is left out writes the markup of its default"
+rules = ["R-14.5-4", "R-14.5-2"]
+
+[[vector]]
+name = "left out, and given"
+call = "shown"
+input = { text = 'a' }
+returns = { html = '<p><b>&amp;</b>a</p><p><i>+</i>a</p>' }

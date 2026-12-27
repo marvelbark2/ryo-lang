@@ -1,0 +1,1 @@
+get "/page" (note: str?) with { public: true } { <>{note}<html></html></> }

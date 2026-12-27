@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "a verb on an element that is no form is an attribute like any other"
+rules = ["R-14.8-8", "R-14.8-3"]
+
+[[vector]]
+name = "a button and an unknown element"
+call = "shown"
+returns = { html = '<kite-form method="delete" action="/kites"><button formmethod="put" formaction="/kites">a</button></kite-form>' }

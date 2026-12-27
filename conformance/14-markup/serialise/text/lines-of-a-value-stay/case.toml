@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "blanks and empty lines of a value are kept, unlike those of the source"
+rules = ["R-14.3-T1-2", "R-14.8-4"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "indented lines"
+input = { text = "  one\n\n    two  \n" }
+returns = { html = "<p>  one\n\n    two  \n</p>" }
+
+[[vector]]
+name = "nothing but blanks"
+input = { text = " \n " }
+returns = { html = "<p> \n </p>" }

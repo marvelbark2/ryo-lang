@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a flag is its bare name for true and nothing for false"
+rules = ["R-14.3-T2-2", "R-14.8-3"]
+
+[vectors]
+subject = "shown"
+
+[[vector]]
+name = "true"
+input = { text = "on" }
+returns = { html = "<option selected hidden>on</option>" }
+
+[[vector]]
+name = "false"
+input = { text = "off" }
+returns = { html = "<option disabled>off</option>" }

@@ -1,0 +1,8 @@
+kind = "vectors"
+title = "days of a list follow each other, early years with all four digits"
+rules = ["R-24.2-T1-7", "R-14.3-P2"]
+
+[[vector]]
+name = "two days"
+call = "days"
+returns = { html = "<p>2026-02-030009-01-02</p>" }

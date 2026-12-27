@@ -1,0 +1,1 @@
+get "/page" with { public: true } { text(render(<p title="a">b & c</p>)) }

@@ -1,0 +1,9 @@
+kind = "vectors"
+title = "signs in the key of a row are escaped where its id is shown"
+rules = ["R-24.2-T1-10", "R-17.4-3", "R-14.8-10"]
+needs = ["database"]
+
+[[vector]]
+name = "two signs and a quote"
+call = "shown"
+returns = { html = '<a id="A&amp;&quot;&lt;1">A&amp;"&lt;1</a>' }

@@ -1,0 +1,3 @@
+pub fn hole(v: str) -> html { <input value={v} name="a"> }
+
+pub fn literal() -> html { <img alt="" class="" title=''> }

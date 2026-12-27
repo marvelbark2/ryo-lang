@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a value cannot leave its attribute"
+rules = ["R-14.3-P1", "R-14.3-2"]
+
+[[vector]]
+name = "a plain one"
+call = "plain"
+input = { text = '"><script>alert(1)</script>' }
+returns = { html = '<input value="&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;">' }
+
+[[vector]]
+name = "a class"
+call = "listed"
+input = { text = '" onclick="a()' }
+returns = { html = '<i class="&quot; onclick=&quot;a() b"></i>' }
+
+[[vector]]
+name = "a string with a hole"
+call = "within"
+input = { text = '"><b>' }
+returns = { html = '<i id="a-&quot;&gt;&lt;b&gt;"></i>' }

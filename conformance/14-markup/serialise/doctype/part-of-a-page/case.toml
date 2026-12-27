@@ -1,0 +1,23 @@
+kind = "script"
+title = "a part of a page has no first line of its own"
+rules = ["R-14.8-7", "R-13.1-T1-3"]
+
+[[step]]
+request = { target = "/body" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<body>a</body>" } }
+
+[[step]]
+request = { target = "/head" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<head></head>" } }
+
+[[step]]
+request = { target = "/htmls" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "<html-part>a</html-part>" } }
+
+[[step]]
+request = { target = "/text" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "a" } }
+
+[[step]]
+request = { target = "/nothing" }
+expect = { status = 200, headers_include = [["content-type", "text/html; charset=utf-8"]], body = { html = "" } }
