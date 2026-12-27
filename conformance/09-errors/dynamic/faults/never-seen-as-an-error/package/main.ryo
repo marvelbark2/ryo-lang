@@ -1,0 +1,11 @@
+error Spoilt() -> 410
+
+fn taste() -> int { throw Spoilt() }
+
+pub fn outcome() -> str {
+  str(taste()) catch e => match e {
+    Fault  => "a fault"
+    Spoilt => "spoilt"
+    _      => "something"
+  }
+}

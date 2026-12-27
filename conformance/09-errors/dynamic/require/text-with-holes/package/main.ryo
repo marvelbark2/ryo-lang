@@ -1,0 +1,21 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn left(stock: int) -> int {
+  note("left")
+  stock
+}
+
+fn sell(stock: int, wanted: int) -> int {
+  require wanted <= stock else "only {left(stock)} pears"
+  stock - wanted
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let some = sell(5, 2)
+  note("sold")
+  let none = str(sell(3, 8)) catch { Invalid(errors) => errors[0].message }
+  "{seen.get()}{some}, {none}"
+}

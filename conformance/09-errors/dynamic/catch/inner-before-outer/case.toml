@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an error passes the inner catch that has no arm for it and stops at the outer one"
+rules = ["R-9.4-2", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"inner after outer2 1 20"' }

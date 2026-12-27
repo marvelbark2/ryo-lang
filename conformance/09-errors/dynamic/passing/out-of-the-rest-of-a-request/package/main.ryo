@@ -1,0 +1,13 @@
+error Shut(door: int) -> 423
+
+fn calm(request: Request, next: () -> Response) -> Response {
+  next() catch {
+    Shut(door) => text("{door} is shut")
+    Invalid    => text("no such number")
+  }
+}
+
+get "/doors" (n: int) with { public: true, use: [calm] } {
+  if n > 4 { throw Shut(door: n) }
+  "open"
+}

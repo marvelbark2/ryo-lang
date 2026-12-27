@@ -1,0 +1,25 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Main() -> 409
+error Side() -> 410
+
+fn side(bad: bool) -> void {
+  note("side")
+  if bad { throw Side() }
+}
+
+fn work(fails: bool, bad: bool) -> str {
+  defer side(bad) catch e => note("caught-{e.name}")
+  if fails { throw Main() }
+  "done"
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = work(false, true)
+  let b = work(true, false) catch e => e.name
+  let c = work(true, true) catch e => e.name
+  "{seen.get()}{a} {b} {c}"
+}

@@ -1,0 +1,20 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Shut() -> 409
+
+fn enter(open: bool, room: int) -> int {
+  defer note("coat")
+  let got = if open { [5, 6][room] } else { throw Shut() }
+  defer note("lamp")
+  got
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = enter(false, 0) catch _ => 0
+  let b = enter(true, 7) catch { Fault => 0 }
+  let c = enter(true, 1)
+  "{seen.get()}{a} {b} {c}"
+}

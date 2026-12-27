@@ -1,0 +1,3 @@
+let limit = int.parse("a dozen")
+
+get "/limit" with { public: true } { limit }

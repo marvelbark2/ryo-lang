@@ -138,8 +138,13 @@ impl Reader {
             }
             ExprKind::Catch { operand, handler } => {
                 *operand = self.to(*operand, want);
-                if let Handler::All { body, .. } = handler {
-                    *body = self.to(*body, want);
+                match handler {
+                    Handler::All { body, .. } => *body = self.to(*body, want),
+                    Handler::Arms(arms) => {
+                        for arm in arms {
+                            arm.body = self.to(arm.body, want);
+                        }
+                    }
                 }
             }
             _ => return self.convert_to(value, from, want),
@@ -1813,6 +1818,8 @@ impl Reader {
             S::Continue => StmtKind::Continue,
             S::Require(cond, otherwise) => {
                 let cond = self.given(cond, Ty::BOOL);
+                // The statements behind it have its names, and the error does not.
+                let names = self.scope.split_off(first);
                 let otherwise = match otherwise {
                     None => Otherwise::Bare,
                     Some(ex) => {
@@ -1824,6 +1831,8 @@ impl Reader {
                         }
                     }
                 };
+                self.scope.truncate(first);
+                self.scope.extend(names);
                 StmtKind::Require { cond, otherwise }
             }
             S::Defer(ex) => StmtKind::Defer(self.check(ex, Want::Unused)),
@@ -1863,7 +1872,11 @@ impl Reader {
                 StmtKind::Expr(value)
             }
         };
-        if !matches!(stmt.kind, S::Let(..) | S::Var(..) | S::Parallel(_)) {
+        let names_last = matches!(
+            stmt.kind,
+            S::Let(..) | S::Var(..) | S::Require(..) | S::Parallel(_)
+        );
+        if !names_last {
             self.scope.truncate(first);
         }
         let span = self.span(stmt.at.0, stmt.at.1);

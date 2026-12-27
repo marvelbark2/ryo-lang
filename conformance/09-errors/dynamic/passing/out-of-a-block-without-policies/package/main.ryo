@@ -1,0 +1,26 @@
+error Crowded(letters: int) -> 409
+
+context caller: str { req.header("x-caller") ?? "nobody" }
+
+table Letter {
+  reader: str
+
+  policy read = it.reader == caller
+}
+
+fn put_in(reader: str) -> void { sudo { Letter.insert({ reader: reader }) } }
+
+pub fn begin() -> void { for reader in ["ann", "bo", "cy"] { put_in(reader) } }
+
+fn sorted_out() -> int {
+  sudo {
+    let letters = Letter.count()
+    if letters > 2 { throw Crowded(letters: letters) }
+    letters
+  }
+}
+
+get "/letters" with { public: true } {
+  let all = sorted_out() catch { Crowded(letters) => letters }
+  "{all} in all, {Letter.count()} to see"
+}

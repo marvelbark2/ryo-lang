@@ -1,7 +1,8 @@
 //! Runs each program.
 
-use ryo_ir::image::Image;
-use ryo_ir::lir::id::FuncId;
+use ryo_ir::image::{ConstValue, Constant, Image};
+use ryo_ir::lir::id::{FuncId, TypeId};
+use ryo_ir::lir::ty::TyRef;
 
 use crate::chain;
 use crate::natives::NATIVES;
@@ -71,6 +72,10 @@ fn wrong_runs(case: &Case) -> Vec<String> {
         if !said {
             wrong.push(format!("{}: {} says {:?}", case.name, run.code, out.said));
         }
+        let logged = run.logged.is_none_or(|logged| out.logged == logged);
+        if !logged {
+            wrong.push(format!("{}: {} logs {:?}", case.name, run.code, out.logged));
+        }
         if !holds {
             wrong.push(format!(
                 "{}: {} is {} and not {}, by {:?}",
@@ -92,4 +97,29 @@ fn programs_do_what_they_say() {
     };
     let wrong: Vec<String> = all.iter().step_by(share).flat_map(of_each).collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The lines of a table that say `require`: the first that does not hold is the one
+/// mistake.
+#[test]
+fn a_row_is_refused_with_the_text_of_its_line() {
+    let mut image = programs::rows::image();
+    let answers = [false, true].map(|holds| {
+        let value = ConstValue::Bool(holds);
+        image.add_constant(Constant::new(TyRef::of(TypeId::BOOL), value))
+    });
+    let image = image.finish().expect("an image");
+    ryo_ir::verify::verify(&image).expect("a sound image");
+    for (holds, end) in [
+        ([true, true], "both hold"),
+        ([true, false], "422|1||custom|the second"),
+        ([false, true], "422|1||custom|the first"),
+        ([false, false], "422|1||custom|the first"),
+    ] {
+        let func = function(&image, "told");
+        let given = holds.map(|holds| answers[usize::from(holds)]);
+        let world = World::with_natives(image.clone(), func, &given, &[&RECORDS, &NATIVES]);
+        assert_eq!(world.undisturbed().end, end, "{holds:?}");
+        assert_eq!(world.left.get(), (0, 0));
+    }
 }

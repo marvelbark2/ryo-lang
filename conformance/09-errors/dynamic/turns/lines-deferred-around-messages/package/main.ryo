@@ -1,0 +1,19 @@
+error Broken() -> 409
+
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+fn hear(word: str) -> void {
+  defer bell.ring("end-{word}")
+  bell.ring(word)
+  if word == "bad" { throw Broken() }
+}
+
+ws "/gate" (conn: Socket<str, str>) with { public: true } {
+  defer bell.ring("door")
+  defer bell.ring("lamp")
+  bell.ring("opened")
+  conn.each { word => hear(word) }
+  bell.ring("below")
+}

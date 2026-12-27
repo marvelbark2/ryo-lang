@@ -1,0 +1,6 @@
+fn open_at(days: [bool], day: int) -> str {
+  require days[day] else "closed that day"
+  "open"
+}
+
+pub fn outcome(day: str) -> str { open_at([true, false], int.parse(day)) catch { Invalid => "closed" } }

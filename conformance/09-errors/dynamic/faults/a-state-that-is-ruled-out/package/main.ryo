@@ -1,0 +1,8 @@
+fn told(header: str) -> str {
+  {
+    let made = no_content().with_header(header, "9")
+    "{header} is free"
+  } catch { Fault(name) => "{header}: {name}" }
+}
+
+pub fn outcome() -> [str] { [told("x-berth"), told("content-length")] }

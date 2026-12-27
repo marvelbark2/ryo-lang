@@ -1,0 +1,28 @@
+let asked = atom(0)
+
+error Tired(hours: int) -> 409
+error Hungry(hours: int) -> 409
+
+fn long(hours: int) -> bool {
+  asked.update(n => n + 1)
+  hours > 5
+}
+
+fn hike(kind: int, hours: int) -> str {
+  if kind == 1 { throw Tired(hours: hours) }
+  throw Hungry(hours: hours)
+}
+
+fn told(kind: int, length: int) -> str {
+  hike(kind, length) catch {
+    Tired(hours) if long(hours) => "sleep"
+    Tired                       => "rest"
+    Hungry                      => "eat"
+  }
+}
+
+pub fn outcome() -> str {
+  asked.set(0)
+  let all = "{told(1, 8)} {told(1, 2)} {told(2, 8)}"
+  "{all} {asked.get()}"
+}

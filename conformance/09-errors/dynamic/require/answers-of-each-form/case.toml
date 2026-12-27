@@ -1,0 +1,15 @@
+kind = "script"
+title = "a text answers 422 with the text among the errors, and an error of its own answers with its own status"
+rules = ["R-9.5-2", "R-13.6-T1-5", "R-9.7-T1-1"]
+
+[[step]]
+request = { method = "GET", target = "/melt/40" }
+expect = { status = 200, body = { json = '40' } }
+
+[[step]]
+request = { method = "GET", target = "/melt/5" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"","code":"custom","message":"5 is not warm enough"}]}' } }
+
+[[step]]
+request = { method = "GET", target = "/melt/300" }
+expect = { status = 418, body = { json = '{"type":"urn:ryo:error:boiling_over","title":"boiling over","status":418,"instance":"urn:ryo:request:{{*}}","by":200}' } }

@@ -1,0 +1,24 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Locked() -> 409
+
+fn drawer(n: int) -> int {
+  note("drawer{n}")
+  n
+}
+
+fn key(fits: bool) -> int {
+  note("key")
+  if !fits { throw Locked() }
+  8
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  var drawers = [1, 2, 3]
+  { drawers[drawer(1)] = key(false) } catch { Locked => note("shut") }
+  { drawers[drawer(2)] = key(true) } catch { Locked => note("shut") }
+  "{seen.get()}{drawers[1]} {drawers[2]}"
+}

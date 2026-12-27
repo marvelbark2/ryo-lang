@@ -1,0 +1,15 @@
+let greatest = 9223372036854775807
+
+fn try(kind: int, by: int) -> int {
+  if kind == 1 { return greatest + by }
+  if kind == 2 { return greatest * by }
+  if kind == 3 { return -(-greatest - by) }
+  if kind == 4 { return greatest.div(by - 1) }
+  greatest % (by - 1)
+}
+
+pub fn outcome() -> [str] {
+  var names: [str] = []
+  for kind in 1..5 { names.push(str(try(kind, 1)) catch { Fault(name) => name }) }
+  names
+}

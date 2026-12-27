@@ -1,0 +1,12 @@
+error Leaking(kilos: int) -> 409
+
+table Sack { kilos: int }
+
+fn attempt() -> str {
+  let sack = Sack.insert({ kilos: 7 })
+  throw Leaking(kilos: Sack.get(sack.id).kilos)
+}
+
+post "/run" with { public: true } {
+  attempt() catch { Leaking(kilos) => "{kilos} kilos, {Sack.count()} rows" }
+}

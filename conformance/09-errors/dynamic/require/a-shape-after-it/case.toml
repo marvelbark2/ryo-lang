@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "what a required pattern binds is there for the lines below"
+rules = ["R-9.5-1", "R-7.9-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[15,-1,-1]' }

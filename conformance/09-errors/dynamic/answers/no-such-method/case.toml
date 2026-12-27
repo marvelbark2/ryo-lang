@@ -1,0 +1,7 @@
+kind = "script"
+title = "a program may itself refuse a method, and the answer lists the ones that it named"
+rules = ["R-9.2-T1-5", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "GET", target = "/press" }
+expect = { status = 405, body = { json = '{"type":"urn:ryo:error:method_not_allowed","title":"method not allowed","status":405,"instance":"urn:ryo:request:{{*}}","allow":["PUT","DELETE"]}' } }

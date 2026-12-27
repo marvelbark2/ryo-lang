@@ -1,0 +1,15 @@
+kind = "script"
+title = "a block for after the commit or after the response that a failed operand kept is dropped with it"
+rules = ["R-19.5-1", "R-19.6-1", "R-19.6-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"arm"' } }
+
+[[step]]
+request = { method = "GET", target = "/seen" }
+expect = { status = 200, body = { json = '"commit1 commit3 "' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "response1" }, { name = "response3" }] }

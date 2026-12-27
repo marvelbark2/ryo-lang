@@ -1,0 +1,12 @@
+kind = "script"
+title = "a guard that counts rows sees the table as it was before the operand"
+rules = ["R-19.5-1", "R-9.4-2"]
+issues = ["SFI-215"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"undone by then"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }] }

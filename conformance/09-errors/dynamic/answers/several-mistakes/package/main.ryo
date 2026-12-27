@@ -1,0 +1,9 @@
+fn pitch(poles: int, rain: bool) -> str {
+  var wrong: [FieldError] = []
+  if poles < 3 { wrong.push(FieldError(field: "poles", code: "range", message: "three at least")) }
+  if rain { wrong.push(FieldError(field: "", code: "custom", message: "not in the rain")) }
+  if !wrong.is_empty() { throw Invalid(errors: wrong) }
+  "pitched"
+}
+
+post "/tents" with { public: true } { pitch(2, true) }

@@ -1,0 +1,21 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+type Told { failed: str, ran: bool }
+
+fn attempt() -> str {
+  let ran = once("boiler") { write("first") }
+  throw Broken(at: "{ran}")
+}
+
+post "/run" with { public: true } {
+  let failed = attempt() catch { Broken(at) => at }
+  let ran = once("boiler") { write("second") }
+  let told: Told = { failed: failed, ran: ran }
+  told
+}
+
+post "/again" with { public: true } { once("boiler") { write("again") } }

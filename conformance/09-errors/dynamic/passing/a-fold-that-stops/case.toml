@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a fold stops at the element whose turn throws, and what it had added up is lost"
+rules = ["R-8.4-2", "R-9.2-2"]
+issues = ["SFI-72"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"on30 on60 on50 -50"' }

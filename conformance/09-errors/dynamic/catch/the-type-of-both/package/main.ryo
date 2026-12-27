@@ -1,0 +1,13 @@
+error Unweighed() -> 409
+
+fn weight(known: bool) -> int {
+  if !known { throw Unweighed() }
+  2
+}
+
+fn guess(known: bool) -> decimal {
+  let grams = weight(known) catch _ => 0.5
+  grams
+}
+
+pub fn outcome() -> [decimal] { [guess(true), guess(false)] }

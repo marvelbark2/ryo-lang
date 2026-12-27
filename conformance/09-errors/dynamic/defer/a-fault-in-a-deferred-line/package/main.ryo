@@ -1,0 +1,16 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn lock_up(doors: [int]) -> int {
+  defer note("door{doors[2]}")
+  note("closing")
+  doors.len()
+}
+
+pub fn outcome(doors: str) -> str {
+  seen.set("")
+  let all = doors.split(",").map(n => int.parse(n))
+  let got = lock_up(all) catch _ => 0
+  "{seen.get()}{got}"
+}

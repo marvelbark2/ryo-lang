@@ -1,0 +1,11 @@
+kind = "script"
+title = "rows that the operand changed or deleted are as they were before it"
+rules = ["R-19.5-1", "R-19.1-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"3 1 of 2"' } }
+
+[[step]]
+expect_table = { table = "jar", rows = [{ label = "figs", amount = "3" }, { label = "plums", amount = "1" }] }

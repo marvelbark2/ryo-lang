@@ -1,0 +1,25 @@
+kind = "script"
+title = "a line deferred in the block of a transaction writes into it, so an error after it takes both away, and one in it stops the commit"
+rules = ["R-9.6-7", "R-19.2-5", "R-19.2-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/crates/good" }
+expect = { status = 200, body = { json = '"good"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "good inside" }, { name = "good deferred" }, { name = "good after" }] }
+
+[[step]]
+request = { method = "POST", target = "/crates/broken" }
+expect = { status = 200, body = { json = '"caught Dropped"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "good inside" }, { name = "good deferred" }, { name = "good after" }, { name = "broken after" }] }
+
+[[step]]
+request = { method = "POST", target = "/crates/jammed" }
+expect = { status = 200, body = { json = '"caught Jammed"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "good inside" }, { name = "good deferred" }, { name = "good after" }, { name = "broken after" }, { name = "jammed after" }] }

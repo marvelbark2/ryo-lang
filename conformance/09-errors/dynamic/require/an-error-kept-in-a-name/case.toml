@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "behind else may stand a value of the general error type, and the error that it holds is thrown"
+rules = ["R-9.5-2", "R-9.2-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["fine","lost","late by 8"]' }

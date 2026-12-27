@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a line deferred in a lambda runs at the end of each call of it, and not with the function around"
+rules = ["R-9.6-1", "R-9.6-7"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"ann stamp beth stamp bag shut 7"' }

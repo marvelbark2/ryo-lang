@@ -1,0 +1,7 @@
+kind = "script"
+title = "a caller who may not do it gets 403 with the reason that the program gave"
+rules = ["R-9.2-T1-3", "R-13.6-T2-4"]
+
+[[step]]
+request = { method = "GET", target = "/roof" }
+expect = { status = 403, body = { json = '{"type":"urn:ryo:error:forbidden","title":"forbidden","status":403,"detail":"staff only","instance":"urn:ryo:request:{{*}}"}' } }

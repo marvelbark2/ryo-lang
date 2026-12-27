@@ -1,0 +1,27 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Over(n: int) -> 409
+
+fn gather(stop: int) -> int {
+  var n = 1
+  var bag = ["a"]
+  defer note("n{n}bag{bag.len()}")
+  n = 20
+  if stop == 1 { return n }
+  bag.push("b")
+  n += 1
+  if stop == 2 { throw Over(n: n) }
+  bag.push("c")
+  n = 30
+  n
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = gather(1)
+  let b = gather(2) catch { Over(n) => n }
+  let c = gather(3)
+  "{seen.get()}{a} {b} {c}"
+}

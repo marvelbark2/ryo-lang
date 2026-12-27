@@ -1,0 +1,15 @@
+kind = "script"
+title = "a page for errors is shown the error itself, and in place of a fault an error that says nothing of it"
+rules = ["R-13.6-T1-3", "R-13.6-2"]
+
+[[step]]
+request = { method = "GET", target = "/dock/1", headers = [["accept", "text/html"]] }
+expect = { status = 409, body = { html = '<h1>409 Sunk: at the pier</h1>' } }
+
+[[step]]
+request = { method = "GET", target = "/dock/9", headers = [["accept", "text/html"]] }
+expect = { status = 500, body = { html = '<h1>503 Unavailable: unavailable</h1>' } }
+
+[[step]]
+request = { method = "GET", target = "/dock/0", headers = [["accept", "text/html"]] }
+expect = { status = 200, body = { json = '"tug"' } }

@@ -1,0 +1,21 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn walk(rain: bool) -> str {
+  defer note("dry")
+  if rain {
+    defer note("umbrella")
+    return "wet"
+  }
+  defer note("hat")
+  note("sun")
+  "warm"
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let wet = walk(true)
+  let warm = walk(false)
+  "{seen.get()}{wet} {warm}"
+}

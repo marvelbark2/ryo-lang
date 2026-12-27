@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "of several requirements the uppermost that does not hold decides, and those below are not looked at"
+rules = ["R-9.5-1", "R-9.5-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"oil belt oil oil belt key 503 409 running"' }

@@ -1,0 +1,7 @@
+kind = "accept"
+title = "a test sees its table without the rows of an operand that failed"
+rules = ["R-19.5-1", "R-29.6-1", "R-19.2-T1-9"]
+needs = ["database"]
+
+[expect]
+tests = "pass"

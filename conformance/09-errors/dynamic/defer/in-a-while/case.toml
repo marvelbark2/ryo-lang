@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "lines deferred in a while see its counter as the loop left it, for they run after the loop"
+rules = ["R-9.6-2", "R-9.6-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"top from2at3 from1at3 from0at3 3"' }

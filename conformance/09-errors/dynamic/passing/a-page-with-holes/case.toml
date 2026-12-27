@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "markup whose hole throws is gone as a whole, with what stood before the hole"
+rules = ["R-9.2-2", "R-9.4-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { html = '<ul><li>1</li><li>2</li></ul><p>not 3</p>' }

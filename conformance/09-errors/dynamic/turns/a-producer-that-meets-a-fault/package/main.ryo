@@ -1,0 +1,7 @@
+let tides = [4, 6]
+
+get "/tides" with { public: true } {
+  stream(int) { out => for n in 0..5 { out.send(tides[n]) } }
+}
+
+get "/count" with { public: true } { tides.len() }

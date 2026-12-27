@@ -1,0 +1,11 @@
+error Doubtful() -> 409
+
+fn both(a: bool) -> str { str(a && throw Doubtful()) catch _ => "thrown" }
+
+fn either(a: bool) -> str { str(a || throw Doubtful()) catch _ => "thrown" }
+
+fn present(a: int?) -> str { str(a ?? throw Doubtful()) catch _ => "thrown" }
+
+pub fn outcome() -> [str] {
+  [both(false), both(true), either(true), either(false), present(4), present(null)]
+}

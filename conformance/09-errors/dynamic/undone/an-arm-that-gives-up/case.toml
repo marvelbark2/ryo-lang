@@ -1,0 +1,11 @@
+kind = "script"
+title = "an arm that throws with nobody to take it ends the request, and the rows of before go too"
+rules = ["R-9.4-2", "R-19.2-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:broken","title":"broken","status":409,"instance":"urn:ryo:request:{{*}}","at":"arm"}' } }
+
+[[step]]
+expect_table = { table = "step", rows = [] }

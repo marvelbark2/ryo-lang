@@ -1,0 +1,14 @@
+kind = "script"
+title = "a producer that meets a fault ends the stream with a document that tells nothing of it, under the status sent before"
+rules = ["R-9.7-T1-5", "R-16.3-4", "R-13.6-5", "R-13.6-2"]
+
+[[step]]
+open = { conn = "one", target = "/tides" }
+expect = { status = 200 }
+
+[[step]]
+expect_body = { conn = "one", body = { text = "data: 4\n\ndata: 6\n\nevent: error\ndata: {\"type\":\"urn:ryo:error:fault\",\"title\":\"internal error\",\"status\":500,\"instance\":\"urn:ryo:request:{{*}}\"}\n\n" }, ended = true }
+
+[[step]]
+request = { method = "GET", target = "/count" }
+expect = { status = 200, body = { json = '2' } }

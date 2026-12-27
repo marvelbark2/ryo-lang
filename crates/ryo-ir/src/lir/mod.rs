@@ -64,17 +64,25 @@
 //! - **`catch`** is a handler, one block of code that tests the arms in
 //!   order, and a `rethrow` where none matches. It takes faults too where one
 //!   of the arms is for them (§9.4(3)).
-//! - **`defer`** is code and no instruction. Its expression is copied to each
-//!   normal exit, and a cleanup handler has a copy for all others. A `defer`
-//!   that may not be reached has a `bool` that says whether it was. One in a
-//!   loop appends an entry to a list, which belongs to the outermost loop.
-//!   The type of the entries is an enum made for the function: one case for
-//!   each `defer`, with those variables of the loops that its expression
-//!   reads. Where such a variable goes out of scope, its value is stored into
-//!   the entries that were made with it (§9.6(3)). The list is run from its
-//!   end. If a deferred expression fails while the body exits normally, the
-//!   exit goes on with that failure, and what is still registered runs
-//!   (§9.6(1), §9.6(5)). [`examples::close_in_order`] has all of these.
+//! - **`defer`** is code and no instruction. Its expression stands there at
+//!   most twice, however many exits there are: once for those without a
+//!   failure, and once in a cleanup handler for the others. A `defer` that is
+//!   a statement of the outermost block is code over the registers of the
+//!   function. Any other one may be reached many times or never. It appends
+//!   an entry to a list, which is made, with its handler, before the
+//!   statement of the outermost block, or before its value, in which the
+//!   `defer` stands. The type of the entries is an enum made for that
+//!   statement: one case for each `defer` in it, with those names of the
+//!   statement that its expression reads. A name that never changes gives its
+//!   value. A `var` has a list of its own, with an item for each run of its
+//!   scope, and gives the place of the item: the value is stored there where
+//!   the scope ends, whatever ends it (§9.6(3)), and deferred code that
+//!   changes it puts it back. The list of entries is run from its end. If a
+//!   deferred expression fails while the body exits normally, the exit goes
+//!   on with that failure, and what is still registered runs (§9.6(1),
+//!   §9.6(5)). [`crate::lower::fail`] writes this.
+//!   [`examples::close_in_order`] has the copies, the handlers and a list,
+//!   and says where it is written in another way.
 //! - **A `catch` inside a transaction** whose operand can do something that
 //!   a rollback takes back (a statement, an event, a job) stands between
 //!   `savepoint` and `release_savepoint`, and its handler begins with

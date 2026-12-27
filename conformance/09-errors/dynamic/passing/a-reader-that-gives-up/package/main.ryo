@@ -1,0 +1,30 @@
+error Enough(at: int) -> 409
+
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn ticks() -> stream<int> {
+  stream(int) { out =>
+    defer note("producer")
+    for n in 1..5 { out.send(n) }
+    note("all")
+  }
+}
+
+fn listen() -> int {
+  for tick in ticks() {
+    note("t{tick}")
+    if tick == 2 { throw Enough(at: tick) }
+  }
+  0
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = listen() catch { Enough(at) => -at }
+  wait_for("producer")
+  "{seen.get()}{got}"
+}

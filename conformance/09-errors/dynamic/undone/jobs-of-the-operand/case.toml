@@ -1,0 +1,11 @@
+kind = "script"
+title = "runs of a job that the operand asked for are not stored, and those from around it are"
+rules = ["R-19.5-1", "R-19.1-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"arm"' } }
+
+[[step]]
+expect_jobs = [{ job = "chore", args = '{"n":1}' }, { job = "chore", args = '{"n":3}' }, { job = "chore", args = '{"n":4}' }]

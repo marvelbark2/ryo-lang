@@ -1,0 +1,11 @@
+kind = "script"
+title = "a request that calls too deep is answered as a fault, and the server serves the next one"
+rules = ["R-9.3-T1-9", "R-9.7-T1-1", "R-13.6-2"]
+
+[[step]]
+request = { method = "GET", target = "/down/100000000" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "GET", target = "/down/300" }
+expect = { status = 200, body = { json = '300' } }

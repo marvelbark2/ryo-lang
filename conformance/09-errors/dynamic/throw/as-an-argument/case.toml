@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a throw among the arguments comes after those before it, and neither those after it nor the function run"
+rules = ["R-9.2-1", "R-7.1-1", "R-7.1-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"one -1"' }

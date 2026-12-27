@@ -1,0 +1,18 @@
+error Blank() -> 409
+
+fn glance(ok: bool) -> int {
+  if !ok { throw Blank() }
+  3
+}
+
+fn missing(ok: bool) -> int? { if ok { null } else { throw Blank() } }
+
+pub fn outcome() -> [int] {
+  [
+    100 + glance(false) catch _ => 10,
+    glance(false) catch _ => 10 + 1,
+    (glance(false) catch _ => 10) * 2,
+    missing(false) ?? 7 catch _ => 8,
+    missing(true) ?? 7 catch _ => 8,
+  ]
+}

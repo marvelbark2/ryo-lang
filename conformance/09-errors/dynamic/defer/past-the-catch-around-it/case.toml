@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a line deferred in the operand of a catch waits for the end of the function, not for the end of the operand"
+rules = ["R-9.6-1", "R-9.4-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"after coil arm after knot coil 7 -7"' }

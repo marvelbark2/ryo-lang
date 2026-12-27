@@ -6,9 +6,10 @@
 //! finished when the plans are written, and not before.
 //!
 //! What a value looks like as JSON is said by the codec of its type. Codecs are
-//! made by another task, and found in [`Lowering::codecs`]. *Interim:* the only
-//! ones that are made here are those of a scalar, a `str` and a plain enum, which
-//! have one leaf; for any other type without one, that is noted as missing.
+//! made by another task, and found in
+//! [`Lowering::codecs`](crate::lower::Lowering::codecs). *Interim:* the only ones
+//! that are made here are those of a scalar, a `str` and a plain enum, which have
+//! one leaf; for any other type without one, that is noted as missing.
 //!
 //! A result that is a query has not run yet. Its statement is a plan too, and
 //! runs first; what it gives is converted like any list.

@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a loop that catches whatever each turn throws ends all the same when its task is stopped"
+rules = ["R-9.4-3", "R-9.1-T1-3", "R-9.6-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"dull dull wait out -1"' }

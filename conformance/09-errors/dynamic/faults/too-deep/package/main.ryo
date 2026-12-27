@@ -1,0 +1,8 @@
+fn down(n: int) -> int { if n > 0 { 1 + down(n - 1) } else { 0 } }
+
+pub fn outcome() -> [str] {
+  let near = str(down(500)) catch { Fault(name) => name }
+  let far = str(down(100000000)) catch { Fault(name) => name }
+  let again = str(down(600)) catch { Fault(name) => name }
+  [near, far, again]
+}

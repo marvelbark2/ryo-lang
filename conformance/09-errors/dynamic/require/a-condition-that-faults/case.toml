@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "a fault inside of the condition is not turned into the error behind else"
+rules = ["R-9.5-1", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "a day that is open"
+input = { text = '0' }
+returns = { json = '"open"' }
+
+[[vector]]
+name = "a day that is not"
+input = { text = '1' }
+returns = { json = '"closed"' }
+
+[[vector]]
+name = "no such day"
+input = { text = '2' }
+faults = "index"

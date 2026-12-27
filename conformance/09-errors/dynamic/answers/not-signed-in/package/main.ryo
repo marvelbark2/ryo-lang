@@ -1,0 +1,7 @@
+get "/door" with { public: true } { "who is there" }
+
+fn reader(page: Path?) -> str { throw Unauthorized(login: page) }
+
+get "/diary" with { public: true } { reader("/door") }
+
+get "/notes" with { public: true } { reader(null) }

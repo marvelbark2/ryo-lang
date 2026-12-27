@@ -1,0 +1,21 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn attempt() -> str {
+  write("inside")
+  if Step.count() > 9 { throw Broken(at: "inside") }
+  "inside"
+}
+
+post "/run" with { public: true } {
+  write("before")
+  let got = attempt() catch _ => {
+    write("arm")
+    "arm"
+  }
+  write("after")
+  got
+}

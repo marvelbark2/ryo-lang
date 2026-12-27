@@ -1,0 +1,15 @@
+kind = "script"
+title = "a conflict answers 409 with its field and its message, and leaves out the field where there is none"
+rules = ["R-9.2-T1-6", "R-13.6-T2-4", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "GET", target = "/names/both" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:conflict","title":"conflict","status":409,"detail":"taken since May","instance":"urn:ryo:request:{{*}}","field":"name"}' } }
+
+[[step]]
+request = { method = "GET", target = "/names/field" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:conflict","title":"conflict","status":409,"instance":"urn:ryo:request:{{*}}","field":"name"}' } }
+
+[[step]]
+request = { method = "GET", target = "/names/neither" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:conflict","title":"conflict","status":409,"instance":"urn:ryo:request:{{*}}"}' } }

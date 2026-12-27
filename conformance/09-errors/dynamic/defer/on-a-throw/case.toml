@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an error runs what was deferred before it, and only then does the handler start"
+rules = ["R-9.6-1", "R-9.6-2", "R-9.1-P1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"unload brake brake lift 1 200"' }

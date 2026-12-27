@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a record literal evaluates its entries as they are written until one throws"
+rules = ["R-7.1-3", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"name grams shelf name 5 2 0"' }

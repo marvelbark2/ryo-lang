@@ -1,0 +1,17 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Heavy(kilos: int) -> 409
+
+fn load(total: int, kilos: int) -> int {
+  note("on{kilos}")
+  if total + kilos > 100 { throw Heavy(kilos: kilos) }
+  total + kilos
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let kept = [30, 60, 50, 1].fold(0, load) catch { Heavy(kilos) => -kilos }
+  "{seen.get()}{kept}"
+}

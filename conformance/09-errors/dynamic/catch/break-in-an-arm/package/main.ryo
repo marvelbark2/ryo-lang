@@ -1,0 +1,32 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Bruised(apple: int) -> 409
+error Bottom() -> 409
+
+fn reach(apple: int) -> int {
+  if apple == 2 { throw Bruised(apple: apple) }
+  if apple == 5 { throw Bottom() }
+  apple
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  var sum = 0
+  for n in 1..8 {
+    let apple = reach(n) catch {
+      Bruised(apple) => {
+        note("skip{apple}")
+        continue
+      }
+      Bottom => {
+        note("stop{n}")
+        break
+      }
+    }
+    sum += apple
+    note("took{apple}")
+  }
+  "{seen.get()}{sum}"
+}

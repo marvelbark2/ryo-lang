@@ -1,0 +1,12 @@
+kind = "script"
+title = "an error that leaves a block whose policies are off puts them on again for the queries behind the catch"
+rules = ["R-21.5-1", "R-9.4-1"]
+needs = ["database"]
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+request = { method = "GET", target = "/letters", headers = [["x-caller", "ann"]] }
+expect = { status = 200, body = { json = '"3 in all, 1 to see"' } }

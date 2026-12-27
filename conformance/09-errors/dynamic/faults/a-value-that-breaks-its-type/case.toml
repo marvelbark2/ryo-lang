@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a computed number outside of a parameter's range and a record against its own rule are faults, not invalid input"
+rules = ["R-9.3-T1-4", "R-9.4-3", "R-5.5-6"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["18","refinement","8","refinement"]' }

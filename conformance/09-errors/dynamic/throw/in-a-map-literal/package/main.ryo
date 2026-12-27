@@ -1,0 +1,17 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Blurred() -> 409
+
+fn spell(sign: str) -> str {
+  note(sign)
+  if sign == "west" { throw Blurred() }
+  sign
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let signs = [spell("n"): spell("north"), spell("w"): spell("west"), spell("s"): spell("south")] catch { Blurred => [:] }
+  "{seen.get()}{signs.len()}"
+}

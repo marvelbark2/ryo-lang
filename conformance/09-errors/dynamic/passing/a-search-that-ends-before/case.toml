@@ -1,0 +1,12 @@
+# That a search tries no element behind its answer is said by the signatures
+# of std, not by a rule.
+kind = "vectors"
+title = "a search that is over before the element that would throw gives its answer"
+rules = ["R-8.4-2", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"n2 n4 n4 4 true"' }

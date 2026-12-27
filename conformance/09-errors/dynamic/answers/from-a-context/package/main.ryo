@@ -1,0 +1,9 @@
+error OffDuty(hour: int) -> 409
+
+context hour: int {
+  let given = int.parse(req.header("x-hour") ?? "0")
+  if given < 5 { throw OffDuty(hour: given) }
+  given
+}
+
+get "/shift" with { public: true } { "day {hour}" }

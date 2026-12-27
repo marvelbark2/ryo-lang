@@ -1,0 +1,27 @@
+kind = "script"
+title = "an attempt that catches its own error has succeeded and is not made again"
+rules = ["R-9.4-1", "R-9.7-T1-2", "R-22.3-2"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/start" }, { method = "PUT", url = "https://bell.example/ring/caught" }]
+ordered = true
+
+[[step]]
+advance_ms = 3601000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_outbound = []

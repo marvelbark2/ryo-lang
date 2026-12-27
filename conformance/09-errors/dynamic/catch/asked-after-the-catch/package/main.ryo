@@ -1,0 +1,21 @@
+error Early(minutes: int) -> 409
+error Never() -> 410
+
+fn train(kind: int) -> str {
+  if kind == 1 { throw Early(minutes: 3) }
+  if kind == 2 { throw Never() }
+  throw Early(minutes: 40)
+}
+
+fn told(kind: int) -> str {
+  train(kind) catch e => {
+    if e is Early(minutes) && minutes > 30 { return "wait {minutes}" }
+    match e {
+      Early(minutes) => "board {minutes}"
+      Never          => "walk"
+      _              => "ask"
+    }
+  }
+}
+
+pub fn outcome() -> [str] { [told(1), told(2), told(3)] }

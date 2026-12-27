@@ -1,0 +1,14 @@
+kind = "script"
+title = "on a route without a transaction the rows and the runs of a failed operand stay"
+rules = ["R-19.2-T1-3", "R-19.2-4", "R-19.5-1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '2' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }, { name = "inside" }] }
+
+[[step]]
+expect_jobs = [{ job = "chore" }]

@@ -1,0 +1,14 @@
+error Unsent(letter: str, stamps: int) -> 409
+
+fn all(letters: [str]) -> [() -> int] {
+  var kept: [() -> int] = []
+  for i, letter in letters {
+    let stamps = i * 10
+    kept.push(() => if stamps > 5 { throw Unsent(letter: letter, stamps: stamps) } else { 0 })
+  }
+  kept
+}
+
+pub fn outcome() -> [str] {
+  all(["ann", "bo", "cy"]).map(post_one => str(post_one()) catch { Unsent(letter, stamps) => "{letter}{stamps}" })
+}

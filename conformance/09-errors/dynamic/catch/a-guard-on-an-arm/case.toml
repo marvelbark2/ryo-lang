@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an arm whose guard is false is passed over, and a guard is asked only when its pattern fits"
+rules = ["R-9.4-2", "R-7.8-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"sleep rest eat 2"' }

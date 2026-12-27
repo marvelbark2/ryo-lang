@@ -1,0 +1,9 @@
+fn claim(kind: str) -> str {
+  match kind {
+    "both"  => throw Conflict(field: "name", message: "taken since May")
+    "field" => throw Conflict(field: "name")
+    _       => throw Conflict()
+  }
+}
+
+get "/names/{kind}" (kind: str) with { public: true } { claim(kind) }

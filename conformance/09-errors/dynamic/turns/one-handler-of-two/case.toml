@@ -1,0 +1,14 @@
+kind = "script"
+title = "a handler of an event that fails takes nothing from the other handler, nor from the request that emitted it"
+rules = ["R-9.7-T1-2", "R-22.4-3"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/found/3" }
+expect = { status = 200, body = { json = '3' } }
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_table = { table = "ledger", rows = [{ entry = "found 3" }, { entry = "good 3" }] }

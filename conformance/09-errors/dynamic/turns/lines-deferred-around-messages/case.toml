@@ -1,0 +1,23 @@
+kind = "script"
+title = "after a message that fails the deferred lines of the socket's body run, and the lines below the messages do not"
+rules = ["R-16.5-1", "R-9.6-1", "R-9.6-2"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+connect = { conn = "a", target = "/gate" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = '"good"' }
+
+[[step]]
+send = { conn = "a", text = '"bad"' }
+
+[[step]]
+expect_messages = { conn = "a", messages = [], closed = 1011 }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/opened" }, { method = "PUT", url = "https://bell.example/ring/good" }, { method = "PUT", url = "https://bell.example/ring/end-good" }, { method = "PUT", url = "https://bell.example/ring/bad" }, { method = "PUT", url = "https://bell.example/ring/end-bad" }, { method = "PUT", url = "https://bell.example/ring/lamp" }, { method = "PUT", url = "https://bell.example/ring/door" }]
+ordered = true

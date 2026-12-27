@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "lambdas made in a loop throw later with the values that their turns had"
+rules = ["R-8.3-1", "R-8.3-2", "R-8.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["0","bo10","cy20"]' }

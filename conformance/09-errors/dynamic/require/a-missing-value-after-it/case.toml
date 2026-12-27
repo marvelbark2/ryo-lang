@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "after a requirement that a value is there it is used as one that cannot be missing"
+rules = ["R-9.5-1", "R-5.12-T1-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["AL4","last name"]' }

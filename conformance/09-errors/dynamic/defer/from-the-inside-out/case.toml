@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an error that leaves three calls runs their deferred lines from the innermost outwards"
+rules = ["R-9.6-1", "R-9.6-2", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"up3 up2 up1 3"' }

@@ -9,7 +9,7 @@ type FieldError { field: str, code: str, message: str }
 error Invalid(errors: [FieldError]) -> 422
 error NotFound(what: str = "") -> 404
 error Late -> 503
-error Forbidden -> 403
+error Forbidden(message: str = "") -> 403
 opaque Request handle
 opaque Response handle
 opaque Regex handle
@@ -58,3 +58,23 @@ created<T>(value: T) -> Response
 prelude places
 
 put<T>(var xs: [T], x: T, at: int = xs.len()) -> int
+
+prelude abilities
+
+write_row(text: str) -> int waits effects db.write
+find_row(text: str) -> int waits effects db.read
+emit_event(text: str) -> int waits effects emit
+enqueue_job(text: str) -> int waits effects emit
+publish_text(text: str) -> int waits effects publish
+
+prelude held
+
+after_commit<T>(body: () -> T)
+
+prelude json
+
+decode<T>(text: str, t: type<T>) -> T throws Invalid waits
+
+prelude lines
+
+lines_of(text: str) -> stream<str>

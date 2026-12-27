@@ -1,0 +1,11 @@
+kind = "script"
+title = "work that cannot be done now answers 503, with the header for a later try only if a time was given"
+rules = ["R-9.2-T1-12", "R-13.4-T1-8", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "GET", target = "/ferry/soon" }
+expect = { status = 503, headers_include = [["retry-after", "20"]], body = { json = '{"type":"urn:ryo:error:unavailable","title":"unavailable","status":503,"instance":"urn:ryo:request:{{*}}","retry_after":"PT20S"}' } }
+
+[[step]]
+request = { method = "GET", target = "/ferry/someday" }
+expect = { status = 503, headers_absent = ["retry-after"], body = { json = '{"type":"urn:ryo:error:unavailable","title":"unavailable","status":503,"instance":"urn:ryo:request:{{*}}"}' } }

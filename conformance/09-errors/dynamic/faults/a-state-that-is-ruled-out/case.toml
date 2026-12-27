@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "to write a header that belongs to the server is a fault of the program"
+rules = ["R-9.3-T1-11", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["x-berth is free","content-length: internal"]' }

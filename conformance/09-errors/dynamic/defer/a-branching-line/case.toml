@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a deferred if looks at its condition at the exit and not where it stands"
+rules = ["R-9.6-3", "R-9.6-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"receipt reminder shipped shipped"' }

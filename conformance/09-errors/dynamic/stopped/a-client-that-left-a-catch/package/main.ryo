@@ -1,0 +1,33 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+fn pump(out: Sink<int>) -> void {
+  defer note("pump")
+  out.send(1)
+  note("sent")
+  sleep(1h)
+}
+
+post "/feed" with { public: true, transaction: false } {
+  stream(int) { out =>
+    defer note("tap")
+    pump(out) catch {
+      Fault => note("fault")
+      _     => note("caught")
+    }
+    note("over")
+  }
+}
+
+pub fn begun() -> str {
+  wait_for("sent")
+  seen.get()
+}
+
+pub fn ended() -> str {
+  wait_for("tap")
+  seen.get()
+}

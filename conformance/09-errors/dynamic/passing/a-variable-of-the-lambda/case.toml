@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a variable that a lambda declares for itself starts anew after a call that threw"
+rules = ["R-8.3-4", "R-8.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[9,-13,3]' }

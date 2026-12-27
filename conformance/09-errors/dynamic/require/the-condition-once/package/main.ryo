@@ -1,0 +1,21 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn in_stock(part: str, there: bool) -> bool {
+  note(part)
+  there
+}
+
+fn build(wood: bool, nails: bool) -> str {
+  require in_stock("wood", wood) && in_stock("nails", nails) else "parts are missing"
+  "built"
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = build(true, true)
+  let b = build(false, true) catch _ => "none"
+  let c = build(true, false) catch _ => "none"
+  "{seen.get()}{a} {b} {c}"
+}

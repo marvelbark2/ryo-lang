@@ -1,0 +1,13 @@
+error Blunt(knife: int) -> 409
+
+fn cut(n: int) -> str {
+  if n == 3 { throw Blunt(knife: n) }
+  "slice{n}"
+}
+
+pub fn outcome() -> [str] {
+  var slices = ["bread"]
+  { for n in 1..5 { slices.push(cut(n)) } } catch { Blunt(knife) => slices.push("knife{knife}") }
+  slices.push("done")
+  slices
+}

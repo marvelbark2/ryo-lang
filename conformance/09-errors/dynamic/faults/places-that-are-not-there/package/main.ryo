@@ -1,0 +1,27 @@
+fn pair(xs: [int]) -> int {
+  let [a, b] = xs
+  a * b
+}
+
+fn head(xs: [int]) -> int {
+  let [a, ...rest] = xs
+  a + rest.len()
+}
+
+fn try(kind: int, xs: [int]) -> int {
+  match kind {
+    1 => xs[3]
+    2 => xs[1..3].len()
+    3 => pair(xs)
+    _ => head(xs)
+  }
+}
+
+fn told(kind: int, xs: [int]) -> str { str(try(kind, xs)) catch { Fault(name) => name } }
+
+pub fn outcome() -> [str] {
+  [
+    told(1, [4, 5, 6]), told(2, [4, 5, 6]), told(3, [4, 5, 6]), told(4, []),
+    told(2, [4, 5, 6, 7]), told(3, [4, 5]), told(4, [4, 5, 6]),
+  ]
+}

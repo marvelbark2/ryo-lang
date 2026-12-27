@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a map literal evaluates key and value in turn until one throws"
+rules = ["R-7.1-1", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"n north w west 0"' }

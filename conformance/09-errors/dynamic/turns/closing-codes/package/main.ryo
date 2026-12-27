@@ -1,0 +1,9 @@
+fn enter(word: str) -> void {
+  require word != "invalid" else "say something else"
+  require word != "stranger" else Unauthorized()
+  require word != "forbidden" else Forbidden("not here")
+  require word != "conflict" else Conflict(message: "one at a time")
+  expect(word != "fault")
+}
+
+ws "/gate" (conn: Socket<str, str>) with { public: true } { conn.each { word => enter(word) } }

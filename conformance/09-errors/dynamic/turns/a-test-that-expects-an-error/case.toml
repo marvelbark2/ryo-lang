@@ -1,0 +1,8 @@
+kind = "accept"
+title = "a block that must throw gives the error for a closer look, and fails the test if it ends well or throws another"
+rules = ["R-29.6-T2-3", "R-9.7-T1-6"]
+
+[expect.tests]
+"the error is there to be read" = "pass"
+"the block ends well" = "expectation"
+"another error" = "fail"

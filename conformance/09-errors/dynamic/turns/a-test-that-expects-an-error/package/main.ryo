@@ -1,0 +1,16 @@
+error Spent(coins: int) -> 402
+
+fn pay(coins: int) -> void {
+  if coins > 9 { throw Spent(coins: coins) }
+  if coins < 0 { throw NotFound("purse") }
+}
+
+test "the error is there to be read" {
+  let spent = expect_throws(Spent) { pay(12) }
+  expect_eq(spent.coins, 12)
+  expect_eq(spent.status, 402)
+}
+
+test "the block ends well" { expect_throws(Spent) { pay(3) } }
+
+test "another error" { expect_throws(Spent) { pay(-1) } }

@@ -1,0 +1,10 @@
+error Sunk(message: str) -> 409
+
+let boats = ["tug", "ferry"]
+
+fn Trouble(error: Error) -> html { <h1>{error.status} {error.name}: {error.message}</h1> }
+
+get "/dock/{n}" (n: int) with { public: true, error_page: Trouble } {
+  if n == 1 { throw Sunk("at the pier") }
+  boats[n]
+}

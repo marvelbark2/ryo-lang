@@ -1,0 +1,12 @@
+error Muted() -> 409
+
+fn horn(works: bool) -> () -> str {
+  let blow = (() => if works { "toot" } else { throw Muted() }) catch _ => () => "at the making"
+  blow
+}
+
+pub fn outcome() -> [str] {
+  let good = horn(true)
+  let bad = horn(false)
+  [good() catch _ => "at the call", bad() catch _ => "at the call"]
+}

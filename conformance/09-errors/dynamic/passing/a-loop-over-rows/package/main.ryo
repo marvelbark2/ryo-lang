@@ -1,0 +1,21 @@
+error Faded(number: int) -> 409
+
+table Print { number: int key, sharp: bool }
+
+fn look() -> int {
+  var sum = 0
+  for print in Print.order_by(p => p.number) {
+    if !print.sharp { throw Faded(number: print.number * 100 + sum) }
+    sum += print.number
+  }
+  sum
+}
+
+pub fn outcome() -> [int] {
+  Print.insert({ number: 5, sharp: true })
+  Print.insert({ number: 3, sharp: true })
+  let whole = look()
+  Print.insert({ number: 7, sharp: false })
+  Print.insert({ number: 9, sharp: false })
+  [whole, look() catch { Faded(number) => number }]
+}

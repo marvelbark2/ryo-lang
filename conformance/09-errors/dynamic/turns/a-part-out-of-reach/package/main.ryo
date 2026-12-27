@@ -1,0 +1,14 @@
+error Early() -> 409
+
+fn Part(n: int) -> html {
+  if n > 1 { throw Early() }
+  <i>{n}</i>
+}
+
+fn at_once() -> html { <main><Part n={2} /></main> }
+
+fn later() -> html { <main><Deferred of={Part} n={2} fallback={<b>replaced</b>} /></main> }
+
+get "/now" with { public: true } { at_once() catch _ => <p>caught</p> }
+
+get "/later" with { public: true } { later() catch _ => <p>caught</p> }

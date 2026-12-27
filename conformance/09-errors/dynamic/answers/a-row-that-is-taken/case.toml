@@ -1,0 +1,20 @@
+kind = "script"
+title = "a second row with a value that must be unique is a conflict that names the field, answered or caught"
+rules = ["R-9.2-6", "R-9.2-T1-6", "R-9.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/pegs/plain/oak" }
+expect = { status = 200, body = { json = '"hung"' } }
+
+[[step]]
+request = { method = "POST", target = "/pegs/plain/oak" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:conflict","title":"conflict","status":409,{{*}}"instance":"urn:ryo:request:{{*}}","field":"wood"}' } }
+
+[[step]]
+request = { method = "POST", target = "/pegs/caught/oak" }
+expect = { status = 200, body = { json = '"wood is taken"' } }
+
+[[step]]
+request = { method = "POST", target = "/pegs/caught/elm" }
+expect = { status = 200, body = { json = '"hung"' } }

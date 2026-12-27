@@ -1,0 +1,5 @@
+get "/tide/{state}" (state: str) with { public: true } {
+  if state == "busy" { throw Upstream("harbour", upstream_status: 503, message: "the harbour is busy") }
+  if state == "silent" { throw Upstream("harbour") }
+  state
+}

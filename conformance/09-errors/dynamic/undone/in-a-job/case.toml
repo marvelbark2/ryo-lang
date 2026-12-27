@@ -1,0 +1,14 @@
+kind = "script"
+title = "in the attempt of a job a caught error undoes its operand, and the attempt succeeds with the rest"
+rules = ["R-19.5-1", "R-19.2-2", "R-19.2-T1-4"]
+needs = ["database"]
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }, { name = "arm" }] }

@@ -1,0 +1,18 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn attempt() -> str {
+  write("inside")
+  throw Broken(at: "inside")
+}
+
+post "/run" with { public: true } {
+  write("before")
+  attempt() catch {
+    Broken if Step.count() == 2 => "still there"
+    Broken if Step.count() == 1 => "undone by then"
+  }
+}

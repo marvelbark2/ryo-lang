@@ -1,0 +1,11 @@
+kind = "script"
+title = "a program may refuse a body for its size or its kind, with the limit or the kind as a field"
+rules = ["R-9.2-T1-7", "R-9.2-T1-8", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "POST", target = "/songs/long" }
+expect = { status = 413, body = { json = '{"type":"urn:ryo:error:payload_too_large","title":"payload too large","status":413,"instance":"urn:ryo:request:{{*}}","limit":4096}' } }
+
+[[step]]
+request = { method = "POST", target = "/songs/flac" }
+expect = { status = 415, body = { json = '{"type":"urn:ryo:error:unsupported_media_type","title":"unsupported media type","status":415,"instance":"urn:ryo:request:{{*}}","media":"audio/flac"}' } }

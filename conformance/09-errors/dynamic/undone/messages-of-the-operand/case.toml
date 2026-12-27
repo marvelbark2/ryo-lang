@@ -1,0 +1,11 @@
+kind = "script"
+title = "a message that the operand published reaches nobody, and those from around it are published"
+rules = ["R-19.5-1", "R-19.1-2", "R-16.6-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"arm"' } }
+
+[[step]]
+expect_published = [{ message = '"one"' }, { message = '"three"' }, { message = '"four"' }]

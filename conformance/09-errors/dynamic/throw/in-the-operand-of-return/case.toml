@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a return whose value throws hands over the error and no value"
+rules = ["R-7.10-1", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"dry 3 -6 0"' }

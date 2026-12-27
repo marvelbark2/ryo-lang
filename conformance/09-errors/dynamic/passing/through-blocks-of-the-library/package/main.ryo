@@ -1,0 +1,20 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Blocked(at: str) -> 409
+
+context place: str { "yard" }
+
+fn load() -> int {
+  note(place)
+  if place == "ramp" { throw Blocked(at: place) }
+  1
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let traced = trace("loading") { with_context(place: "ramp") { load() } } catch { Blocked(at) => at.len() }
+  let plain = load()
+  "{seen.get()}{traced} {plain}"
+}

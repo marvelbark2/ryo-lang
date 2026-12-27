@@ -1,0 +1,18 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Overdrawn(by: int) -> 409
+
+fn draw(balance: int, sum: int) -> int {
+  let rest = if sum <= balance { balance - sum } else { throw Overdrawn(by: sum - balance) }
+  note("rest{rest}")
+  rest
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let fine = draw(30, 10)
+  let bad = draw(30, 42) catch { Overdrawn(by) => -by }
+  "{seen.get()}{fine} {bad}"
+}

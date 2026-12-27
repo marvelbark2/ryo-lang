@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a deferred line that throws after a good end turns the result into its error, and the rest still run"
+rules = ["R-9.6-5", "R-9.6-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"table wash2 lights table wash5 lights 2 -5"' }

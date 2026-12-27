@@ -1,0 +1,19 @@
+error Tripped(at: int) -> 409
+
+fn hurdle(n: int) -> int {
+  if n == 3 { throw Tripped(at: n) }
+  n
+}
+
+pub fn outcome() -> str {
+  var cleared = 0
+  var last = ""
+  let fell = {
+    for n in 1..5 {
+      cleared += hurdle(n)
+      last = "hurdle {n}"
+    }
+    0
+  } catch { Tripped(at) => at }
+  "{cleared} {last} {fell}"
+}

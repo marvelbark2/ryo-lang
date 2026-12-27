@@ -1,0 +1,79 @@
+kind = "vectors"
+title = "an error of the function that a list function is given comes out of the call with its fields"
+rules = ["R-8.4-2", "R-9.2-2"]
+issues = ["SFI-72"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "map"
+input = { text = 'map' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "flat_map"
+input = { text = 'flat_map' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "filter"
+input = { text = 'filter' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "count"
+input = { text = 'count' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "fold"
+input = { text = 'fold' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "sum_of"
+input = { text = 'sum_of' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "max_by"
+input = { text = 'max_by' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "sorted_by"
+input = { text = 'sorted_by' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "group_by"
+input = { text = 'group_by' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "index_by"
+input = { text = 'index_by' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "every"
+input = { text = 'every' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }
+
+[[vector]]
+name = "find"
+input = { text = 'find' }
+throws = "Odd"
+error = { json = '{"type":"urn:ryo:error:odd","title":"odd","status":409,"at":7}' }

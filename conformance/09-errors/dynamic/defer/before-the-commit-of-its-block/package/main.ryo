@@ -1,0 +1,22 @@
+error Dropped() -> 409
+error Jammed() -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn finish(crate: str) -> void {
+  write("{crate} deferred")
+  if crate == "jammed" { throw Jammed() }
+}
+
+post "/crates/{crate}" (crate: str) with { public: true, transaction: false } {
+  let told = transaction {
+    defer finish(crate)
+    write("{crate} inside")
+    if crate == "broken" { throw Dropped() }
+    crate
+  } catch e => "caught {e.name}"
+  write("{crate} after")
+  told
+}

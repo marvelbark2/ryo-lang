@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "calls that go too deep end in a fault, after which the program can call on as before"
+rules = ["R-9.3-T1-9", "R-8.1-5", "R-9.4-3", "R-1.4-T1-4"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["500","stack_overflow","600"]' }

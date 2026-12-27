@@ -1,0 +1,4 @@
+get "/maps/{n}" (n: int) with { cache: cache.public(max_age: 60s), public: true } {
+  if n == 9 { throw NotFound("map") }
+  "map {n}"
+}

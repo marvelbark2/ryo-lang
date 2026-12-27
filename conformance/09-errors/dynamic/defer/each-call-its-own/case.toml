@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a function called in a loop runs its deferred line at the end of each call"
+rules = ["R-9.6-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"press1 ink1 press2 ink2 press3 ink3 desk 12"' }

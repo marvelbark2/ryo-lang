@@ -1,0 +1,19 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn label(name: str) -> str {
+  note("label")
+  "tag-{name}"
+}
+
+fn post_off(name: str) -> void {
+  defer note(label(name))
+  note("pack")
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  post_off("oak")
+  seen.get()
+}

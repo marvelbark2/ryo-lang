@@ -1,0 +1,20 @@
+kind = "script"
+title = "each failed try of a block that is tried again is undone before the next one begins"
+rules = ["R-19.5-4", "R-26.8-T1-6"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "1" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "2" } }
+
+[[step]]
+stub = { method = "GET", url = "https://rates.example/latest", times = 1, status = 200, body = { json = "3" } }
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"rate 3 with 2 rows"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }, { name = "try 3" }] }

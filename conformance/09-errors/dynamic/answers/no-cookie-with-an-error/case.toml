@@ -1,0 +1,15 @@
+kind = "script"
+title = "a cookie set by a request that then fails is not sent with the answer"
+rules = ["R-13.3-4", "R-9.7-T1-1"]
+
+[[step]]
+request = { method = "GET", target = "/hats/1" }
+expect = { status = 200, headers_include = [["set-cookie", "hat=1{{*}}"]], body = { json = '"felt"' } }
+
+[[step]]
+request = { method = "GET", target = "/hats/0" }
+expect = { status = 409, headers_absent = ["set-cookie"], body = { json = '{"type":"urn:ryo:error:moths","title":"moths","status":409,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "GET", target = "/hats/5" }
+expect = { status = 500, headers_absent = ["set-cookie"], body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }

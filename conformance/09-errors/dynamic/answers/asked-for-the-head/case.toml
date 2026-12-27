@@ -1,0 +1,15 @@
+kind = "script"
+title = "a request for the head alone gets the status and the headers of the error and no document"
+rules = ["R-12.13-1", "R-13.6-T1-5"]
+
+[[step]]
+request = { method = "GET", target = "/maps/9" }
+expect = { status = 409, headers_include = [["content-type", "application/problem+json"]], body = { json = '{"type":"urn:ryo:error:torn","title":"torn","status":409,"instance":"urn:ryo:request:{{*}}","map":9}' } }
+
+[[step]]
+request = { method = "HEAD", target = "/maps/9" }
+expect = { status = 409, headers_include = [["content-type", "application/problem+json"]], body = { text = '' } }
+
+[[step]]
+request = { method = "HEAD", target = "/maps/0" }
+expect = { status = 500, headers_include = [["content-type", "application/problem+json"]], body = { text = '' } }

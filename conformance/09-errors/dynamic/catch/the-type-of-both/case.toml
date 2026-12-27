@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a whole number from the operand becomes a decimal where a handler gives a decimal"
+rules = ["R-9.4-4", "R-5.11-T2-4"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["2","0.5"]' }

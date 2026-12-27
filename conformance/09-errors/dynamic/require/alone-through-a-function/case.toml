@@ -1,0 +1,11 @@
+kind = "script"
+title = "a requirement alone may read the context through a function, and its error can be caught as one that forbids"
+rules = ["R-9.5-3", "R-9.4-2"]
+
+[[step]]
+request = { method = "GET", target = "/vault", headers = [["x-key", "round"]] }
+expect = { status = 200, body = { json = '"gold"' } }
+
+[[step]]
+request = { method = "GET", target = "/vault", headers = [["x-key", "square"]] }
+expect = { status = 200, body = { json = '"only a look"' } }

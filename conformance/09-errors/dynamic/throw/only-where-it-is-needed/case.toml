@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a throw on the right of a short operator happens only if the left side asks for it"
+rules = ["R-7.1-1", "R-9.2-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["false","thrown","true","thrown","4","thrown"]' }

@@ -1,0 +1,13 @@
+error Unpaid(sum: int) -> 402
+
+fn settle(sum: int) -> int {
+  if sum < 0 { throw Unpaid(sum: -sum) }
+  0
+}
+
+pub fn outcome() -> [int] {
+  let good = ["ada": 5, "bo": 6].map_values(settle)
+  let bad = ["ada": 5, "bo": -60].map_values(settle) catch { Unpaid(sum) => ["owed": sum] }
+  let few = ["ada": 5, "bo": -60].filter((name, sum) => name == "ada" || settle(sum) == 1) catch { Unpaid(sum) => ["owed": sum + 1] }
+  [good.len(), bad["owed"] ?? -1, few["owed"] ?? -1]
+}

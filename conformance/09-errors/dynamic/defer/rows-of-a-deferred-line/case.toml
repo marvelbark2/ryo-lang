@@ -1,0 +1,18 @@
+kind = "script"
+title = "what a deferred line of a handler writes is part of the same transaction, kept with a success and gone with an error"
+rules = ["R-9.6-1", "R-19.2-2", "R-9.7-T1-1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/visits/3" }
+expect = { status = 200, body = { json = '3' } }
+
+[[step]]
+expect_table = { table = "visit", rows = [{ step = "in 3" }, { step = "out 3" }] }
+
+[[step]]
+request = { method = "POST", target = "/visits/0" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:nobody","title":"nobody","status":409,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_table = { table = "visit", rows = [{ step = "in 3" }, { step = "out 3" }] }

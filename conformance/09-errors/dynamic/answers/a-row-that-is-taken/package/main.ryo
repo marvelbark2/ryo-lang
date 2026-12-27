@@ -1,0 +1,15 @@
+table Peg {
+  number: int
+  wood: str unique
+}
+
+fn hang(wood: str) -> str {
+  Peg.insert({ number: wood.len(), wood: wood })
+  "hung"
+}
+
+post "/pegs/plain/{wood}" (wood: str) with { public: true } { hang(wood) }
+
+post "/pegs/caught/{wood}" (wood: str) with { public: true } {
+  hang(wood) catch { Conflict(field) => "{field ?? "?"} is taken" }
+}

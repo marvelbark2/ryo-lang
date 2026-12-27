@@ -1,0 +1,15 @@
+kind = "script"
+title = "a browser that is not signed in is sent to the page for it, with the way back if it only wanted to read"
+rules = ["R-13.6-T1-1", "R-9.2-T1-2"]
+
+[[step]]
+request = { method = "GET", target = "/diary?day=4", headers = [["accept", "text/html"]] }
+expect = { status = 303, headers_include = [["location", "/door?return_to={{*}}diary{{*}}day{{*}}4"]] }
+
+[[step]]
+request = { method = "POST", target = "/diary", headers = [["accept", "text/html"]] }
+expect = { status = 303, headers_include = [["location", "/door"]] }
+
+[[step]]
+request = { method = "GET", target = "/diary?day=4", headers = [["accept", "application/json"]] }
+expect = { status = 401, headers_absent = ["location"] }

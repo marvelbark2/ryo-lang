@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn pick(at: int) -> int {
+  defer note("lid")
+  defer note("hand")
+  let got = [3, 4][at]
+  note("got")
+  got
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let good = pick(1)
+  let bad = pick(2) catch {
+    Fault => {
+      note("arm")
+      0
+    }
+  }
+  "{seen.get()}{good} {bad}"
+}

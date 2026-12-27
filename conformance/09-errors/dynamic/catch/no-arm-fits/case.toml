@@ -1,0 +1,17 @@
+kind = "vectors"
+title = "arms that fit neither by type nor by field let the error go on as it was"
+rules = ["R-9.4-2", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the row that an arm names"
+input = { text = '7' }
+returns = { json = '2' }
+
+[[vector]]
+name = "another row"
+input = { text = '8' }
+throws = "Overbooked"
+error = { json = '{"type":"urn:ryo:error:overbooked","title":"overbooked","status":409,"row":8,"seats":2}' }

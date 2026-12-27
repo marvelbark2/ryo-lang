@@ -1,0 +1,11 @@
+kind = "script"
+title = "a result that JSON cannot hold ends the request like any other fault"
+rules = ["R-9.3-T1-6", "R-13.6-2", "R-12.5-9"]
+
+[[step]]
+request = { method = "GET", target = "/count/3" }
+expect = { status = 200, body = { json = '{"count":3}' } }
+
+[[step]]
+request = { method = "GET", target = "/count/9007199254740992" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }

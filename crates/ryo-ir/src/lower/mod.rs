@@ -17,7 +17,7 @@
 //! | Module | Lowers |
 //! |---|---|
 //! | [`expr`], [`flow`], [`call`] | every node that is not in the next rows |
-//! | [`fail`] | `throw`, `catch`, `require`, `defer`: see there for the seam |
+//! | [`fail`] | `throw`, `catch`, `require`, `defer`: see there for who calls it where |
 //! | [`data`] | statements |
 //! | [`web`], [`markup`] | what only routes and markup have |
 //!
@@ -28,10 +28,11 @@
 //! and the rest of the image are written. Tasks with plans of their own add
 //! these between the two, when each function has its number.
 //!
-//! [`fail`] calls four functions of the other modules and no more:
-//! `expr::value`; `expr::unused`, for an expression whose value nobody wants;
-//! `flow::condition`, with the block for each answer; and `flow::arms`, for the
-//! arms of a `match`, which those of a `catch` are too.
+//! Who lowers a node of its own kind has four ways to lower what is in it, and
+//! needs no other: `expr::value`; `expr::unused`, for an expression whose value
+//! nobody wants; `flow::condition`, with the block for each answer; and
+//! `flow::choose::arms`, for the arms of a `match`, which those of a `catch` are
+//! too.
 
 pub mod call;
 pub mod data;
@@ -81,7 +82,7 @@ pub struct Lowering<'a, 'p> {
     /// the builder and puts a `fault internal` wherever a body is missing.
     pub missing: Vec<Missing>,
     /// What [`call`] and [`expr`] keep for the whole program.
-    pub made: call::Made,
+    pub made: call::Made<'a, 'p>,
 }
 
 /// Something that is not lowered yet.
@@ -108,8 +109,8 @@ pub struct Cx<'c, 'a, 'p> {
     pub func: FuncBuilder,
     /// Where the locals are.
     pub locals: HashMap<LocalId, Reg>,
-    /// The handler around the code that comes next. Only [`fail`] changes it,
-    /// together with [`FuncBuilder::protect`].
+    /// The handler around the code that comes next. Only `Cx::guard` changes
+    /// it, together with [`FuncBuilder::protect`].
     pub handler: Option<HandlerId>,
     /// What [`fail`] keeps for the function.
     pub defers: fail::Defers,

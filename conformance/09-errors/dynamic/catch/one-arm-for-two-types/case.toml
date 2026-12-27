@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an arm with two error types takes either and binds the field that both have"
+rules = ["R-9.4-2", "R-7.9-T1-11"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["in at 38","in at -5","umbrella","out"]' }

@@ -1,0 +1,19 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Bottom(depth: int) -> 409
+
+fn dive(depth: int) -> int {
+  defer note("up{depth}")
+  if depth == 3 { throw Bottom(depth: depth) }
+  let got = dive(depth + 1)
+  note("never")
+  got
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = dive(1) catch { Bottom(depth) => depth }
+  "{seen.get()}{got}"
+}

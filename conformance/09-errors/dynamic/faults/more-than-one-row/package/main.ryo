@@ -1,0 +1,21 @@
+table Lamp { place: str, watts: int }
+
+fn only(place: str) -> int { Lamp.where(place: place).one().watts }
+
+test "none, one and two" {
+  let told = (place: str) => str(only(place)) catch {
+    NotFound    => "none"
+    Fault(name) => name
+  }
+  expect_eq(told("hall"), "none")
+  Lamp.insert({ place: "hall", watts: 40 })
+  expect_eq(told("hall"), "40")
+  Lamp.insert({ place: "hall", watts: 60 })
+  expect_eq(told("hall"), "not_unique")
+}
+
+test "two, with a handler for errors" {
+  Lamp.insert({ place: "hall", watts: 40 })
+  Lamp.insert({ place: "hall", watts: 60 })
+  expect_eq(only("hall") catch _ => 0, -1)
+}

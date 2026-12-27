@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a fault of a deferred line after a good end goes on as a fault, past a handler for errors"
+rules = ["R-9.6-5", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "three doors"
+input = { text = '4,5,6' }
+returns = { json = '"closing door6 3"' }
+
+[[vector]]
+name = "two doors"
+input = { text = '4,5' }
+faults = "index"

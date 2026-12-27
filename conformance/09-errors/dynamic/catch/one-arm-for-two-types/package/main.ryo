@@ -1,0 +1,19 @@
+error TooHot(degrees: int) -> 409
+error TooCold(degrees: int, wind: int) -> 409
+error Raining() -> 409
+
+fn outside(degrees: int) -> str {
+  if degrees > 35 { throw TooHot(degrees: degrees) }
+  if degrees < 0 { throw TooCold(degrees: degrees, wind: 6) }
+  if degrees == 9 { throw Raining() }
+  "out"
+}
+
+fn plan(reading: int) -> str {
+  outside(reading) catch {
+    TooHot(degrees) | TooCold(degrees) => "in at {degrees}"
+    Raining                            => "umbrella"
+  }
+}
+
+pub fn outcome() -> [str] { [plan(38), plan(-5), plan(9), plan(20)] }

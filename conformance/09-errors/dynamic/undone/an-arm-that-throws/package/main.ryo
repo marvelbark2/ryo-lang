@@ -1,0 +1,30 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn inner() -> void {
+  write("inner")
+  throw Broken(at: "inner")
+}
+
+fn outer() -> void {
+  write("outer")
+  inner() catch _ => {
+    write("inner arm")
+    throw Broken(at: "arm")
+  }
+}
+
+post "/run" with { public: true } {
+  write("start")
+  var from = ""
+  outer() catch {
+    Broken(at) => {
+      write("outer arm")
+      from = at
+    }
+  }
+  "from {from}"
+}

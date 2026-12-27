@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an argument that throws keeps the defaults of the other parameters from being evaluated"
+rules = ["R-7.1-2", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"next tariff 0 21"' }

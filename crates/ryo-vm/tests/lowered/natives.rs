@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
+use ryo_rt::abi::testing::TestJob;
 use ryo_rt::abi::{
-    CallArg, Called, Callee, Completion, Failure, Item, NativeCx, NativeFn, Owned, Param,
-    ResultShape, Results, Status, TypeArg, Value, ValueOf,
+    Args, CallArg, Called, Callee, Completion, Effect, Failure, Item, NativeCx, NativeFn, Owned,
+    Param, ResultShape, Results, Status, TypeArg, Value, ValueOf,
 };
 use ryo_rt::coll::{ListMut, MapRef, list_get, list_get_owned, list_with_capacity};
 use ryo_rt::layout::{Scalar, ScalarKind, Slot};
@@ -295,7 +296,38 @@ native! {
     }
 }
 
-pub static NATIVES: [Record; 17] = [
+/// Records what is given, and gives its length: what stands for a statement, an
+/// event, a job and a message.
+fn record<'r>(cx: &mut NativeCx<'_, 'r>, args: &Args<'_, 'r>, out: &mut Results<'_, 'r>) -> Status {
+    let text = args.val(0).unwrap().str().unwrap();
+    out.put_int(text.chars().count() as i64).unwrap();
+    let Ok(effects) = cx.held_effects() else {
+        // There is no transaction.
+        return Status::Done;
+    };
+    match effects.record(Effect::WithCommit(Box::new(TestJob(text.into())))) {
+        Ok(_) => Status::Done,
+        Err(fault) => cx.fail(Failure::Fault(fault)),
+    }
+}
+
+native! {
+    WriteRow(&[REF]) -> ResultShape::Value(INT), |cx, args, out| record(cx, args, out)
+}
+
+native! {
+    EmitEvent(&[REF]) -> ResultShape::Value(INT), |cx, args, out| record(cx, args, out)
+}
+
+native! {
+    EnqueueJob(&[REF]) -> ResultShape::Value(INT), |cx, args, out| record(cx, args, out)
+}
+
+native! {
+    PublishText(&[REF]) -> ResultShape::Value(INT), |cx, args, out| record(cx, args, out)
+}
+
+pub static NATIVES: [Record; 21] = [
     Record::new(NativeFn::new::<LenOfText>("t_len"), false),
     Record::new(NativeFn::new::<LenOfList>("t_len_2"), false),
     Record::new(NativeFn::new::<LenOfMap>("t_len_3"), false),
@@ -313,4 +345,8 @@ pub static NATIVES: [Record; 17] = [
     Record::new(NativeFn::new::<Shown>("t_shown"), false),
     Record::new(NativeFn::new::<Pause>("t_pause"), true),
     Record::new(NativeFn::new::<Fetch>("t_fetch"), true),
+    Record::new(NativeFn::new::<WriteRow>("t_write_row"), true),
+    Record::new(NativeFn::new::<EmitEvent>("t_emit_event"), true),
+    Record::new(NativeFn::new::<EnqueueJob>("t_enqueue_job"), true),
+    Record::new(NativeFn::new::<PublishText>("t_publish_text"), true),
 ];

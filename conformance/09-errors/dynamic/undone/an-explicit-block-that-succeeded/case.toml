@@ -1,0 +1,11 @@
+kind = "script"
+title = "a block of its own that ended well is undone all the same when the operand around it fails"
+rules = ["R-19.5-1", "R-19.5-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"later"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }] }

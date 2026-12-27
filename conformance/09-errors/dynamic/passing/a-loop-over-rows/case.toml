@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an error thrown at one row ends a loop over a query, with the rows before it already dealt with"
+rules = ["R-7.7-T1-5", "R-9.2-2"]
+needs = ["database"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[8,708]' }

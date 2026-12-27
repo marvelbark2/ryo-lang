@@ -1,0 +1,28 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+error Other() -> 410
+
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+fn inner() -> str {
+  write("inner")
+  write("inner too")
+  throw Broken(at: "inner")
+}
+
+fn outer() -> str {
+  defer bell.ring("{Step.count()}")
+  write("outer")
+  inner() catch { Other => "other" }
+}
+
+post "/run" with { public: true } {
+  write("start")
+  outer() catch { Broken => "arm" }
+}

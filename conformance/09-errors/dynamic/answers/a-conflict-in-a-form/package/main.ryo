@@ -1,0 +1,10 @@
+type Claim { name: str, taken: bool }
+
+fn Again(claim: Form<Claim>) -> html { <p>{for e in claim.field_errors() { <>{e.field}</> }} of {claim.value("name")}</p> }
+
+fn Trouble(error: Error) -> html { <h1>{error.status}</h1> }
+
+post "/names" (claim: Claim) with { public: true, invalid: Again, error_page: Trouble } {
+  if claim.taken { throw Conflict(field: "name") }
+  throw Conflict()
+}

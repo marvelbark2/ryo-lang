@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an arm finds the fields of an error by name, in any order and under new names"
+rules = ["R-9.4-2", "R-7.9-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"N7 25 3"' }

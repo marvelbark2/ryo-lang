@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "each turn of a loop that comes to the line registers it once, with the names of that turn"
+rules = ["R-9.6-2", "R-9.6-3", "R-7.7-4", "R-7.7-T1-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"ring1 ring3 back door4 door3 door1 3"' }

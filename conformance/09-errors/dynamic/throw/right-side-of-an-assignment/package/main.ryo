@@ -1,0 +1,16 @@
+error Frozen() -> 409
+
+fn thaw(cold: bool) -> int {
+  if cold { throw Frozen() }
+  50
+}
+
+pub fn outcome() -> [int] {
+  var level = 7
+  { level = thaw(true) } catch _ => {}
+  let after_plain = level
+  { level += thaw(true) } catch _ => {}
+  let after_added = level
+  { level = thaw(false) } catch _ => {}
+  [after_plain, after_added, level]
+}

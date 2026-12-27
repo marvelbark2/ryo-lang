@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a deferred line may catch its own error, and what is on its way out does not reach that catch"
+rules = ["R-9.6-1", "R-9.6-5", "R-9.4-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"side caught-Side side side caught-Side done Main Main"' }

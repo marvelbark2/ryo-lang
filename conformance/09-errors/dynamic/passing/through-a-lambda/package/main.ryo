@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Wilted(pot: int) -> 409
+
+fn with_each(pots: [int], f: (int) -> int) -> int {
+  var sum = 0
+  for pot in pots {
+    let got = f(pot) catch { Wilted(pot: 2) => 1000 }
+    sum += got
+    note("pot{pot}")
+  }
+  sum
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let water = (pot: int) => if pot % 2 == 0 { throw Wilted(pot: pot) } else { pot }
+  let some = with_each([1, 2, 3], water)
+  let none = with_each([5, 4, 7], water) catch { Wilted(pot) => -pot }
+  "{seen.get()}{some} {none}"
+}

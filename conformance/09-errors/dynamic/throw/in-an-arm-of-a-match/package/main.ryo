@@ -1,0 +1,25 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+enum Lane { left, middle, right }
+
+error Closed(lane: str) -> 409
+
+fn toll(lane: Lane) -> int {
+  let price = match lane {
+    .left   => 5
+    .middle => throw Closed(lane: "middle")
+    .right  => 9
+  }
+  note("priced")
+  price
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let left = toll(.left)
+  let middle = toll(.middle) catch { Closed(lane) => lane.len() }
+  let right = toll(.right)
+  "{seen.get()}{left} {middle} {right}"
+}

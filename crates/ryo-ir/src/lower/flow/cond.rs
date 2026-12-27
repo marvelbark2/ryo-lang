@@ -33,39 +33,17 @@ use ryo_sema::hir::{ExprId, ExprKind, LiteralKind, LocalId, LogicOp, UnaryOp, Wi
 use ryo_sema::ty::{Ty, TyKind};
 
 /// Where an `&&` goes on whose left side holds and whose right side does not.
-/// There the names of the left side end. If it is itself the left side of
-/// another, that one ends only what came after it, and then goes this way.
+/// There what the names of the left side hold is released. If it is itself the
+/// left side of another, that one releases only what came after it, and then goes
+/// this way.
 #[derive(Debug, Clone, Copy)]
 pub struct Failed {
     /// The `&&`.
     of: ExprId,
-    /// Its right side, whose names are not ended here.
-    right: ExprId,
     /// The first block of the way.
     first: BlockId,
     /// What is full there.
     full: Mark,
-    /// How many names the scope has there.
-    names: usize,
-}
-
-impl Cx<'_, '_, '_> {
-    /// How many names the innermost scope has.
-    fn names(&self) -> usize {
-        self.state.scopes.last().map_or(0, Vec::len)
-    }
-
-    /// Ends the names of the innermost scope from one on, and releases what is
-    /// full above the mark.
-    fn end_names(&mut self, from: usize, mark: Mark) {
-        if let Some(scope) = self.state.scopes.last_mut() {
-            let gone = scope.split_off(from.min(scope.len()));
-            if !gone.is_empty() {
-                self.end_scope(&gone);
-            }
-        }
-        self.settle(mark);
-    }
 }
 
 pub(in crate::lower) async fn condition(
@@ -82,12 +60,11 @@ pub(in crate::lower) async fn condition(
             operand,
         } => {
             if f.cx().state.facts.has_names(*operand) {
-                let from = f.cx().names();
                 let met = f.cx().func.block();
                 f.condition(*operand, met, yes).await;
                 let mut cx = f.cx();
                 cx.func.start(met);
-                cx.end_names(from, mark);
+                cx.settle(mark);
                 cx.jump(no);
             } else {
                 f.condition(*operand, no, yes).await;
@@ -98,7 +75,6 @@ pub(in crate::lower) async fn condition(
             left,
             right,
         } => {
-            let from = f.cx().names();
             let on = f.cx().func.block();
             f.condition(*left, on, no).await;
             let failed = {
@@ -106,29 +82,15 @@ pub(in crate::lower) async fn condition(
                 let cx = &mut **cx;
                 // What is new since the last of a chain, and where that goes on.
                 let last = cx.state.failed.take().filter(|last| last.of == *left);
-                let (new, names, base, next) = match last {
-                    Some(last) => (last.right, last.names, last.full, last.first),
-                    None => (*left, from, mark, no),
-                };
+                let (base, next) = last.map_or((mark, no), |last| (last.full, last.first));
                 let way = Way::failed(cx, base, next);
                 way.write(cx);
-                let mut failed = Failed {
+                cx.func.start(on);
+                Failed {
                     of: expr,
-                    right: *right,
                     first: way.first(),
                     full: cx.mark(),
-                    names: cx.names(),
-                };
-                if cx.state.facts.has_kept_names(new) {
-                    let scope = cx.state.scopes.last();
-                    let ended = scope.map(|scope| scope[names..].to_vec());
-                    failed.first = cx.func.block();
-                    cx.func.start(failed.first);
-                    cx.end_scope(&ended.unwrap_or_default());
-                    cx.jump(way.first());
                 }
-                cx.func.start(on);
-                failed
             };
             f.condition(*right, yes, failed.first).await;
             f.cx().state.failed = Some(failed);
@@ -155,7 +117,7 @@ pub(in crate::lower) async fn condition(
                 cx.hold(value);
             }
             let (full, held) = (cx.mark(), cx.regs_above(mark));
-            let mut names = Names::of(cx, &[*pat], value, false);
+            let mut names = Names::of(cx, &[*pat], value, false, false);
             if full == mark {
                 names.fail_to(no);
             }
@@ -224,12 +186,11 @@ async fn side(f: Fx<'_, '_, '_, '_, '_>, expr: ExprId, yes: BlockId, no: BlockId
         f.condition(expr, yes, no).await;
         return;
     }
-    let from = f.cx().names();
     let met = f.cx().func.block();
     f.condition(expr, met, no).await;
     let mut cx = f.cx();
     cx.func.start(met);
-    cx.end_names(from, mark);
+    cx.settle(mark);
     cx.jump(yes);
 }
 
@@ -245,11 +206,9 @@ pub(in crate::lower) async fn as_bool(f: Fx<'_, '_, '_, '_, '_>, expr: ExprId) -
             cx.func.block(),
         )
     };
-    f.cx().open_scope();
     f.condition(expr, yes, no).await;
     let mut cx = f.cx();
     cx.func.start(yes);
-    cx.close_scope();
     cx.settle(mark);
     for (block, value) in [(yes, true), (no, false)] {
         if block == no {
@@ -284,7 +243,6 @@ pub(in crate::lower) async fn logic(
             cx.func.block(),
         )
     };
-    f.cx().open_scope();
     f.condition(left, yes, no).await;
     if op == LogicOp::And {
         f.cx().func.start(yes);
@@ -293,7 +251,6 @@ pub(in crate::lower) async fn logic(
         if let Some(value) = value {
             cx.put(dst, value);
         }
-        cx.close_scope();
         cx.settle(mark);
         cx.jump(join);
         cx.func.start(no);
@@ -303,7 +260,6 @@ pub(in crate::lower) async fn logic(
     } else {
         let mut cx = f.cx();
         cx.func.start(yes);
-        cx.close_scope();
         cx.settle(mark);
         let value = cx.bool(true);
         cx.put(dst, value);
@@ -394,7 +350,6 @@ pub(in crate::lower) async fn safe(
         let is = null_test(cx, value);
         cx.branch(is, none, some);
         cx.func.start(some);
-        cx.open_scope();
         let part = unwrapped(cx, value, span);
         cx.name(receiver, part);
         (dst, none, join, cx.mark())
@@ -409,7 +364,6 @@ pub(in crate::lower) async fn safe(
             wrap(cx, dst, found);
         }
     }
-    cx.close_scope();
     cx.settle(full);
     cx.release_down_to(mark);
     cx.jump(join);

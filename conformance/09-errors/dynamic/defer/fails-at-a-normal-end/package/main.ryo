@@ -1,0 +1,24 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Unwashed(cups: int) -> 409
+
+fn wash(cups: int) -> void {
+  note("wash{cups}")
+  if cups > 2 { throw Unwashed(cups: cups) }
+}
+
+fn tea(cups: int) -> int {
+  defer note("lights")
+  defer wash(cups)
+  defer note("table")
+  cups
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let few = tea(2)
+  let many = tea(5) catch { Unwashed(cups) => -cups }
+  "{seen.get()}{few} {many}"
+}

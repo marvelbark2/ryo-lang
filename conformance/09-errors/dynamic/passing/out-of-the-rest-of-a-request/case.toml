@@ -1,0 +1,15 @@
+kind = "script"
+title = "a middleware can catch what the handler throws and what the decoding of the inputs throws"
+rules = ["R-12.12-4", "R-9.4-2"]
+
+[[step]]
+request = { method = "GET", target = "/doors?n=2" }
+expect = { status = 200, body = { json = '"open"' } }
+
+[[step]]
+request = { method = "GET", target = "/doors?n=7" }
+expect = { status = 200, body = { text = "7 is shut" } }
+
+[[step]]
+request = { method = "GET", target = "/doors?n=x" }
+expect = { status = 200, body = { text = "no such number" } }

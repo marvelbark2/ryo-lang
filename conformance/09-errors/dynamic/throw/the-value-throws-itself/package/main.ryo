@@ -1,0 +1,18 @@
+error Outer(reason: str) -> 409
+error Inner() -> 404
+
+fn reason(known: bool) -> str {
+  if !known { throw Inner() }
+  "rust"
+}
+
+fn fail(known: bool) -> str { throw Outer(reason: reason(known)) }
+
+fn told(known: bool) -> str {
+  fail(known) catch {
+    Outer(reason) => "outer {reason}"
+    Inner         => "inner"
+  }
+}
+
+pub fn outcome() -> [str] { [told(true), told(false)] }

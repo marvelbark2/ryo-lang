@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a catch in the condition of an if decides the branch with the value of its handler"
+rules = ["R-9.4-1", "R-7.5-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["fill","stop","stop"]' }

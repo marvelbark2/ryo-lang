@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an error that a function of the library throws is caught by type and read like any other"
+rules = ["R-9.4-2", "R-9.2-T1-9", "R-9.2-5", "R-9.2-4"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["4","cups custom only six cups"]' }

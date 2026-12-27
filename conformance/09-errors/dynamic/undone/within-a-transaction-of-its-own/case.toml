@@ -1,0 +1,11 @@
+kind = "script"
+title = "in the transaction that a route opens by itself a catch undoes its operand, as in one that was opened for it"
+rules = ["R-19.5-1", "R-19.2-5"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"from inside"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "outside" }, { name = "before" }, { name = "after" }] }

@@ -1,0 +1,16 @@
+kind = "vectors"
+title = "a handler for errors on every level does not stop calls that go too deep"
+rules = ["R-9.3-T1-9", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "a few calls"
+input = { text = '50' }
+returns = { json = '50' }
+
+[[vector]]
+name = "without end"
+input = { text = '100000000' }
+faults = "stack_overflow"

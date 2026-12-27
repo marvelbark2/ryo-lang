@@ -1,0 +1,11 @@
+kind = "script"
+title = "the errors for a reader that fell behind and for lost patience can be thrown by a program like any other"
+rules = ["R-9.2-T1-13", "R-9.2-T1-14", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "GET", target = "/queue/full" }
+expect = { status = 503, headers_absent = ["retry-after"], body = { json = '{"type":"urn:ryo:error:overflow","title":"overflow","status":503,"instance":"urn:ryo:request:{{*}}","what":"tickets"}' } }
+
+[[step]]
+request = { method = "GET", target = "/queue/slow" }
+expect = { status = 504, body = { json = '{"type":"urn:ryo:error:timeout","title":"timeout","status":504,"instance":"urn:ryo:request:{{*}}","what":"counter"}' } }

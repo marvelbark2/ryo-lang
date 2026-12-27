@@ -1,0 +1,21 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn sweep(room: str) -> void {
+  defer note("{room}-dust")
+  note("{room}-broom")
+}
+
+fn party() -> int {
+  defer sweep("hall")
+  defer sweep("bar")
+  note("dance")
+  9
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = party()
+  "{seen.get()}{got}"
+}

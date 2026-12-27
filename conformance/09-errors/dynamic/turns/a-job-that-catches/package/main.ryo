@@ -1,0 +1,14 @@
+error Broken() -> 409
+
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+fn fail() -> void { throw Broken() }
+
+job chore() with { retries: 3, backoff: 30s } {
+  bell.ring("start")
+  fail() catch { Broken => bell.ring("caught") }
+}
+
+pub fn begin() -> void { chore.enqueue() }

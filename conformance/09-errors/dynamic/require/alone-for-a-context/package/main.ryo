@@ -1,0 +1,6 @@
+context key: str { req.header("x-key") ?? "none" }
+
+get "/vault" with { public: true } {
+  require key == "round"
+  "gold"
+}

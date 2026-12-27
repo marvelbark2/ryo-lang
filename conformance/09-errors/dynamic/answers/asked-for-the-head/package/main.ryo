@@ -1,0 +1,6 @@
+error Torn(map: int) -> 409
+
+get "/maps/{n}" (n: int) with { public: true } {
+  if n == 9 { throw Torn(map: n) }
+  [1, 2, 3][n - 1]
+}

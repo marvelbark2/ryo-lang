@@ -1,0 +1,7 @@
+get "/door" with { public: true } { "who is there" }
+
+fn reader() -> str { throw Unauthorized(login: "/door") }
+
+get "/diary" with { public: true } { reader() }
+
+post "/diary" with { public: true } { reader() }

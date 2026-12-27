@@ -1,0 +1,30 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Upper() -> 409
+error Lower() -> 410
+
+fn go_up() -> void {
+  note("upper")
+  throw Upper()
+}
+
+fn go_down() -> void {
+  note("lower")
+  throw Lower()
+}
+
+fn work() -> int {
+  defer note("end")
+  defer go_up()
+  defer note("between")
+  defer go_down()
+  1
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = str(work()) catch e => e.name
+  "{seen.get()}{got}"
+}

@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn visit(houses: int) -> int {
+  var bells = 0
+  for house in 1..houses {
+    if house == 2 { continue }
+    let door = "door{house}"
+    defer note(door)
+    bells += 1
+    if house == 4 { break }
+    note("ring{house}")
+  }
+  note("back")
+  bells
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let bells = visit(6)
+  "{seen.get()}{bells}"
+}

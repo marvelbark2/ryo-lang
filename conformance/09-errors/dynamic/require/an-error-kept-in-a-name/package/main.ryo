@@ -1,0 +1,15 @@
+error Late(minutes: int) -> 409
+error Lost() -> 404
+
+fn check(fine: bool, trouble: Error) -> str {
+  require fine else trouble
+  "fine"
+}
+
+pub fn outcome() -> [str] {
+  let told = (fine: bool, trouble: Error) => check(fine, trouble) catch {
+    Late(minutes) => "late by {minutes}"
+    Lost          => "lost"
+  }
+  [told(true, Lost()), told(false, Lost()), told(false, Late(minutes: 8))]
+}

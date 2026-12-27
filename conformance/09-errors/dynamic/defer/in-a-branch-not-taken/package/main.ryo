@@ -1,0 +1,21 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn bake(sweet: bool) -> str {
+  if sweet { defer note("sugar") } else { defer note("salt") }
+  match sweet {
+    true => { defer note("icing") }
+    _    => {}
+  }
+  note("oven")
+  "cake"
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let first = bake(true)
+  note("next")
+  let second = bake(false)
+  "{seen.get()}{first} {second}"
+}

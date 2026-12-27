@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "what a function gives back was computed before its deferred lines changed the variable"
+rules = ["R-9.6-3", "R-9.6-1", "R-7.10-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[2,11,101]' }

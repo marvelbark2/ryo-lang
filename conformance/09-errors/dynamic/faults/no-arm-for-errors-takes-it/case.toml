@@ -1,0 +1,46 @@
+kind = "vectors"
+title = "an index beyond a list passes every kind of handler that is made for errors"
+rules = ["R-9.4-3", "R-9.3-1", "R-9.1-T1-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "a name takes the error"
+input = { text = 'a name, vacant' }
+returns = { json = '"Vacant"' }
+
+[[vector]]
+name = "a name"
+input = { text = 'a name' }
+faults = "index"
+
+[[vector]]
+name = "an underscore takes the error"
+input = { text = 'an underscore, vacant' }
+returns = { json = '"any"' }
+
+[[vector]]
+name = "an underscore"
+input = { text = 'an underscore' }
+faults = "index"
+
+[[vector]]
+name = "an arm for everything takes the error"
+input = { text = 'an arm, vacant' }
+returns = { json = '"any arm"' }
+
+[[vector]]
+name = "an arm for everything"
+input = { text = 'an arm' }
+faults = "index"
+
+[[vector]]
+name = "a type takes the error"
+input = { text = 'a type, vacant' }
+returns = { json = '"vacant"' }
+
+[[vector]]
+name = "a type"
+input = { text = 'a type' }
+faults = "index"

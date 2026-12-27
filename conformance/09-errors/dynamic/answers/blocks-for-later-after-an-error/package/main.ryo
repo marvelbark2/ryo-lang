@@ -1,0 +1,17 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error NoWind() -> 409
+
+get "/told" with { public: true } { seen.get() }
+
+post "/kites/{n}" (n: int) with { public: true } {
+  after_commit {
+    note("first{n}")
+    throw NoWind()
+  }
+  after_commit { note("second{n}") }
+  if n == 0 { throw NoWind() }
+  ["down", "up"][n]
+}

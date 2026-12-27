@@ -1,0 +1,11 @@
+kind = "script"
+title = "if the arm of an inner catch writes and then throws, the outer catch undoes the arm as well"
+rules = ["R-19.5-1", "R-9.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"from arm"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "start" }, { name = "outer arm" }] }

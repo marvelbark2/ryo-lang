@@ -1,0 +1,12 @@
+type Row { letter: str, aisle: int? }
+
+error SeatAlreadyTaken(seat: int, price: decimal, window: bool, holder: str?, since: date, row: Row, near: [int]) -> 410
+
+fn seat(number: int) -> str {
+  throw SeatAlreadyTaken(
+    near: [number - 1, number + 1], seat: number, price: 4.50, window: true, holder: null,
+    since: date.parse("2026-03-09"), row: { letter: "C", aisle: null },
+  )
+}
+
+get "/seats/{number}" (number: int) with { public: true } { seat(number) }

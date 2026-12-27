@@ -281,16 +281,16 @@ fn told_in_a_guard(s: str) -> str {
 }
 "#,
         &[
-            run("given_back(1, \"a\")", "str", "ab"),
-            run("counted(1)", "int", "2"),
-            run("first_of_two([\"a\", \"b\"])", "str", "b"),
-            run("first_of_two([\"a\"])", "str", "none"),
-            run("told_in_turn(\"b\")", "str", "bxyz"),
-            run("told_in_turn(\"a\")", "str", "none"),
-            run("told_in_turn(\"\")", "str", "none"),
-            run("told_in_a_guard(\"a\")", "str", "ax"),
-            run("told_in_a_guard(\"b\")", "str", "no"),
-            fails("crossed()", "int", "fault refinement", &["crossed:27:2"]),
+            run("given_back(1, \"a\")", "str", "ab").says(&["1ab"]),
+            run("counted(1)", "int", "2").says(&["2"]),
+            run("first_of_two([\"a\", \"b\"])", "str", "b").says(&["a"]),
+            run("first_of_two([\"a\"])", "str", "none").says(&[]),
+            run("told_in_turn(\"b\")", "str", "bxyz").says(&["bxbxybxyz"]),
+            run("told_in_turn(\"a\")", "str", "none").says(&[]),
+            run("told_in_turn(\"\")", "str", "none").says(&[]),
+            run("told_in_a_guard(\"a\")", "str", "ax").says(&["ax"]),
+            run("told_in_a_guard(\"b\")", "str", "no").says(&[]),
+            fails("crossed()", "int", "fault refinement", &["crossed:27:2"]).says(&["1"]),
             fails(
                 "crossed_unseen()",
                 "int",
@@ -302,13 +302,11 @@ fn told_in_a_guard(s: str) -> str {
                 "int",
                 "fault refinement",
                 &["seen_later:7:2"],
-            ),
+            )
+            .says(&["3ab"]),
             fails("not_seen()", "int", "fault refinement", &["not_seen:13:2"]),
         ],
-    )
-    .without(&[
-        "defer", "require", "defer", "defer", "defer", "defer", "defer", "defer",
-    ]),
+    ),
     case(
         "defaults_of_receivers",
         r#"type Pile { cards: [str] }

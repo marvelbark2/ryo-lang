@@ -1,0 +1,5 @@
+get "/queue/{state}" (state: str) with { public: true } {
+  if state == "full" { throw Overflow("tickets") }
+  if state == "slow" { throw Timeout("counter") }
+  state
+}

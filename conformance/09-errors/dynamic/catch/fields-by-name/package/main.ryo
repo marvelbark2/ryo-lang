@@ -1,0 +1,7 @@
+error Delayed(train: str, minutes: int, track: int) -> 409
+
+fn arrive() -> str { throw Delayed(train: "N7", minutes: 25, track: 3) }
+
+pub fn outcome() -> str {
+  arrive() catch { Delayed(track, minutes: wait, train: line) => "{line} {wait} {track}" }
+}

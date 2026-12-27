@@ -1,0 +1,13 @@
+error Broken() -> 409
+
+table Seat { number: int key, guest: str }
+
+fn occupy(guest: str) -> str { Seat.insert({ number: 7, guest: guest }).guest }
+
+fn attempt() -> str {
+  let guest = occupy("first")
+  if guest == "first" { throw Broken() }
+  guest
+}
+
+post "/run" with { public: true } { attempt() catch { Broken => occupy("second") } }

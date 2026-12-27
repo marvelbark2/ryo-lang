@@ -1,0 +1,15 @@
+kind = "script"
+title = "a cookie from an operand that failed is not sent, and one from before it and one from the arm are"
+rules = ["R-19.5-1", "R-13.3-4"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, headers_include = [["set-cookie", "before=1{{*}}"], ["set-cookie", "arm=3{{*}}"]], body = { json = '"arm"' } }
+
+[[step]]
+request = { method = "POST", target = "/quiet" }
+expect = { status = 200, headers_absent = ["set-cookie"], body = { json = '"inside"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [] }

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a thrown value of the general type arrives as the error that it was made as"
+rules = ["R-9.2-1", "R-9.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"made made late 12, lost attic"' }

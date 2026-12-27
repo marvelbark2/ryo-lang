@@ -1,0 +1,24 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Short(cents: int) -> 402
+
+fn pay(cents: int) -> int {
+  if cents < 500 { throw Short(cents: 500 - cents) }
+  cents
+}
+
+fn watched(cents: int) -> int {
+  pay(cents) catch e => {
+    note(e.name)
+    throw e
+  }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let enough = watched(600)
+  let missing = watched(380) catch { Short(cents) => cents }
+  "{seen.get()}{enough} {missing}"
+}

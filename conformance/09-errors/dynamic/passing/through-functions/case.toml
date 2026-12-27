@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an error leaves every function on its way, and none of them goes on"
+rules = ["R-9.2-2", "R-9.2-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"third second first third 2 70"' }

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a fault on its way out is not replaced by the error of a deferred line, nor an error by a fault"
+rules = ["R-9.6-5", "R-9.3-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"drop5 stumble drop6 index tired"' }

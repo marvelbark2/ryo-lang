@@ -1,0 +1,17 @@
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+client rates with { base: "https://rates.example" } {
+  fn latest() -> int = get "/latest"
+}
+
+post "/run" with { public: true } {
+  write("before")
+  retry(times: 4, backoff: 0s) {
+    let rate = rates.latest()
+    write("try {rate}")
+    if rate < 3 { throw Unavailable() }
+    "rate {rate} with {Step.count()} rows"
+  }
+}

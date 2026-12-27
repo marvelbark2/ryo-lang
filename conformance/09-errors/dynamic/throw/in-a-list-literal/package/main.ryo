@@ -1,0 +1,17 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Cracked(egg: int) -> 409
+
+fn egg(n: int) -> int {
+  note("egg{n}")
+  if n == 3 { throw Cracked(egg: n) }
+  n
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let box = [egg(1), egg(2), egg(3), egg(4)] catch { Cracked(egg) => [-egg] }
+  "{seen.get()}{box.len()} {box[0]}"
+}

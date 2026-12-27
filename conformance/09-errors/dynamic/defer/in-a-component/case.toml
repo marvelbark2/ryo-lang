@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a line deferred in a component runs when its markup is made, before the markup that follows it"
+rules = ["R-9.6-1", "R-7.1-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { html = '<p><b>a</b><b>b</b></p><i>make-a end-a make-b end-b </i>' }

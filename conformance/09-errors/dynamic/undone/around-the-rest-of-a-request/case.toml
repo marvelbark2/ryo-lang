@@ -1,0 +1,11 @@
+kind = "script"
+title = "a middleware that catches what the handler threw takes back the handler's rows and keeps its own"
+rules = ["R-12.12-4", "R-12.12-3", "R-19.5-1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, headers_include = [["content-type", "text/plain; charset=utf-8"]], body = { text = "from inside" } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "way in" }, { name = "arm" }] }

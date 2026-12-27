@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a number too large for JSON is a fault where the value is encoded, and not before"
+rules = ["R-9.3-T1-6", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["9007199254740990","encoding of 9007199254740992"]' }

@@ -1,0 +1,29 @@
+enum Cause { rust, frost(degrees: int) }
+
+error Leaking(litres: int, cause: Cause, valve: str?, rooms: [str]) -> 409
+
+fn leak(litres: int, cause: Cause, valve: str?, rooms: [str]) -> str {
+  throw Leaking(litres: litres, cause: cause, valve: valve, rooms: rooms)
+}
+
+fn report(amount: int, why: Cause, part: str?, wet: [str]) -> str {
+  leak(amount, why, part, wet) catch {
+    Leaking(litres: 1)                => "a drop"
+    Leaking(litres: 2..9)             => "a cup"
+    Leaking(cause: .frost(degrees))   => "frost {degrees}"
+    Leaking(valve: null)              => "no valve"
+    Leaking(rooms: [first, ...rest])  => "{first} and {rest.len()}"
+    Leaking(valve)                    => "valve {valve ?? "?"}"
+  }
+}
+
+pub fn outcome() -> [str] {
+  [
+    report(1, .rust, null, []),
+    report(9, .rust, null, []),
+    report(10, .frost(degrees: -8), null, []),
+    report(10, .rust, null, ["hall"]),
+    report(10, .rust, "V2", ["hall", "bath", "loft"]),
+    report(10, .rust, "V2", []),
+  ]
+}

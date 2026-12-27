@@ -1,0 +1,19 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn pack(name: str) -> void {
+  write("{name} in")
+  if name == "b" || name == "d" { throw Broken(at: name) }
+  write("{name} done")
+}
+
+post "/run" with { public: true } {
+  var failed: [str] = []
+  for name in ["a", "b", "c", "d"] {
+    pack(name) catch { Broken(at) => failed.push(at) }
+  }
+  failed
+}

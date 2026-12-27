@@ -1,0 +1,820 @@
+fn f0 "told" function src1:4:26 direct (t4 borrow) -> (t4) ; "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t18? ; "_"?
+  r2: own t4 ; "str"
+b0:
+  r1 = const k0 ; null
+  call_native n0, <t18>, (r0, r1) @ src1:4:28 ; "t_info", "_"
+  r2 = retain r0
+  return (r2)
+
+fn f1 "failing" function src1:6:29 direct (t4 borrow) -> (t4) ; "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t18? ; "_"?
+  r2: own t19 ; "Gone"
+b0:
+  r1 = const k0 ; null
+  call_native n0, <t18>, (r0, r1) @ src1:6:31 ; "t_info", "_"
+  r2 = new_object t19, {} ; "Gone"
+  throw r2 @ src1:6:46
+
+fn f2 "late" function src1:8:26 direct (t4 borrow) -> (t4) ; "str", "str"
+  r0: ref t4 ; "str"
+  r1: ref t18? ; "_"?
+  r2: own t20 ; "Late"
+b0:
+  r1 = const k0 ; null
+  call_native n0, <t18>, (r0, r1) @ src1:8:28 ; "t_info", "_"
+  r2 = new_object t20, {} ; "Late"
+  throw r2 @ src1:8:43
+
+fn f3 "in_turn" function src1:10:26 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: own failure
+  r2: own failure
+  r3: ref t4 ; "str"
+  r4: ref t18? ; "_"?
+  r5: ref t4 ; "str"
+  r6: ref t18? ; "_"?
+  r7: t1 ; "int"
+  r8: t0 ; "bool"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: own failure
+  r12: own failure
+  r13: ref t4 ; "str"
+  r14: ref t18? ; "_"?
+  r15: ref t4 ; "str"
+  r16: ref t18? ; "_"?
+  r17: t1 ; "int"
+  r18: t0 ; "bool"
+  r19: own t19 ; "Gone"
+  r20: own failure
+  r21: own failure
+  r22: ref t4 ; "str"
+  r23: ref t18? ; "_"?
+  r24: ref t4 ; "str"
+  r25: ref t18? ; "_"?
+  r26: ref t4 ; "str"
+  r27: ref t18? ; "_"?
+  r28: ref t4 ; "str"
+  r29: ref t18? ; "_"?
+  r30: t1 ; "int"
+  r31: t1 ; "int"
+  h0: cleanup b2 r1
+  h1: cleanup b4 r2 keeps (r1)
+  h2: cleanup b11 r11 outer h0
+  h3: cleanup b13 r12 outer h0 keeps (r11)
+  h4: cleanup b19 r20 outer h2
+  h5: cleanup b21 r21 outer h2 keeps (r20)
+b0:
+  jump b1
+b1:
+  r7 = const k2 ; 1
+  r8 = eq r0, r7
+  branch r8, b8, b9
+b2:
+  r3 = const k1 ; "a"
+  r4 = const k0 ; null
+  call_native n0, <t18>, (r3, r4) @ src1:11:8 h1 owned (r1) ; "t_info", "_"
+  jump b3
+b3:
+  rethrow r1 @ src1:11:2
+b4:
+  r1 = join_failures r1, r2
+  jump b3
+b5:
+  r5 = const k1 ; "a"
+  r6 = const k0 ; null
+  call_native n0, <t18>, (r5, r6) @ src1:11:8 ; "t_info", "_"
+  jump b6
+b6:
+  return (r10)
+b7:
+  jump b10
+b8:
+  r9 = const k2 ; 1
+  r10 = copy r9
+  jump b5
+b9:
+  jump b7
+b10:
+  r17 = const k4 ; 2
+  r18 = eq r0, r17
+  branch r18, b16, b17
+b11:
+  r13 = const k3 ; "b"
+  r14 = const k0 ; null
+  call_native n0, <t18>, (r13, r14) @ src1:13:8 h3 owned (r11) ; "t_info", "_"
+  jump b12
+b12:
+  rethrow r11 @ src1:13:2 h0
+b13:
+  r11 = join_failures r11, r12
+  jump b12
+b14:
+  r15 = const k3 ; "b"
+  r16 = const k0 ; null
+  call_native n0, <t18>, (r15, r16) @ src1:13:8 h0 ; "t_info", "_"
+  jump b5
+b15:
+  jump b18
+b16:
+  r19 = new_object t19, {} ; "Gone"
+  throw r19 @ src1:14:14 h2
+b17:
+  jump b15
+b18:
+  r30 = const k7 ; 10
+  r31 = int_rem r30, r0 @ src1:16:2 h4
+  r10 = copy r31
+  jump b22
+b19:
+  r22 = const k5 ; "c"
+  r23 = const k0 ; null
+  call_native n0, <t18>, (r22, r23) @ src1:15:10 h5 owned (r20) ; "t_info", "_"
+  r24 = const k6 ; "d"
+  r25 = const k0 ; null
+  call_native n0, <t18>, (r24, r25) @ src1:15:24 h5 owned (r20) ; "t_info", "_"
+  jump b20
+b20:
+  rethrow r20 @ src1:15:2 h2
+b21:
+  r20 = join_failures r20, r21
+  jump b20
+b22:
+  r26 = const k5 ; "c"
+  r27 = const k0 ; null
+  call_native n0, <t18>, (r26, r27) @ src1:15:10 h2 ; "t_info", "_"
+  r28 = const k6 ; "d"
+  r29 = const k0 ; null
+  call_native n0, <t18>, (r28, r29) @ src1:15:24 h2 ; "t_info", "_"
+  jump b14
+
+fn f4 "result_first" function src1:19:36 direct (t13 borrow) -> (t13) ; "[int]", "[int]"
+  r0: ref t13 ; "[int]"
+  r1: own t13 ; "[int]"
+  r2: own failure
+  r3: own failure
+  r4: own t13 ; "[int]"
+  r5: t1 ; "int"
+  r6: own t13 ; "[int]"
+  r7: own t13 ; "[int]"
+  r8: t1 ; "int"
+  r9: own t13 ; "[int]"
+  r10: own failure
+  r11: own failure
+  r12: t1 ; "int"
+  r13: own t4 ; "str"
+  r14: ref t18? ; "_"?
+  r15: t1 ; "int"
+  r16: own t4 ; "str"
+  r17: ref t18? ; "_"?
+  r18: own t13 ; "[int]"
+  r19: t1 ; "int"
+  r20: own t13 ; "[int]"
+  r21: own t13 ; "[int]"
+  h0: cleanup b2 r2 keeps (r1)
+  h1: cleanup b4 r3 keeps (r1, r2)
+  h2: cleanup b9 r10 outer h0 keeps (r1)
+  h3: cleanup b11 r11 outer h0 keeps (r1, r10)
+b0:
+  r1 = retain r0
+  jump b1
+b1:
+  jump b8
+b2:
+  r4 = retain r1
+  r5 = const k8 ; 3
+  r6 = call_native n1, <t1 -> t13 & void>, (move r4, r5) @ src1:21:8 h1 owned (r1, r2) ; "t_push", "int", "[int]"
+  release r1
+  r1 = move r6
+  jump b3
+b3:
+  rethrow r2 @ src1:21:2 owned (r1)
+b4:
+  r2 = join_failures r2, r3
+  jump b3
+b5:
+  r7 = retain r1
+  r8 = const k8 ; 3
+  r9 = call_native n1, <t1 -> t13 & void>, (move r7, r8) @ src1:21:8 owned (r1, r21) ; "t_push", "int", "[int]"
+  release r1
+  r1 = move r9
+  jump b7
+b6:
+  return (r21)
+b7:
+  release r1
+  jump b6
+b8:
+  r18 = retain r1
+  r19 = const k4 ; 2
+  r20 = call_native n1, <t1 -> t13 & void>, (move r18, r19) @ src1:23:2 h2 owned (r1) ; "t_push", "int", "[int]"
+  release r1
+  r1 = move r20
+  r21 = retain r1
+  jump b12
+b9:
+  r12 = call_native n2, <t1 -> t1>, (r1) @ src1:22:19 h3 owned (r1, r10) ; "t_len_2", "int", "int"
+  r13 = text_build [r12] @ src1:22:17 h3 owned (r1, r10)
+  r14 = const k0 ; null
+  call_native n0, <t18>, (r13, r14) @ src1:22:8 h3 owned (r1, r10, r13) ; "t_info", "_"
+  release r13
+  jump b10
+b10:
+  rethrow r10 @ src1:22:2 h0 owned (r1)
+b11:
+  r10 = join_failures r10, r11
+  jump b10
+b12:
+  r15 = call_native n2, <t1 -> t1>, (r1) @ src1:22:19 h0 owned (r1, r21) ; "t_len_2", "int", "int"
+  r16 = text_build [r15] @ src1:22:17 h0 owned (r1, r21)
+  r17 = const k0 ; null
+  call_native n0, <t18>, (r16, r17) @ src1:22:8 h0 owned (r1, r16, r21) ; "t_info", "_"
+  release r16
+  jump b5
+
+fn f5 "assigned" function src1:27:27 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: own failure
+  r4: own t4 ; "str"
+  r5: ref t18? ; "_"?
+  r6: own t4 ; "str"
+  r7: ref t18? ; "_"?
+  r8: own failure
+  r9: own failure
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: t1 ; "int"
+  r15: t1 ; "int"
+  r16: t1 ; "int"
+  h0: cleanup b2 r2
+  h1: cleanup b4 r3 keeps (r2)
+  h2: cleanup b8 r8 outer h0
+  h3: cleanup b10 r9 outer h0 keeps (r8)
+b0:
+  r1 = copy r0
+  jump b1
+b1:
+  jump b7
+b2:
+  r4 = text_build [r1] @ src1:29:17 h1 owned (r2)
+  r5 = const k0 ; null
+  call_native n0, <t18>, (r4, r5) @ src1:29:8 h1 owned (r2, r4) ; "t_info", "_"
+  release r4
+  jump b3
+b3:
+  rethrow r2 @ src1:29:2
+b4:
+  r2 = join_failures r2, r3
+  jump b3
+b5:
+  r6 = text_build [r1] @ src1:29:17
+  r7 = const k0 ; null
+  call_native n0, <t18>, (r6, r7) @ src1:29:8 owned (r6) ; "t_info", "_"
+  release r6
+  jump b6
+b6:
+  return (r16)
+b7:
+  r14 = const k2 ; 1
+  r15 = int_add r1, r14 @ src1:31:2 h2
+  r1 = copy r15
+  r16 = copy r1
+  jump b11
+b8:
+  r10 = const k4 ; 2
+  r11 = int_mul r1, r10 @ src1:30:18 h3 owned (r8)
+  r1 = copy r11
+  jump b9
+b9:
+  rethrow r8 @ src1:30:2 h0
+b10:
+  r8 = join_failures r8, r9
+  jump b9
+b11:
+  r12 = const k4 ; 2
+  r13 = int_mul r1, r12 @ src1:30:18 h0
+  r1 = copy r13
+  jump b5
+
+fn f6 "first_fails" function src1:35:30 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own failure
+  r2: own failure
+  r3: ref t4 ; "str"
+  r4: own t4 ; "str"
+  r5: ref t4 ; "str"
+  r6: own t4 ; "str"
+  r7: own failure
+  r8: own failure
+  r9: ref t4 ; "str"
+  r10: own t4 ; "str"
+  r11: ref t4 ; "str"
+  r12: own t4 ; "str"
+  r13: own failure
+  r14: own failure
+  r15: ref t4 ; "str"
+  r16: own t4 ; "str"
+  r17: ref t4 ; "str"
+  r18: own t4 ; "str"
+  r19: t1 ; "int"
+  r20: t0 ; "bool"
+  r21: own t20 ; "Late"
+  r22: t1 ; "int"
+  r23: t1 ; "int"
+  r24: own t4 ; "str"
+  r25: own t4 ; "str"
+  r26: own t4 ; "str"
+  h0: cleanup b2 r1
+  h1: cleanup b4 r2 keeps (r1)
+  h2: cleanup b8 r7 outer h0
+  h3: cleanup b10 r8 outer h0 keeps (r7)
+  h4: cleanup b13 r13 outer h2
+  h5: cleanup b15 r14 outer h2 keeps (r13)
+b0:
+  jump b1
+b1:
+  jump b7
+b2:
+  r3 = const k1 ; "a"
+  r4 = call f2, (r3) @ src1:36:8 h1 owned (r1) ; "late"
+  release r4
+  jump b3
+b3:
+  rethrow r1 @ src1:36:2
+b4:
+  r1 = join_failures r1, r2
+  jump b3
+b5:
+  r5 = const k1 ; "a"
+  r6 = call f2, (r5) @ src1:36:8 owned (r26) ; "late"
+  release r6
+  jump b6
+b6:
+  return (r26)
+b7:
+  jump b12
+b8:
+  r9 = const k3 ; "b"
+  r10 = call f1, (r9) @ src1:37:8 h3 owned (r7) ; "failing"
+  release r10
+  jump b9
+b9:
+  rethrow r7 @ src1:37:2 h0
+b10:
+  r7 = join_failures r7, r8
+  jump b9
+b11:
+  r11 = const k3 ; "b"
+  r12 = call f1, (r11) @ src1:37:8 h0 owned (r26) ; "failing"
+  release r12
+  jump b5
+b12:
+  r19 = const k9 ; 0
+  r20 = eq r0, r19
+  branch r20, b18, b19
+b13:
+  r15 = const k5 ; "c"
+  r16 = call f0, (r15) @ src1:38:8 h5 owned (r13) ; "told"
+  release r16
+  jump b14
+b14:
+  rethrow r13 @ src1:38:2 h2
+b15:
+  r13 = join_failures r13, r14
+  jump b14
+b16:
+  r17 = const k5 ; "c"
+  r18 = call f0, (r17) @ src1:38:8 h2 owned (r26) ; "told"
+  release r18
+  jump b11
+b17:
+  r22 = const k7 ; 10
+  r23 = int_rem r22, r0 @ src1:40:9 h4
+  r24 = text_build [r23] @ src1:40:7 h4
+  r25 = call f0, (r24) @ src1:40:2 h4 owned (r24) ; "told"
+  release r24
+  r26 = move r25
+  jump b16
+b18:
+  r21 = new_object t20, {} ; "Late"
+  throw r21 @ src1:39:14 h4
+b19:
+  jump b17
+
+fn f7 "only_one_fails" function src1:43:33 direct (t1 borrow) -> (t4) ; "int", "str"
+  r0: t1 ; "int"
+  r1: own t4 ; "str"
+  r2: own failure
+  r3: own failure
+  r4: ref t4 ; "str"
+  r5: own t4 ; "str"
+  r6: ref t4 ; "str"
+  r7: own t4 ; "str"
+  r8: own failure
+  r9: own failure
+  r10: ref t4 ; "str"
+  r11: own t4 ; "str"
+  r12: ref t4 ; "str"
+  r13: own t4 ; "str"
+  r14: ref t4 ; "str"
+  r15: own t4 ; "str"
+  r16: own t4 ; "str"
+  h0: cleanup b2 r2
+  h1: cleanup b4 r3 keeps (r2)
+  h2: cleanup b9 r8 outer h0
+  h3: cleanup b11 r9 outer h0 keeps (r8)
+b0:
+  r1 = text_build [r0] @ src1:44:13
+  jump b1
+b1:
+  jump b8
+b2:
+  r4 = const k1 ; "a"
+  r5 = call f0, (r4) @ src1:45:8 h1 owned (r2) ; "told"
+  release r5
+  jump b3
+b3:
+  rethrow r2 @ src1:45:2
+b4:
+  r2 = join_failures r2, r3
+  jump b3
+b5:
+  r6 = const k1 ; "a"
+  r7 = call f0, (r6) @ src1:45:8 owned (r1, r16) ; "told"
+  release r7
+  jump b7
+b6:
+  return (r16)
+b7:
+  release r1
+  jump b6
+b8:
+  r14 = const k10 ; "x"
+  r15 = concat r1, r14 @ src1:47:2 h2 owned (r1)
+  r16 = move r15
+  jump b12
+b9:
+  r10 = const k3 ; "b"
+  r11 = call f1, (r10) @ src1:46:8 h3 owned (r8) ; "failing"
+  release r11
+  jump b10
+b10:
+  rethrow r8 @ src1:46:2 h0
+b11:
+  r8 = join_failures r8, r9
+  jump b10
+b12:
+  r12 = const k3 ; "b"
+  r13 = call f1, (r12) @ src1:46:8 h0 owned (r1, r16) ; "failing"
+  release r13
+  jump b5
+
+fn f8 "through_a_catch" function src1:50:34 direct (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: t1 ; "int"
+  r4: t0 ; "bool"
+  r5: t1 ; "int"
+  r6: t1 ; "int"
+  r7: t1 ; "int"
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: ref(r2) t12 ; "Error"
+  r11: t0 ; "bool"
+  r12: t1 ; "int"
+  r13: t1 ; "int"
+  r14: own failure
+  r15: own failure
+  r16: ref t4 ; "str"
+  r17: own t4 ; "str"
+  r18: ref t4 ; "str"
+  r19: own t4 ; "str"
+  r20: t1 ; "int"
+  r21: own failure
+  r22: t1 ; "int"
+  r23: t0 ; "bool"
+  r24: t1 ; "int"
+  r25: ref(r21) t12 ; "Error"
+  r26: t0 ; "bool"
+  r27: t1 ; "int"
+  r28: t1 ; "int"
+  h0: catch faults b2 r2
+  h1: cleanup b14 r14
+  h2: cleanup b16 r15 keeps (r14)
+b0:
+  r3 = const k2 ; 1
+  r4 = eq r0, r3
+  branch r4, b4, b5
+b1:
+  jump b13
+b2:
+  r9 = failure_kind r2
+  switch r9, [b7, b9, b10], b7
+b3:
+  r7 = const k7 ; 10
+  r8 = int_rem r7, r0 @ src1:51:39 h0
+  r1 = copy r8
+  jump b1
+b4:
+  r5 = const k11 ; 5
+  r6 = copy r5
+  jump b6
+b5:
+  jump b3
+b6:
+  return (r6)
+b7:
+  rethrow r2 @ src1:51:14
+b8:
+  r11 = is_type r10, t19 ; "Gone"
+  branch r11, b11, b12
+b9:
+  r10 = failure_error r2 @ src1:51:14 owned (r2)
+  jump b8
+b10:
+  r13 = const k13 ; 7
+  r1 = copy r13
+  release r2
+  jump b1
+b11:
+  r12 = const k12 ; 6
+  r1 = copy r12
+  release r2
+  jump b1
+b12:
+  jump b7
+b13:
+  r22 = const k4 ; 2
+  r23 = eq r0, r22
+  branch r23, b20, b21
+b14:
+  r16 = const k1 ; "a"
+  r17 = call f1, (r16) @ src1:52:8 h2 owned (r14) ; "failing"
+  release r17
+  jump b15
+b15:
+  rethrow r14 @ src1:52:2
+b16:
+  r14 = join_failures r14, r15
+  jump b15
+b17:
+  r18 = const k1 ; "a"
+  r19 = call f1, (r18) @ src1:52:8 ; "failing"
+  release r19
+  jump b6
+b18:
+  r28 = int_add r1, r20 @ src1:54:2 h1
+  r6 = copy r28
+  jump b17
+b19:
+  r20 = copy r0
+  jump b18
+b20:
+  r24 = const k14 ; 8
+  r6 = copy r24
+  jump b17
+b21:
+  jump b19
+
+fn f9 "in_a_lambda" function src1:57:30 suspending (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: own t14 ; "() -> int"
+  r2: own failure
+  r3: own failure
+  r4: ref t4 ; "str"
+  r5: ref t18? ; "_"?
+  r6: ref t4 ; "str"
+  r7: ref t18? ; "_"?
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  h0: cleanup b2 r2
+  h1: cleanup b4 r3 keeps (r2)
+b0:
+  r1 = new_closure f10, t15, (r0) ; "in_a_lambda.lambda", "in_a_lambda.lambda"
+  jump b1
+b1:
+  r8 = call_value r1, () @ src1:60:2 h0 owned (r1) live (r1)
+  r9 = copy r8
+  jump b5
+b2:
+  r4 = const k16 ; "outer"
+  r5 = const k0 ; null
+  call_native n0, <t18>, (r4, r5) @ src1:59:8 h1 owned (r2) ; "t_info", "_"
+  jump b3
+b3:
+  rethrow r2 @ src1:59:2
+b4:
+  r2 = join_failures r2, r3
+  jump b3
+b5:
+  r6 = const k16 ; "outer"
+  r7 = const k0 ; null
+  call_native n0, <t18>, (r6, r7) @ src1:59:8 owned (r1) ; "t_info", "_"
+  jump b7
+b6:
+  return (r9)
+b7:
+  release r1
+  jump b6
+
+fn f10 "in_a_lambda.lambda" lambda src1:58:14 direct (t15 borrow) -> (t1) ; "in_a_lambda.lambda", "int"
+  r0: ref t15 ; "in_a_lambda.lambda"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: own failure
+  r4: ref t4 ; "str"
+  r5: ref t18? ; "_"?
+  r6: ref t4 ; "str"
+  r7: ref t18? ; "_"?
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  h0: cleanup b2 r2
+  h1: cleanup b4 r3 keeps (r2)
+b0:
+  r1 = field_get r0, .0
+  jump b1
+b1:
+  r8 = const k2 ; 1
+  r9 = int_add r1, r8 @ src1:58:46 h0
+  r10 = copy r9
+  jump b5
+b2:
+  r4 = const k17 ; "inner"
+  r5 = const k0 ; null
+  call_native n0, <t18>, (r4, r5) @ src1:58:28 h1 owned (r2) ; "t_info", "_"
+  jump b3
+b3:
+  rethrow r2 @ src1:58:22
+b4:
+  r2 = join_failures r2, r3
+  jump b3
+b5:
+  r6 = const k17 ; "inner"
+  r7 = const k0 ; null
+  call_native n0, <t18>, (r6, r7) @ src1:58:28 ; "t_info", "_"
+  jump b6
+b6:
+  return (r10)
+
+fn f11 "of_nothing" function src1:63:22 direct (t1 borrow) -> () ; "int"
+  r0: t1 ; "int"
+  r1: own failure
+  r2: own failure
+  r3: ref t4 ; "str"
+  r4: ref t18? ; "_"?
+  r5: ref t4 ; "str"
+  r6: ref t18? ; "_"?
+  r7: t1 ; "int"
+  r8: t0 ; "bool"
+  r9: ref t4 ; "str"
+  r10: ref t18? ; "_"?
+  h0: cleanup b2 r1
+  h1: cleanup b4 r2 keeps (r1)
+b0:
+  jump b1
+b1:
+  r7 = const k9 ; 0
+  r8 = eq r0, r7
+  branch r8, b8, b9
+b2:
+  r3 = const k1 ; "a"
+  r4 = const k0 ; null
+  call_native n0, <t18>, (r3, r4) @ src1:64:8 h1 owned (r1) ; "t_info", "_"
+  jump b3
+b3:
+  rethrow r1 @ src1:64:2
+b4:
+  r1 = join_failures r1, r2
+  jump b3
+b5:
+  r5 = const k1 ; "a"
+  r6 = const k0 ; null
+  call_native n0, <t18>, (r5, r6) @ src1:64:8 ; "t_info", "_"
+  jump b6
+b6:
+  return ()
+b7:
+  r9 = const k3 ; "b"
+  r10 = const k0 ; null
+  call_native n0, <t18>, (r9, r10) @ src1:66:2 h0 ; "t_info", "_"
+  jump b5
+b8:
+  jump b5
+b9:
+  jump b7
+
+fn f12 "in_a_branch" function src1:69:30 suspending (t1 borrow) -> (t1) ; "int", "int"
+  r0: t1 ; "int"
+  r1: own failure
+  r2: own failure
+  r3: ref t4 ; "str"
+  r4: ref t18? ; "_"?
+  r5: ref t4 ; "str"
+  r6: ref t18? ; "_"?
+  r7: own t14 ; "() -> int"
+  r8: ref t14 ; "() -> int"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: t1 ; "int"
+  h0: cleanup b2 r1
+  h1: cleanup b4 r2 keeps (r1)
+b0:
+  jump b1
+b1:
+  r7 = new_closure f13, t16, (r0) ; "in_a_branch.lambda0", "in_a_branch.lambda0"
+  r8 = const k18 ; f14 "in_a_branch.lambda1"
+  parallel [r9 = r7, r10 = r8] @ src1:71:2 h0 owned (r7) live (r7)
+  release r7
+  r11 = int_add r9, r10 @ src1:75:2 h0
+  r12 = copy r11
+  jump b5
+b2:
+  r3 = const k1 ; "a"
+  r4 = const k0 ; null
+  call_native n0, <t18>, (r3, r4) @ src1:70:8 h1 owned (r1) ; "t_info", "_"
+  jump b3
+b3:
+  rethrow r1 @ src1:70:2
+b4:
+  r1 = join_failures r1, r2
+  jump b3
+b5:
+  r5 = const k1 ; "a"
+  r6 = const k0 ; null
+  call_native n0, <t18>, (r5, r6) @ src1:70:8 ; "t_info", "_"
+  jump b6
+b6:
+  return (r12)
+
+fn f13 "in_a_branch.lambda0" lambda src1:72:12 direct (t16 borrow) -> (t1) ; "in_a_branch.lambda0", "int"
+  r0: ref t16 ; "in_a_branch.lambda0"
+  r1: t1 ; "int"
+  r2: own failure
+  r3: own failure
+  r4: ref t4 ; "str"
+  r5: ref t18? ; "_"?
+  r6: ref t4 ; "str"
+  r7: ref t18? ; "_"?
+  r8: t1 ; "int"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  h0: cleanup b2 r2
+  h1: cleanup b4 r3 keeps (r2)
+b0:
+  r1 = field_get r0, .0
+  jump b1
+b1:
+  r8 = const k7 ; 10
+  r9 = int_rem r8, r1 @ src1:72:34 h0
+  r10 = copy r9
+  jump b5
+b2:
+  r4 = const k3 ; "b"
+  r5 = const k0 ; null
+  call_native n0, <t18>, (r4, r5) @ src1:72:20 h1 owned (r2) ; "t_info", "_"
+  jump b3
+b3:
+  rethrow r2 @ src1:72:14
+b4:
+  r2 = join_failures r2, r3
+  jump b3
+b5:
+  r6 = const k3 ; "b"
+  r7 = const k0 ; null
+  call_native n0, <t18>, (r6, r7) @ src1:72:20 ; "t_info", "_"
+  jump b6
+b6:
+  return (r10)
+
+fn f14 "in_a_branch.lambda1" lambda src1:73:12 direct (t17 borrow) -> (t1) ; "in_a_branch.lambda1", "int"
+  r0: ref t17 ; "in_a_branch.lambda1"
+  r1: t1 ; "int"
+b0:
+  r1 = const k4 ; 2
+  return (r1)
+
+fn f15 "Forbidden.message" added src0:11:31 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k19 ; ""
+  r1 = retain r0
+  return (r1)
+
+fn f16 "std.log.info.1<<placeholder>>" added src0:34:33 direct () -> (t18?) ; "_"?
+  r0: ref t18? ; "_"?
+  r1: own t18? ; "_"?
+b0:
+  r0 = const k0 ; null
+  r1 = retain r0
+  return (r1)

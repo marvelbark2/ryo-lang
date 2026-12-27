@@ -1,0 +1,18 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn check(name: str) -> void { if name == "bad" { throw Broken(at: name) } }
+
+ws "/desk" (conn: Socket<str, str>) with { public: true } {
+  conn.each { name =>
+    conn.send("got {name}")
+    {
+      write(name)
+      conn.send("stored {name}")
+      check(name)
+    } catch { Broken(at) => conn.send("refused {at}") }
+  }
+}

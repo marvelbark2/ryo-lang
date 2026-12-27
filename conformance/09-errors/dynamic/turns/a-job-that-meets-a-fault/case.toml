@@ -1,0 +1,37 @@
+kind = "script"
+title = "an attempt that ends in a fault has failed like one that ends in an error, and is made again"
+rules = ["R-9.7-T1-2", "R-22.3-3", "R-22.3-5"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/start" }, { method = "PUT", url = "https://bell.example/ring/out" }]
+ordered = true
+
+[[step]]
+advance_ms = 3601000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/start" }, { method = "PUT", url = "https://bell.example/ring/out" }]
+ordered = true
+
+[[step]]
+advance_ms = 3601000
+
+[[step]]
+run_jobs = true
+
+[[step]]
+expect_outbound = []

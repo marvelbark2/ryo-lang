@@ -1,0 +1,17 @@
+error Broken() -> 409
+
+table Jar { label: str key, amount: int }
+
+fn attempt() -> str {
+  Jar.get(Jar.id("figs")).update({ amount: 40 })
+  Jar.get(Jar.id("plums")).delete()
+  throw Broken()
+}
+
+post "/run" with { public: true } {
+  Jar.insert({ label: "figs", amount: 3 })
+  Jar.insert({ label: "plums", amount: 1 })
+  attempt() catch {
+    Broken => "{Jar.get(Jar.id("figs")).amount} {Jar.get(Jar.id("plums")).amount} of {Jar.count()}"
+  }
+}

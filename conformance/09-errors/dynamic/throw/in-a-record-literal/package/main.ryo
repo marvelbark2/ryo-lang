@@ -1,0 +1,27 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+type Label { grams: int, name: str, shelf: int = shelf_of_the_day() }
+
+error Smudged() -> 409
+
+fn shelf_of_the_day() -> int {
+  note("shelf")
+  2
+}
+
+fn part(step: str, bad: bool) -> str {
+  note(step)
+  if bad { throw Smudged() }
+  step
+}
+
+fn label(bad: bool) -> Label { { name: part("name", bad), grams: part("grams", false).len() } }
+
+pub fn outcome() -> str {
+  seen.set("")
+  let good = label(false)
+  let grams = label(true).grams catch { Smudged => 0 }
+  "{seen.get()}{good.grams} {good.shelf} {grams}"
+}

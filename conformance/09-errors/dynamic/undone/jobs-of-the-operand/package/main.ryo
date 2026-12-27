@@ -1,0 +1,20 @@
+error Broken() -> 409
+
+job chore(n: int) { log.info("chore {n}") }
+
+fn attempt() -> str {
+  chore.enqueue(2)
+  throw Broken()
+}
+
+post "/run" with { public: true } {
+  chore.enqueue(1)
+  let got = attempt() catch {
+    Broken => {
+      chore.enqueue(3)
+      "arm"
+    }
+  }
+  chore.enqueue(4)
+  got
+}

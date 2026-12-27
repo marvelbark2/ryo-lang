@@ -1,0 +1,9 @@
+error Refused(by: str) -> 409
+
+fn serve(kind: int) -> int {
+  if kind == 1 { throw Refused(by: "cook") }
+  let whole = 60
+  whole.div(kind - 2)
+}
+
+pub fn outcome(kind: str) -> int { serve(int.parse(kind)) catch { Fault => -1 } }

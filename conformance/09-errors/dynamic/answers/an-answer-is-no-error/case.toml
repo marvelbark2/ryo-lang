@@ -1,0 +1,18 @@
+kind = "script"
+title = "an answer that the program gives an error status of its own is a success, and its rows stay"
+rules = ["R-19.2-2", "R-9.7-T1-1", "R-13.6-P1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/votes/returned" }
+expect = { status = 409, body = { json = '"counted"' } }
+
+[[step]]
+expect_table = { table = "vote", rows = [{ kind = "returned" }] }
+
+[[step]]
+request = { method = "POST", target = "/votes/thrown" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:conflict","title":"conflict","status":409,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_table = { table = "vote", rows = [{ kind = "returned" }] }

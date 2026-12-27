@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "errors of one name from two modules are kept apart by the arms"
+rules = ["R-9.4-2", "R-5.7-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["4 deep","6 buckets"]' }

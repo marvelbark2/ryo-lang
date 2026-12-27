@@ -1,0 +1,14 @@
+kind = "script"
+title = "with the setting for debugging the answer to a fault has a detail that names it"
+rules = ["R-13.6-2", "R-25.2-T1-6"]
+
+[setup]
+env = { APP_SECRET = "a passphrase of the conformance suite, never a real key" }
+
+[[step]]
+request = { method = "GET", target = "/seats/7" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"detail":"{{*}}index{{*}}","instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "GET", target = "/seats/1" }
+expect = { status = 200, body = { json = '"the aisle"' } }

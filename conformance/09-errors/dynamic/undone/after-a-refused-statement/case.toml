@@ -1,0 +1,11 @@
+kind = "script"
+title = "after a statement that the database refused, the transaction goes on behind the catch"
+rules = ["R-19.5-1", "R-9.2-6"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '["a","taken","b"]' } }
+
+[[step]]
+expect_table = { table = "tag", rows = [{ label = "a" }, { label = "b" }, { label = "a again" }] }

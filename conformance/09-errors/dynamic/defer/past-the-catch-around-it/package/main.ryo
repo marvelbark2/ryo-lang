@@ -1,0 +1,28 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Slack() -> 409
+
+fn haul(tight: bool) -> int {
+  let got = {
+    defer note("coil")
+    if !tight { throw Slack() }
+    7
+  } catch {
+    Slack => {
+      defer note("knot")
+      note("arm")
+      -7
+    }
+  }
+  note("after")
+  got
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let good = haul(true)
+  let bad = haul(false)
+  "{seen.get()}{good} {bad}"
+}

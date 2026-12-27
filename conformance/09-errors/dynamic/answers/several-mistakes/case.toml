@@ -1,0 +1,7 @@
+kind = "script"
+title = "a program may name several mistakes at once, and the answer lists them in the order given"
+rules = ["R-9.2-T1-9", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "POST", target = "/tents" }
+expect = { status = 422, body = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"instance":"urn:ryo:request:{{*}}","errors":[{"field":"poles","code":"range","message":"three at least"},{"field":"","code":"custom","message":"not in the rain"}]}' } }

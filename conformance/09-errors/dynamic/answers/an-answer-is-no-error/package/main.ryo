@@ -1,0 +1,7 @@
+table Vote { kind: str key }
+
+post "/votes/{kind}" (kind: str) with { public: true } {
+  Vote.insert({ kind: kind })
+  if kind == "thrown" { throw Conflict() }
+  respond("counted", status: 409)
+}

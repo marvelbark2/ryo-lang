@@ -1,0 +1,10 @@
+error Unread(page: int) -> 409
+
+fn Line(page: int) -> html {
+  if page == 3 { throw Unread(page: page) }
+  <li>{page}</li>
+}
+
+pub fn outcome() -> html {
+  <ul>{for page in [2, 3, 4] { Line(page) catch { Unread => <li>torn</li> } }}</ul>
+}

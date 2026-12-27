@@ -1,0 +1,28 @@
+error Odd(at: int) -> 409
+
+let numbers = [2, 4, 7, 8]
+
+fn even(n: int) -> int {
+  if n % 2 == 1 { throw Odd(at: n) }
+  n
+}
+
+fn small(n: int) -> bool { even(n) < 5 }
+
+pub fn outcome(which: str) -> int {
+  match which {
+    "map"       => numbers.map(even).len()
+    "flat_map"  => numbers.flat_map(n => [even(n), 0]).len()
+    "filter"    => numbers.filter(small).len()
+    "count"     => numbers.count(small)
+    "fold"      => numbers.fold(0, (sum, n) => sum + even(n))
+    "sum_of"    => numbers.sum_of(even)
+    "max_by"    => numbers.max_by(even) ?? 0
+    "sorted_by" => numbers.sorted_by(even).len()
+    "group_by"  => numbers.group_by(even).len()
+    "index_by"  => numbers.index_by(even).len()
+    "every"     => if numbers.take(3).every(n => even(n) > 0) { 1 } else { 0 }
+    "find"      => numbers.find(n => even(n) > 6) ?? 0
+    _           => throw BadRequest()
+  }
+}

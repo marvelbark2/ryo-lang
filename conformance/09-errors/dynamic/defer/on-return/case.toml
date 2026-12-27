@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a return in the middle runs what was deferred above it and nothing that stands below"
+rules = ["R-9.6-1", "R-9.6-2", "R-7.10-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"umbrella dry sun hat dry wet warm"' }

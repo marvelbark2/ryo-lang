@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a subject that throws is evaluated once and no arm is tried"
+rules = ["R-7.8-1", "R-7.1-5", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"pitch guard pitch high none"' }

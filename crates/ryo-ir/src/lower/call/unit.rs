@@ -5,11 +5,12 @@
 //! The names of its outermost block are still there when it has its result, since
 //! deferred code may use them. So the result goes into a register that nobody
 //! writes any more, then what was deferred runs, then everything else is
-//! released. A name that ends here gives its count away, if no deferred code
-//! knows it.
+//! released.
 //!
 //! All `return`s of a function end in one block ([`crate::lower::flow`]), and
-//! what falls out of its end in another.
+//! what falls out of its end in another. There a name that ends gives its count
+//! away. If the function defers something, its end is one more `return`: so that
+//! code is there once for all of them.
 //!
 //! # A lambda
 //!
@@ -29,7 +30,9 @@
 //!   for each round.
 
 use super::super::expr::facts::Facts;
+use super::super::expr::work::{Job, run};
 use super::super::expr::{State, value};
+use super::super::flow::exits;
 use super::super::{Cx, Lowering, Value, fail};
 use super::program::LowerError;
 use crate::image::{ImageErrorKind, PartError, Section};
@@ -96,7 +99,7 @@ impl<'p> Lowering<'_, 'p> {
     }
 
     /// The name of the function of a body or a lambda.
-    fn name_of_unit(&self, body: &Body, lambda: Option<LambdaId>) -> String {
+    pub(in crate::lower) fn name_of_unit(&self, body: &Body, lambda: Option<LambdaId>) -> String {
         let name = self.name_of_body(body);
         match lambda {
             None => name,
@@ -303,9 +306,14 @@ impl Cx<'_, '_, '_> {
             self.known_as_param(reg, param.ty);
         }
         self.name_params();
-        fail::begin(self);
-        let value = value(self, root);
-        self.end_with(value);
+        fail::begin(self, root);
+        if self.defers.has_any() {
+            let value = run(self, Job::Body(root));
+            exits::fall_out(self, value);
+        } else {
+            let value = value(self, root);
+            self.end_with(value);
+        }
         if let Some(end) = self.state.end {
             self.func.start(end);
             let result = self.state.result;
@@ -367,34 +375,17 @@ impl Cx<'_, '_, '_> {
             // Whoever is called has no use for it.
             (None, Some(_)) | (_, None) => None,
         };
-        fail::leave(self, value);
         self.settle(bottom);
         self.ret(value);
     }
 
     /// The register that is given back: that of the value itself, if it has a
-    /// count and nobody writes it.
+    /// count.
     fn result(&mut self, value: Reg) -> Reg {
-        if !self.is_known_to_deferred(value) {
-            return if self.is_counted(self.type_of_reg(value)) {
-                self.given_away(value)
-            } else {
-                value
-            };
-        }
         if self.is_counted(self.type_of_reg(value)) {
-            self.retained(value)
+            self.given_away(value)
         } else {
-            self.apart(value)
+            value
         }
-    }
-
-    /// Whether deferred code names what a register belongs to.
-    fn is_known_to_deferred(&self, reg: Reg) -> bool {
-        let facts = &self.state.facts;
-        self.locals
-            .iter()
-            .any(|(&local, &own)| own == reg && facts.is_deferred(local))
-            || self.var_of(reg).is_some_and(|var| facts.is_deferred(var))
     }
 }

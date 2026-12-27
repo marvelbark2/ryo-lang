@@ -1,0 +1,11 @@
+kind = "script"
+title = "an event that the operand emitted never happened, and those from around it did"
+rules = ["R-19.5-1", "R-19.1-2", "R-22.4-1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"arm"' } }
+
+[[step]]
+expect_events = [{ event = "Sown", value = '{"bed":1}' }, { event = "Sown", value = '{"bed":3}' }, { event = "Sown", value = '{"bed":4}' }]

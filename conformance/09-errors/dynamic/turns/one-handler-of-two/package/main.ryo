@@ -1,0 +1,18 @@
+error Broken() -> 409
+
+type Found { shells: int }
+
+table Ledger { entry: str key }
+
+on Found (e) with { name: "bad", retries: 0 } {
+  Ledger.insert({ entry: "bad {e.shells}" })
+  throw Broken()
+}
+
+on Found (e) with { name: "good" } { Ledger.insert({ entry: "good {e.shells}" }) }
+
+post "/found/{shells}" (shells: int) with { public: true } {
+  Ledger.insert({ entry: "found {shells}" })
+  emit(Found(shells: shells))
+  shells
+}

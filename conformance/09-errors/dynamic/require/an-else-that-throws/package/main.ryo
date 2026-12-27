@@ -1,0 +1,20 @@
+error Refused(clerk: str) -> 409
+error NoClerk() -> 503
+
+fn clerk(hour: int) -> str {
+  if hour > 17 { throw NoClerk() }
+  "Ute"
+}
+
+fn sign(hour: int, valid: bool) -> str {
+  require valid else Refused(clerk: clerk(hour))
+  "signed"
+}
+
+pub fn outcome() -> [str] {
+  let told = (hour: int, valid: bool) => sign(hour, valid) catch {
+    Refused(clerk) => "refused by {clerk}"
+    NoClerk        => "nobody there"
+  }
+  [told(20, true), told(10, false), told(20, false)]
+}

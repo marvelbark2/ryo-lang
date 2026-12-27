@@ -1,0 +1,3 @@
+fn press() -> str { throw MethodNotAllowed(allow: ["PUT", "DELETE"]) }
+
+get "/press" with { public: true } { press() }

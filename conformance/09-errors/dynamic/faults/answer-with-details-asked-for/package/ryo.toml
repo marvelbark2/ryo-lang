@@ -1,0 +1,8 @@
+[package]
+name = "case"
+edition = "1"
+
+[app]
+origin = "http://case.test"
+secret = "env:APP_SECRET"
+debug_errors = true

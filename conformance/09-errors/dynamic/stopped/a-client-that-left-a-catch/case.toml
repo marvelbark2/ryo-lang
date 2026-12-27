@@ -1,0 +1,26 @@
+kind = "script"
+title = "when the client of a stream goes away, the producer's deferred lines run, its catch does not, and the next client is served"
+rules = ["R-11.5-T1-1", "R-9.4-3", "R-9.6-2", "R-16.3-5"]
+issues = ["SFI-278"]
+
+[[step]]
+open = { conn = "one", method = "POST", target = "/feed" }
+expect = { status = 200 }
+
+[[step]]
+call = "begun"
+returns = { json = '"sent "' }
+
+[[step]]
+close = { conn = "one" }
+
+[[step]]
+call = "ended"
+returns = { json = '"sent pump tap "' }
+
+[[step]]
+open = { conn = "two", method = "POST", target = "/feed" }
+expect = { status = 200 }
+
+[[step]]
+expect_body = { conn = "two", body = { text = "data: 1\n\n" } }

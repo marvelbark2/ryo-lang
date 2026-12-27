@@ -1,0 +1,13 @@
+error GateStuck(gate: int) -> 423
+error Torn(message: str) -> 410
+
+fn pass(gate: int) -> str {
+  if gate == 1 { throw GateStuck(gate: gate) }
+  if gate == 2 { throw Torn(message: "ticket in two pieces") }
+  if gate == 3 { throw NotFound("gate") }
+  "through"
+}
+
+fn told(gate: int) -> str { pass(gate) catch trouble => "{trouble.status} {trouble.name} {trouble.message}" }
+
+pub fn outcome() -> [str] { [told(1), told(2), told(3), told(4)] }

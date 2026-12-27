@@ -1,0 +1,6 @@
+fn board(age: int) -> str {
+  require age >= 12 else "nobody under twelve"
+  "aboard"
+}
+
+pub fn outcome(age: str) -> str { board(int.parse(age)) }

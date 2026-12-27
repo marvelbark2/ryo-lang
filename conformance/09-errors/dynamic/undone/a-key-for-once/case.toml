@@ -1,0 +1,15 @@
+kind = "script"
+title = "a thing done once in an operand that failed has not been done, and may be done after it"
+rules = ["R-19.5-1", "R-19.8-P1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '{"failed":"true","ran":true}' } }
+
+[[step]]
+request = { method = "POST", target = "/again" }
+expect = { status = 200, body = { json = 'false' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "second" }] }

@@ -1,0 +1,22 @@
+kind = "script"
+title = "a row that others refer to cannot be deleted, and one that is referred to must be there"
+rules = ["R-9.2-6", "R-9.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/setup" }
+expect = { status = 200, body = { json = '"set"' } }
+
+[[step]]
+request = { method = "POST", target = "/sink" }
+expect = { status = 200, body = { json = '"Conflict crate.ship"' } }
+
+[[step]]
+request = { method = "POST", target = "/load" }
+expect = { status = 200, body = { json = '"not_found ship"' } }
+
+[[step]]
+expect_table = { table = "ship", rows = [{ number = "1" }] }
+
+[[step]]
+expect_table = { table = "crate", rows = [{ mark = "A" }] }

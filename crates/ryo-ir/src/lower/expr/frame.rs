@@ -21,6 +21,12 @@
 //! off stays there, for the blocks of the ways out that were made for it
 //! ([`crate::lower::flow`]).
 //!
+//! Three more things end with what is around them, and are entries as well
+//! (`Held`): the open mark of a `catch`, a variable whose value deferred code
+//! wants when its scope ends, and what is deferred. Each of them began a
+//! handler or stands around one. So an entry knows the handler that was there
+//! before it, under which it ends and which is there again behind it.
+//!
 //! A node takes a mark, asks for its operands, writes its instruction with
 //! [`Cx::take`] around each operand whose count the instruction keeps, and then
 //! calls [`Cx::settle`], which releases the others. Nothing fails between the
@@ -33,6 +39,7 @@
 //! | declare a register | [`Cx::plain`], [`Cx::owned`], [`Cx::fresh`], [`Cx::part_of`]: never [`FuncBuilder`]'s own, of which nothing here would know |
 //! | say that an owned register was filled | [`Cx::keep`]: it is released when what is around it ends |
 //! | have a count of a value | [`Cx::take`], and [`Cx::settle`] when the instruction has it |
+//! | say that something else ends with what is around it | `Cx::push` |
 //! | release all that was kept since | [`Cx::settle`], or [`Cx::release_down_to`], which leaves the stack as it is, for code that goes elsewhere |
 //! | go on in a block that is entered with less | [`Cx::forget_down_to`], which writes nothing |
 //!
@@ -42,6 +49,9 @@
 //!   over the whole function.
 //! - **A count for each operand, given back after the node**: right, and two
 //!   instructions more for every name that is read.
+//! - **A stack of its own for marks and stored variables**: they end between the
+//!   releases of what stands around them, and each way out would have to merge
+//!   the two.
 //! - **A type in Rust for each of the three kinds**: a value would have to be
 //!   moved into and out of it at each join, where the kind is decided by what
 //!   the ways there have in common.
@@ -52,8 +62,9 @@ use super::facts::Facts;
 use crate::image::{ConstValue, Constant, ImageErrorKind, PartError, Section};
 use crate::lir::abi::FaultKind;
 use crate::lir::func::Pos;
-use crate::lir::id::{BlockId, ConstId, Reg, TypeId};
+use crate::lir::id::{BlockId, ConstId, HandlerId, Reg, TypeId};
 use crate::lir::inst::Inst;
+use crate::lir::operand::Step;
 use crate::lir::reg::{Hold, RegDecl, RegType, Use};
 use crate::lir::rules::Env;
 use crate::lir::ty::{Ret, TyRef};
@@ -80,11 +91,40 @@ struct Known {
     is_taken: bool,
 }
 
+/// What an entry of the stack is, which says what is done where it ends.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::lower) enum Held {
+    /// A count, which is released.
+    Count(Reg),
+    /// The mark of the `catch` that stands there, which is released as well.
+    Mark(Reg, Span),
+    /// A variable whose value deferred code has from here on.
+    Kept(Kept),
+    /// Deferred code. The block for a `return` is there from the beginning, and
+    /// nothing else leads past it.
+    Deferred,
+}
+
+/// A variable that has an item for the value that it ends with.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::lower) struct Kept {
+    /// Its register.
+    pub own: Reg,
+    /// The list with the item.
+    pub list: Reg,
+    /// The place of the item.
+    pub at: Reg,
+    /// The statement that the store belongs to.
+    pub span: Span,
+}
+
 /// An entry of the stack of what is full.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::lower) struct Slot {
-    /// The register.
-    pub reg: Reg,
+    /// What it is.
+    pub held: Held,
+    /// The handler that was there before it.
+    pub around: Option<HandlerId>,
     /// The entry below it.
     pub below: Option<u32>,
     /// How many are below it.
@@ -93,6 +133,17 @@ pub(in crate::lower) struct Slot {
     /// entry below, and where that way ends. In the condition of a loop a way
     /// leads out of the loop around it, and in its body out of this one.
     pub exits: [Option<(BlockId, BlockId)>; 4],
+}
+
+impl Slot {
+    /// The register that is full.
+    pub(in crate::lower) fn reg(&self) -> Option<Reg> {
+        match self.held {
+            Held::Count(reg) | Held::Mark(reg, _) => Some(reg),
+            Held::Kept(kept) => Some(kept.own),
+            Held::Deferred => None,
+        }
+    }
 }
 
 /// A height of the stack of what is full.
@@ -105,9 +156,6 @@ pub struct State {
     regs: Vec<Option<Known>>,
     pub(in crate::lower) slots: Vec<Slot>,
     pub(in crate::lower) top: Option<u32>,
-    /// The locals of each block that is being written, the inner ones last, as
-    /// far as they are declared.
-    pub(in crate::lower) scopes: Vec<Vec<LocalId>>,
     /// The loops around, the inner ones last.
     pub(in crate::lower) loops: Vec<Loop>,
     /// The way on from the last `&&` whose left side holds and whose right side
@@ -331,18 +379,46 @@ impl Cx<'_, '_, '_> {
         if !matches!(self.known(reg), Some(known) if known.hold == Hold::Owned) {
             return;
         }
+        self.push(Held::Count(reg), self.handler);
+    }
+
+    /// Puts an entry on the stack. `around` is the handler under which it ends.
+    pub(in crate::lower) fn push(&mut self, held: Held, around: Option<HandlerId>) {
         let slot = self.state.slots.len() as u32;
         let below = self.state.top;
-        self.state.slots.push(Slot {
-            reg,
+        let entry = Slot {
+            held,
+            around,
             below,
             depth: self.depth(below),
             exits: [None; 4],
-        });
+        };
+        self.state.slots.push(entry);
         self.state.top = Some(slot);
-        if let Some(known) = self.known_mut(reg) {
+        if let Some(reg) = entry.reg()
+            && let Some(known) = self.known_mut(reg)
+        {
             (known.slot, known.is_taken) = (Some(slot), false);
         }
+    }
+
+    /// Keeps the value of a variable for deferred code, whatever ends its scope.
+    /// If its register is owned, it is the last thing on the stack.
+    pub(in crate::lower) fn push_kept(&mut self, kept: Kept, around: Option<HandlerId>) {
+        let slot = self.known(kept.own).and_then(|known| known.slot);
+        if let Some(slot) = slot {
+            debug_assert_eq!(self.state.top, Some(slot), "{} is buried", kept.own);
+            self.state.top = self.state.slots[slot as usize].below;
+        }
+        self.push(Held::Kept(kept), around);
+    }
+
+    /// Changes the handler of the code that comes next, and gives back the one
+    /// before.
+    pub(in crate::lower) fn guard(&mut self, handler: Option<HandlerId>) -> Option<HandlerId> {
+        let before = std::mem::replace(&mut self.handler, handler);
+        self.func.protect(handler);
+        before
     }
 
     /// The same, as the value of a node.
@@ -392,14 +468,71 @@ impl Cx<'_, '_, '_> {
     pub fn settle(&mut self, mark: Mark) {
         while self.state.top != mark.0 {
             let Some(slot) = self.state.top else { break };
-            let Slot { reg, below, .. } = self.state.slots[slot as usize];
-            let is_taken = self.known(reg).is_some_and(|known| known.is_taken);
-            if !is_taken {
-                self.emit(Inst::Release { value: reg });
+            let slot = self.state.slots[slot as usize];
+            if !slot.reg().is_some_and(|reg| self.was_taken(reg)) {
+                self.end_of(slot);
             }
-            self.off(reg);
-            self.state.top = below;
+            self.pop(slot);
         }
+    }
+
+    /// Takes the last entry off, and goes back to the handler before it.
+    fn pop(&mut self, slot: Slot) {
+        if let Some(reg) = slot.reg() {
+            self.off(reg);
+        }
+        self.state.top = slot.below;
+        if !matches!(slot.held, Held::Count(_)) {
+            self.guard(slot.around);
+        }
+    }
+
+    /// Writes what is done where an entry ends. What can fail there has the
+    /// handler and the position of the entry, wherever this is written.
+    pub(in crate::lower) fn end_of(&mut self, slot: Slot) {
+        let (before, at) = (self.handler, self.state.at);
+        match slot.held {
+            Held::Count(value) => {
+                self.emit(Inst::Release { value });
+                return;
+            }
+            Held::Deferred => return,
+            Held::Mark(mark, span) => {
+                self.guard(slot.around);
+                self.emit_at(span, Inst::ReleaseSavepoint { mark });
+            }
+            Held::Kept(kept) => {
+                self.guard(slot.around);
+                self.store_kept(kept);
+            }
+        }
+        self.guard(before);
+        if let Some((_, pos)) = at {
+            self.state.at = at;
+            self.func.at(pos);
+        }
+    }
+
+    /// Puts the value of a variable into its item, which leaves its register
+    /// empty if it is owned.
+    pub(in crate::lower) fn store_kept(&mut self, kept: Kept) {
+        let ty = self.type_of_reg(kept.own);
+        let value = if self.is_counted(ty) && !ty.nullable {
+            let dst = self.owned(ty.or_null());
+            let src = Use::take(kept.own);
+            self.emit(Inst::ToNullable { dst, src });
+            dst
+        } else {
+            kept.own
+        };
+        let (at, proved) = (kept.at, false);
+        let step = [Step::Index { at, proved }];
+        let store = Inst::Store {
+            root: kept.list,
+            path: List::of(&step),
+            value,
+        };
+        self.emit_at(kept.span, store);
     }
 
     fn off(&mut self, reg: Reg) {
@@ -414,10 +547,10 @@ impl Cx<'_, '_, '_> {
         let mut top = self.state.top;
         while top != mark.0 {
             let Some(slot) = top else { break };
-            let Slot { reg, below, .. } = self.state.slots[slot as usize];
-            debug_assert!(!self.was_taken(reg), "{reg} is empty and on the stack");
-            self.emit(Inst::Release { value: reg });
-            top = below;
+            let slot = self.state.slots[slot as usize];
+            debug_assert!(!self.is_empty(slot), "{slot:?} is empty and on the stack");
+            self.end_of(slot);
+            top = slot.below;
         }
     }
 
@@ -428,7 +561,7 @@ impl Cx<'_, '_, '_> {
         while top != mark.0 {
             let Some(slot) = top else { break };
             let slot = &self.state.slots[slot as usize];
-            regs.push(slot.reg);
+            regs.extend(slot.reg());
             top = slot.below;
         }
         regs
@@ -441,18 +574,9 @@ impl Cx<'_, '_, '_> {
         Mark(std::mem::replace(&mut self.state.top, mark.0))
     }
 
-    /// Whether what a name stands for is full here. Of a scalar, and of what
-    /// outlives the function, nobody notes it.
-    pub(in crate::lower) fn is_there(&self, local: LocalId) -> bool {
-        let Some(known) = self.locals.get(&local).and_then(|&reg| self.known(reg)) else {
-            return true;
-        };
-        let slot = match known.hold {
-            Hold::Owned => known.slot,
-            Hold::Borrowed(Some(owner)) => self.known(owner).and_then(|owner| owner.slot),
-            Hold::Plain | Hold::Borrowed(None) => return true,
-        };
-        slot.is_some_and(|slot| self.depth(Some(slot)) <= self.depth(self.state.top))
+    /// Whether an instruction has taken what an entry holds.
+    pub(in crate::lower) fn is_empty(&self, slot: Slot) -> bool {
+        slot.reg().is_some_and(|reg| self.was_taken(reg))
     }
 
     /// Whether nothing is full above the mark but the value.
@@ -470,9 +594,7 @@ impl Cx<'_, '_, '_> {
     pub fn forget_down_to(&mut self, mark: Mark) {
         while self.state.top != mark.0 {
             let Some(slot) = self.state.top else { break };
-            let Slot { reg, below, .. } = self.state.slots[slot as usize];
-            self.off(reg);
-            self.state.top = below;
+            self.pop(self.state.slots[slot as usize]);
         }
     }
 
@@ -501,6 +623,12 @@ impl Cx<'_, '_, '_> {
                 self.settle(mark);
                 Some(reg)
             }
+            Hold::Owned if self.is_kept(reg) && self.is_above(reg, mark) => {
+                // Deferred code has the value as well.
+                let own = self.retained(reg);
+                self.settle(mark);
+                self.made(own)
+            }
             Hold::Owned if self.is_above(reg, mark) => {
                 // A name that ends here gives its count away.
                 if let Some(known) = self.known_mut(reg) {
@@ -523,6 +651,13 @@ impl Cx<'_, '_, '_> {
                 Some(reg)
             }
         }
+    }
+
+    /// Whether it is the register of a variable whose value deferred code gets.
+    fn is_kept(&self, reg: Reg) -> bool {
+        let slot = self.known(reg).and_then(|known| known.slot);
+        let held = slot.map(|slot| self.state.slots[slot as usize].held);
+        matches!(held, Some(Held::Kept(_)))
     }
 
     /// The same value where no change of a variable can reach it: what is read
@@ -567,9 +702,6 @@ impl Cx<'_, '_, '_> {
             known.is_named = true;
         }
         self.locals.insert(local, reg);
-        if let Some(scope) = self.state.scopes.last_mut() {
-            scope.push(local);
-        }
     }
 
     /// Keeps a temporary until what is around it ends, though no name stands for

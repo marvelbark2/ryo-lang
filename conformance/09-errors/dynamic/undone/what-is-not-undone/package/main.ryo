@@ -1,0 +1,23 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+post "/run" with { public: true } {
+  var rings = 0
+  write("before")
+  {
+    for step in ["one", "two", "three"] {
+      write(step)
+      if step == "three" { throw Broken(at: step) }
+      bell.ring(step)
+      rings += 1
+    }
+  } catch { Broken => {} }
+  "{rings} rings"
+}

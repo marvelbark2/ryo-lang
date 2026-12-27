@@ -1,0 +1,19 @@
+kind = "script"
+title = "a request that throws or faults drops the block it had kept for after the response"
+rules = ["R-19.6-3"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run/1" }
+expect = { status = 200, body = { json = '"up"' } }
+
+[[step]]
+request = { method = "POST", target = "/run/0" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:broken","title":"broken","status":409,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/run/7" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "late 1" }] }

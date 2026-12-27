@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a sequence that throws keeps the body of its loop from running at all"
+rules = ["R-7.1-5", "R-7.7-1", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"names Ode Pim names greeted nobody"' }

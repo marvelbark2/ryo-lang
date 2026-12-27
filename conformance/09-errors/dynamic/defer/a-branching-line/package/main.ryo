@@ -1,0 +1,17 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn ship(late: bool) -> str {
+  var paid = false
+  defer if paid { note("receipt") } else { note("reminder") }
+  if !late { paid = true }
+  "shipped"
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = ship(false)
+  let b = ship(true)
+  "{seen.get()}{a} {b}"
+}

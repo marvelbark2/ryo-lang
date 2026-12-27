@@ -1,0 +1,12 @@
+error Smudged(line: int) -> 409
+
+fn glance(line: int) -> int { throw Smudged(line: line) }
+
+fn guess(line: int) -> int {
+  glance(line) catch {
+    Smudged(line: at) => [10, 20][at]
+    Fault             => -1
+  }
+}
+
+pub fn outcome() -> [int] { [guess(1), guess(2) catch { Smudged => -2, Fault => -3 }] }

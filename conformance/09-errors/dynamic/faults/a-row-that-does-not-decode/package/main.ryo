@@ -1,0 +1,29 @@
+enum Coat { wool, felt(layers: int) }
+
+table Peg { number: int key, coat: Coat }
+
+fn hang_wool() -> void {
+  sql"insert into peg (number, coat) values (1, '\{\"type\":\"wool\"\}')".run()
+}
+
+fn hang_silk() -> void {
+  sql"insert into peg (number, coat) values (1, '\{\"type\":\"silk\"\}')".run()
+}
+
+fn known() -> bool { Peg.get(Peg.id(1)).coat == .wool }
+
+test "a known case" {
+  hang_wool()
+  expect(known())
+}
+
+test "an unknown case, with an arm for it" {
+  hang_silk()
+  let told = str(known()) catch { Fault(name) => name }
+  expect_eq(told, "stored_data")
+}
+
+test "an unknown case, with a handler for errors" {
+  hang_silk()
+  expect_eq(str(known()) catch _ => "an error", "not reached")
+}

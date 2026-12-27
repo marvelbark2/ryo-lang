@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "when two deferred lines fail after a good end, the one that ran first decides, and both have run"
+rules = ["R-9.6-5", "R-9.6-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"lower between upper end Lower"' }

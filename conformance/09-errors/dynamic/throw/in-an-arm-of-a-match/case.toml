@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a match whose chosen arm throws yields nothing, and its other arms stay untouched"
+rules = ["R-9.2-1", "R-7.8-1", "R-7.8-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"priced priced 5 6 9"' }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "a request refused as senseless answers 400, with the reason as its detail if there is one"
+rules = ["R-9.2-T1-1", "R-13.6-T2-4", "R-9.7-T1-1"]
+
+[[step]]
+request = { method = "GET", target = "/parse/dots" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,"detail":"dots are no numbers","instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "GET", target = "/parse/none" }
+expect = { status = 400, body = { json = '{"type":"urn:ryo:error:bad_request","title":"bad request","status":400,"instance":"urn:ryo:request:{{*}}"}' } }

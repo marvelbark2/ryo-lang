@@ -1,0 +1,11 @@
+fn fill(litres: int) -> int {
+  expect(litres < 80, "the tank holds eighty")
+  litres
+}
+
+pub fn outcome(litres: str) -> str {
+  let held = fill(int.parse(litres)) catch _ => 0
+  "held {held}"
+}
+
+pub fn named() -> str { str(fill(90)) catch { Fault(name) => name } }

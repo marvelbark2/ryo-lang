@@ -1,0 +1,15 @@
+fn check(cups: int) -> int {
+  if cups > 6 { throw invalid("only six cups", "cups") }
+  cups
+}
+
+pub fn outcome() -> [str] {
+  let first = "{check(4)}" catch { Invalid(errors) => errors[0].field }
+  let second = "{check(9)}" catch {
+    Invalid(errors: [e]) => "{errors_text(e)}"
+    Invalid              => "several"
+  }
+  [first, second]
+}
+
+fn errors_text(e: FieldError) -> str { "{e.field} {e.code} {e.message}" }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "an error thrown while a context is worked out answers as one of the handler does"
+rules = ["R-9.2-2", "R-9.7-T1-1", "R-13.6-T1-5"]
+
+[[step]]
+request = { method = "GET", target = "/shift", headers = [["x-hour", "6"]] }
+expect = { status = 200, body = { json = '"day 6"' } }
+
+[[step]]
+request = { method = "GET", target = "/shift", headers = [["x-hour", "3"]] }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:off_duty","title":"off duty","status":409,"instance":"urn:ryo:request:{{*}}","hour":3}' } }

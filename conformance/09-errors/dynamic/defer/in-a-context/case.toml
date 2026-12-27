@@ -1,0 +1,14 @@
+kind = "script"
+title = "a line deferred in the body of a context runs when the context has its value, before the one who asked goes on"
+rules = ["R-9.6-1", "R-11.3-1"]
+
+[[step]]
+stub = { method = "GET", url = "https://tide.example/look/{{*}}", status = 204 }
+
+[[step]]
+request = { method = "GET", target = "/sail" }
+expect = { status = 200, body = { json = '8' } }
+
+[[step]]
+expect_outbound = [{ method = "GET", url = "https://tide.example/look/ask" }, { method = "GET", url = "https://tide.example/look/count" }, { method = "GET", url = "https://tide.example/look/counted" }, { method = "GET", url = "https://tide.example/look/sail" }]
+ordered = true

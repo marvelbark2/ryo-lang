@@ -1,0 +1,39 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Tired() -> 409
+
+fn drop(at: int) -> int {
+  note("drop{at}")
+  [1][at]
+}
+
+fn stumble() -> void {
+  note("stumble")
+  throw Tired()
+}
+
+fn by_fault() -> int {
+  defer stumble()
+  drop(5)
+}
+
+fn by_error() -> int {
+  defer { if drop(6) == 0 { note("zero") } }
+  throw Tired()
+}
+
+fn told(kind: int) -> str {
+  str(if kind == 1 { by_fault() } else { by_error() }) catch {
+    Tired       => "tired"
+    Fault(name) => name
+  }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = told(1)
+  let b = told(2)
+  "{seen.get()}{a} {b}"
+}

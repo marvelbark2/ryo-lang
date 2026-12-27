@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a catch inside of the function that a map is given costs one element, one around the map costs the list"
+rules = ["R-9.4-1", "R-8.4-2"]
+issues = ["SFI-72"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[["blue","?","tan"],["?"]]' }

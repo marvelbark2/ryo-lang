@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Unlisted() -> 404
+
+fn names(known: bool) -> [str] {
+  note("names")
+  if !known { throw Unlisted() }
+  ["Ode", "Pim"]
+}
+
+fn greet(known: bool) -> str {
+  for name in names(known) { note(name) }
+  "greeted"
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let first = greet(true)
+  let second = greet(false) catch { Unlisted => "nobody" }
+  "{seen.get()}{first} {second}"
+}

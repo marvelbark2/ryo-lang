@@ -1,0 +1,22 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn both() -> int {
+  defer note("end")
+  parallel {
+    let left = {
+      defer note("left")
+      1
+    }
+    let right = 2
+  }
+  note("joined")
+  left + right
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = both()
+  "{seen.get()}{got}"
+}

@@ -15,25 +15,14 @@
 use super::pattern;
 use crate::lir::ty::TyRef;
 use crate::lower::expr::work::Fx;
-use crate::lower::{Cx, Value};
-use ryo_sema::hir::{Block, ExprId, ExprKind, LocalId, PatId};
+use crate::lower::{Cx, Value, fail};
+use ryo_base::Span;
+use ryo_sema::hir::{Block, ExprId, ExprKind, LocalId, Node, PatId};
 
 impl Cx<'_, '_, '_> {
     /// Whether an expression is the outermost block of the function.
     pub(in crate::lower) fn is_whole(&self, expr: ExprId) -> bool {
         self.state.whole == Some(expr)
-    }
-
-    /// Begins a block, a loop or an arm, whose names are gone at its end.
-    pub fn open_scope(&mut self) {
-        self.state.scopes.push(Vec::new());
-    }
-
-    /// Ends it, before what its names hold is released.
-    pub fn close_scope(&mut self) {
-        if let Some(locals) = self.state.scopes.pop() {
-            self.end_scope(&locals);
-        }
     }
 
     /// The type of the register for what several ways lead to.
@@ -49,12 +38,17 @@ pub(in crate::lower) async fn block(
 ) -> Value {
     let mark = f.cx().mark();
     let is_whole = f.cx().is_whole(expr);
-    f.cx().open_scope();
     for &stmt in &block.stmts {
+        if is_whole {
+            fail::before(f, Node::Stmt(stmt)).await;
+        }
         f.stmt(stmt).await;
     }
     let value = match block.value {
         Some(value) => {
+            if is_whole {
+                fail::before(f, Node::Expr(value)).await;
+            }
             let is_wanted = {
                 let mut cx = f.cx();
                 let cx = &mut **cx;
@@ -72,9 +66,7 @@ pub(in crate::lower) async fn block(
     if is_whole {
         return value;
     }
-    let mut cx = f.cx();
-    cx.close_scope();
-    cx.leave_with(mark, value)
+    f.cx().leave_with(mark, value)
 }
 
 pub(in crate::lower) async fn name(f: Fx<'_, '_, '_, '_, '_>, pat: PatId, value: ExprId) -> Value {
@@ -88,6 +80,7 @@ pub(in crate::lower) async fn var(
     f: Fx<'_, '_, '_, '_, '_>,
     local: LocalId,
     value: ExprId,
+    span: Span,
 ) -> Value {
     let mark = f.cx().mark();
     let value = f.value(value).await?;
@@ -105,6 +98,7 @@ pub(in crate::lower) async fn var(
     };
     cx.name(local, own);
     cx.vary(own, local);
+    fail::keep(cx, local, own, span);
     None
 }
 
@@ -130,12 +124,10 @@ pub(in crate::lower) async fn branches(f: Fx<'_, '_, '_, '_, '_>, expr: ExprId) 
             break;
         };
         let (yes, no) = f.blocks();
-        f.cx().open_scope();
         f.condition(*cond, yes, no).await;
         f.cx().func.start(yes);
         way(f, *then, into).await;
         let mut cx = f.cx();
-        cx.close_scope();
         cx.settle(mark);
         cx.jump(join);
         cx.func.start(no);

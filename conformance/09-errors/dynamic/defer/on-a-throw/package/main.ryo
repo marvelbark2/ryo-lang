@@ -1,0 +1,24 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Tipped(cart: int) -> 409
+
+fn haul(cart: int) -> int {
+  defer note("brake")
+  if cart == 2 { throw Tipped(cart: cart) }
+  defer note("unload")
+  cart
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let good = haul(1)
+  let bad = haul(2) catch {
+    Tipped(cart) => {
+      note("lift")
+      cart * 100
+    }
+  }
+  "{seen.get()}{good} {bad}"
+}

@@ -1,0 +1,12 @@
+table Tag {
+  number: int = 0
+  label: str unique
+}
+
+fn add(label: str) -> str { Tag.insert({ label: label }).label }
+
+post "/run" with { public: true } {
+  let labels = [add("a"), add("a") catch { Conflict => "taken" }, add("b")]
+  Tag.insert({ label: "a again" })
+  labels
+}

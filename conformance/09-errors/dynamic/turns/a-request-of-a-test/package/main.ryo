@@ -1,0 +1,12 @@
+error Shut() -> 423
+
+get "/till/{n}" (n: int) with { public: true } {
+  if n == 0 { throw Shut() }
+  [5, 6][n]
+}
+
+test "an error, a fault and a success" {
+  expect_eq(request.get("/till/0").status, 423)
+  expect_eq(request.get("/till/7").status, 500)
+  expect_eq(request.get("/till/1").status, 200)
+}

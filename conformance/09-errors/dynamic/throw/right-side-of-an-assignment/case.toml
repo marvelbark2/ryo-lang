@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a variable keeps its value when the right side of the assignment throws"
+rules = ["R-7.1-4", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[7,7,50]' }

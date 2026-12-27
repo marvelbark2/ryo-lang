@@ -1,0 +1,6 @@
+type Tank { litres: int }
+
+post "/tanks" (input: Tank) with { public: true } {
+  expect(input.litres < 80, "the tank in the cellar holds eighty")
+  input
+}

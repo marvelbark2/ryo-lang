@@ -1,0 +1,9 @@
+kind = "accept"
+title = "a job that fails while a test runs what is due fails the test, unless the test catches it"
+rules = ["R-29.6-T1-3", "R-29.6-T2-9", "R-9.7-T1-2"]
+issues = ["SFI-182"]
+needs = ["database"]
+
+[expect.tests]
+"caught" = "pass"
+"not caught" = { throws = "Broken" }

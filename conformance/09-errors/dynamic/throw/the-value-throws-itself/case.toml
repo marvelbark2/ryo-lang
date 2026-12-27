@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "if the making of an error throws, that second error is the one that leaves"
+rules = ["R-9.2-1", "R-7.1-1", "R-9.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["outer rust","inner"]' }

@@ -1,0 +1,17 @@
+error Unread(page: int) -> 409
+error Over() -> 410
+
+fn line(page: int) -> html {
+  if page == 3 { throw Unread(page: page) }
+  if page == 5 { throw Over() }
+  <li>{page}</li>
+}
+
+pub fn outcome() -> html {
+  <ol>{for page in [2, 3, 4, 5, 6] {
+    line(page) catch {
+      Unread => { continue }
+      Over   => { break }
+    }
+  }}</ol>
+}

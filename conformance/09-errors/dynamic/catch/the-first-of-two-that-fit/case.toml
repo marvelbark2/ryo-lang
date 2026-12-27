@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "where two arms fit, the upper one wins, whichever is the narrower"
+rules = ["R-9.4-2", "R-7.9-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["three","some","some","some"]' }

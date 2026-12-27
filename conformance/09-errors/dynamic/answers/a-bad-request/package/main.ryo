@@ -1,0 +1,5 @@
+get "/parse/{word}" (word: str) with { public: true } {
+  if word == "dots" { throw BadRequest("dots are no numbers") }
+  if word == "none" { throw BadRequest() }
+  word
+}

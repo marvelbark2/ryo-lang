@@ -1,0 +1,18 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Odd(at: int) -> 409
+
+fn big(n: int) -> bool {
+  note("n{n}")
+  if n % 2 == 1 { throw Odd(at: n) }
+  n > 3
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let found = [2, 4, 7].find(big) ?? 0
+  let any = [4, 7].any(big)
+  "{seen.get()}{found} {any}"
+}

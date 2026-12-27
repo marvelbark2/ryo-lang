@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an outer catch sees what the arm of the catch inside of its operand throws"
+rules = ["R-9.4-2", "R-9.4-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[30,2002]' }

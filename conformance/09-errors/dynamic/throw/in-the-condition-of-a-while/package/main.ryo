@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Empty(after: int) -> 409
+
+fn more(turn: int) -> bool {
+  if turn == 3 { throw Empty(after: turn) }
+  true
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  var turn = 0
+  let left = {
+    while more(turn) {
+      note("turn{turn}")
+      turn += 1
+    }
+    0
+  } catch { Empty(after) => after }
+  "{seen.get()}{left} {turn}"
+}

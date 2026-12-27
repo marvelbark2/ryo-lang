@@ -1,0 +1,19 @@
+error Vacant(room: int) -> 409
+
+let rooms = ["blue", "green"]
+
+fn guest(room: int) -> str {
+  if room == 9 { throw Vacant(room: room) }
+  rooms[room]
+}
+
+pub fn outcome(handler: str) -> str {
+  let room = if handler.contains("vacant") { 9 } else { 5 }
+  match handler {
+    "a name" | "a name, vacant"             => guest(room) catch e => e.name
+    "an underscore" | "an underscore, vacant" => guest(room) catch _ => "any"
+    "an arm" | "an arm, vacant"             => guest(room) catch { _ => "any arm" }
+    "a type" | "a type, vacant"             => guest(room) catch { Vacant => "vacant" }
+    _                                       => "no such handler"
+  }
+}

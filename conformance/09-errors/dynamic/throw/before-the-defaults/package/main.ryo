@@ -1,0 +1,25 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Unnamed() -> 422
+
+fn weight_of(crate: str) -> int {
+  if crate == "" { throw Unnamed() }
+  crate.len()
+}
+
+fn tariff() -> int {
+  note("tariff")
+  7
+}
+
+fn freight(weight: int, rate: int = tariff()) -> int { weight * rate }
+
+pub fn outcome() -> str {
+  seen.set("")
+  let nameless = freight(weight_of("")) catch { Unnamed => 0 }
+  note("next")
+  let named = freight(weight_of("tea"))
+  "{seen.get()}{nameless} {named}"
+}

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an arm with return ends the function around the catch with its own value"
+rules = ["R-9.4-2", "R-7.10-1", "R-7.5-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"inside11 2 1100"' }

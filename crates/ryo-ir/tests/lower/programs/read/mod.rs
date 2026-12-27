@@ -116,6 +116,12 @@ fn named_in(library: &str, text: &str) -> String {
     };
     let mut named: HashSet<String> = HashSet::new();
     let mut pending = words(text);
+    // Only a `require` that names no error throws this one.
+    let is_bare =
+        |line: &str| line.trim_start().starts_with("require ") && !line.contains(" else ");
+    if text.lines().any(is_bare) {
+        pending.push("Forbidden".to_owned());
+    }
     let behind = [
         ("route", "Response"),
         ("route", "Path"),
@@ -127,21 +133,26 @@ fn named_in(library: &str, text: &str) -> String {
         ("cron", "Cron"),
         ("request", "Request"),
     ];
-    let mut is_kept = vec![false; library.lines().count()];
+    // For each line the name that it declares, and all its words.
+    let lines = library.lines().map(|line| {
+        let words = words(line);
+        let first = words.first().map_or("", String::as_str);
+        let is_declared = ["type", "enum", "error", "opaque", "fn"].contains(&first);
+        let name = words.get(usize::from(is_declared)).cloned();
+        (name, words)
+    });
+    let lines: Vec<(Option<String>, Vec<String>)> = lines.collect();
+    let mut is_kept = vec![false; lines.len()];
     while let Some(word) = pending.pop() {
         if !named.insert(word.clone()) {
             continue;
         }
         let more = behind.iter().filter(|(by, _)| *by == word);
         pending.extend(more.map(|(_, name)| (*name).to_owned()));
-        for (n, line) in library.lines().enumerate() {
-            let mut own = words(line).into_iter();
-            let first = own.next().unwrap_or_default();
-            let is_declared = ["type", "enum", "error", "opaque", "fn"].contains(&first.as_str());
-            let name = if is_declared { own.next() } else { Some(first) };
-            if name.as_deref() == Some(&word) && !is_kept[n] {
+        for (n, (name, words)) in lines.iter().enumerate() {
+            if name.as_ref() == Some(&word) && !is_kept[n] {
                 is_kept[n] = true;
-                pending.extend(words(line));
+                pending.extend(words.iter().cloned());
             }
         }
     }

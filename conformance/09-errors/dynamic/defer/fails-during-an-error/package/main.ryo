@@ -1,0 +1,33 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error First(n: int) -> 409
+error Second() -> 410
+
+fn spoil() -> void {
+  note("spoil")
+  throw Second()
+}
+
+fn work(n: int) -> int {
+  defer note("last")
+  defer spoil()
+  defer note("early")
+  if n > 1 { throw First(n: n) }
+  n
+}
+
+fn told(n: int) -> str {
+  str(work(n)) catch {
+    First(n: got) => "first {got}"
+    Second        => "second"
+  }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let failing = told(4)
+  let ending = told(1)
+  "{seen.get()}{failing}, {ending}"
+}

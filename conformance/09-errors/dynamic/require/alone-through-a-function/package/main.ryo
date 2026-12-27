@@ -1,0 +1,10 @@
+context key: str { req.header("x-key") ?? "none" }
+
+fn fits(shape: str) -> bool { key == shape }
+
+fn treasure() -> str {
+  require fits("round")
+  "gold"
+}
+
+get "/vault" with { public: true } { treasure() catch { Forbidden => "only a look" } }

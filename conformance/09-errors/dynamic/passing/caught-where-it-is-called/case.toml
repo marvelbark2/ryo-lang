@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a catch around the making of a lambda does not see what the lambda throws later"
+rules = ["R-8.4-2", "R-9.4-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["toot","at the call"]' }

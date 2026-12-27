@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a handler with a name can read status, name and message of whatever was thrown"
+rules = ["R-9.4-1", "R-5.7-1", "R-5.7-2", "R-9.1-T1-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["423 GateStuck gate stuck","410 Torn ticket in two pieces","404 NotFound not found","through"]' }

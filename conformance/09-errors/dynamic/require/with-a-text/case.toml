@@ -1,0 +1,17 @@
+kind = "vectors"
+title = "a requirement with a text stops the function with invalid input that carries the text, or does nothing"
+rules = ["R-9.5-1", "R-9.5-2", "R-9.2-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "old enough"
+input = { text = '12' }
+returns = { json = '"aboard"' }
+
+[[vector]]
+name = "too young"
+input = { text = '11' }
+throws = "Invalid"
+error = { json = '{"type":"urn:ryo:error:invalid","title":"invalid","status":422,"errors":[{"field":"","code":"custom","message":"nobody under twelve"}]}' }

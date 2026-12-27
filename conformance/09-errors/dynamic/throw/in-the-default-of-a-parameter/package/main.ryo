@@ -1,0 +1,19 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error NoPilot() -> 409
+
+fn pilot() -> str { throw NoPilot() }
+
+fn depart(ship: str, who: str = pilot()) -> str {
+  note(ship)
+  "{ship} with {who}"
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let first = depart("Mira", "Ines")
+  let second = depart("Tern") catch { NoPilot => "nobody" }
+  "{seen.get()}{first}, {second}"
+}

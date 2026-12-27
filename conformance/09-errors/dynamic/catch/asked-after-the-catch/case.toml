@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an error that a handler bound can be sorted by a match and tested with is"
+rules = ["R-9.4-1", "R-7.9-3", "R-7.9-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["board 3","walk","wait 40"]' }

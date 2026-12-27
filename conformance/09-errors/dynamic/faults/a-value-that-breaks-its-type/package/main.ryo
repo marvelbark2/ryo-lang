@@ -1,0 +1,21 @@
+type Shift {
+  from: int
+  until: int
+  require from < until else "a shift ends after it starts"
+}
+
+fn rows(n: int(1..9)) -> int { n * 2 }
+
+fn length(from: int, until: int) -> int {
+  let shift: Shift = { from: from, until: until }
+  shift.until - shift.from
+}
+
+fn told(kind: int, n: int) -> str {
+  str(if kind == 1 { rows(n) } else { length(6, n) }) catch {
+    Invalid     => "invalid"
+    Fault(name) => name
+  }
+}
+
+pub fn outcome() -> [str] { [told(1, 9), told(1, 10), told(2, 14), told(2, 6)] }

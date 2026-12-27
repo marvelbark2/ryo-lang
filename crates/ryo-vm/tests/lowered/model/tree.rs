@@ -1,6 +1,7 @@
 //! The programs of the model: a small part of the language with types.
 
 use std::cell::Cell;
+use std::time::Duration;
 
 /// The line and the column at which something begins, from 0, in characters.
 pub type At = (u32, u32);
@@ -39,10 +40,14 @@ pub enum Ty {
     MaybeItem,
     /// `(int) -> int`
     Fun,
+    /// Any error. A fault is none.
+    Error,
 }
 
 /// The declarations, and for each type a function that tells a value.
-pub const TYPES: &str = r#"type Small = int(0..99)
+pub const TYPES: &str = r#"error Gone -> 410
+error Refused(message: str, by: int) -> 409
+type Small = int(0..99)
 type Few = [int](..4)
 type Item { name: str, size: Small, xs: [int], note?: str }
 type Span {
@@ -66,10 +71,10 @@ type Crate {
 }
 enum Shape { dot, circle(radius: int), box(item: Item, high: int), owned(shape: Shape, by: str?) }
 
-context title: str { log.info("title") "An" + "n" }
-context width: int { log.info("width") title.len() }
+context title: str { log.info("title") write_row("t") "An" + "n" }
+context width: int { log.info("width") emit_event("w") title.len() }
 
-fn noted(x: int) -> int { log.info("default {x}") x }
+fn noted(x: int) -> int { log.info("default {x}") enqueue_job("d") x }
 fn tell_int(x: int) -> str { "{x}" }
 fn tell_str(x: str) -> str { x }
 fn tell_bool(x: bool) -> str { if x { "yes" } else { "no" } }
@@ -115,6 +120,15 @@ fn tell_shape(x: Shape) -> str {
 fn tell_maybe_int(x: int?) -> str { if x == null { "null" } else { "some {x!}" } }
 fn tell_maybe_str(x: str?) -> str { if x == null { "null" } else { "some {x!}" } }
 fn tell_maybe_item(x: Item?) -> str { if x == null { "null" } else { "some {tell_item(x!)}" } }
+fn tell_error(x: Error) -> str {
+  match x {
+    Gone => "gone"
+    Refused(message, by) => "refused ({message}) {by}"
+    Invalid(errors) => "invalid {errors.len()} ({errors[0].code}) ({errors[0].message})"
+    Forbidden(message) => "forbidden ({message})"
+    _ => "another"
+  }
+}
 "#;
 
 /// The name of a field, and its type. That of an optional one is the nullable
@@ -204,6 +218,7 @@ impl Ty {
             Ty::MaybeStr => "str?",
             Ty::MaybeItem => "Item?",
             Ty::Fun => "(int) -> int",
+            Ty::Error => "Error",
         }
     }
 
@@ -226,6 +241,7 @@ impl Ty {
             Ty::MaybeInt => "tell_maybe_int",
             Ty::MaybeStr => "tell_maybe_str",
             Ty::MaybeItem => "tell_maybe_item",
+            Ty::Error => "tell_error",
             Ty::Fun => panic!("a function is not told"),
         }
     }
@@ -239,7 +255,48 @@ pub const CASES: [(&str, &[Field]); 4] = [
     ("owned", &[("shape", Ty::Shape), ("by", Ty::MaybeStr)]),
 ];
 
+/// The errors that are thrown.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum E {
+    Gone,
+    Refused,
+    /// Of the library. Only `parse` and `require` make it.
+    Invalid,
+    /// Of the library.
+    Forbidden,
+}
+
+impl E {
+    pub fn name(self) -> &'static str {
+        match self {
+            E::Gone => "Gone",
+            E::Refused => "Refused",
+            E::Invalid => "Invalid",
+            E::Forbidden => "Forbidden",
+        }
+    }
+
+    /// The fields that patterns name.
+    pub fn fields(self) -> &'static [Field] {
+        match self {
+            E::Gone => &[],
+            E::Refused => &[("message", Ty::Str), ("by", Ty::Int)],
+            E::Invalid => &[("status", Ty::Int)],
+            E::Forbidden => &[("message", Ty::Str)],
+        }
+    }
+}
+
+/// The functions of the library that send something, each of them something else.
+/// They give the length of the text.
+pub const SENDERS: [&str; 4] = ["write_row", "emit_event", "enqueue_job", "publish_text"];
+
 pub const CONTEXTS: [(&str, Ty); 2] = [("title", Ty::Str), ("width", Ty::Int)];
+
+/// The time that a turn has. No program waits for so long without a stall.
+pub const TIMEOUT: Duration = Duration::from_secs(100);
+/// How long [`S::Stall`] waits.
+pub const STALL: Duration = Duration::from_secs(200);
 
 /// A name: a number of its own in the function.
 pub type Name = u32;
@@ -333,6 +390,22 @@ pub enum Kind {
     Len(Box<Expr>),
     /// `xs.pop()`
     Pop(Place),
+    /// One of the errors with its fields. It has the type `Error` where it stands.
+    Error(E, Vec<Expr>),
+    /// It has the type of its place, and never a value.
+    Throw(Box<Expr>),
+    Catch(Box<Expr>, Handler),
+    /// One of [`SENDERS`], with a text.
+    Send(usize, Box<Expr>),
+}
+
+/// What takes a failure.
+#[derive(Debug)]
+pub enum Handler {
+    /// `catch x => a`, or `_` for the name.
+    All(Option<Name>, Box<Expr>),
+    /// `catch { … }`
+    Arms(Vec<Arm>),
 }
 
 #[derive(Debug, Default)]
@@ -363,6 +436,9 @@ pub enum Pat {
     /// The items, and `...` with or without a name.
     List(Vec<Pat>, Option<Option<Name>>),
     Or(Vec<Pat>),
+    Error(E, Vec<(&'static str, Pat)>),
+    /// Any fault, or one whose `name` matches.
+    Fault(Option<Box<Pat>>),
 }
 
 #[derive(Debug)]
@@ -408,11 +484,17 @@ pub enum S {
     Var(Name, Ty, Expr),
     Assign(Place, Option<Op>, Expr),
     Push(Place, Expr),
-    /// Writes a value down when the function is left. Until failure handling is
-    /// lowered that is not done, but what it names keeps its old values.
-    Defer(Ty, Expr),
+    /// An expression for when the function is left.
+    Defer(Expr),
+    Require(Expr, Otherwise),
     /// The names, and what each branch gives.
     Parallel(Vec<(Name, Expr)>),
+    /// Two branches. The first one registers something, and then waits for longer
+    /// than the turn has. All that the other one does is done meanwhile, and if it
+    /// fails, the first one is cancelled.
+    Race(Box<[(Name, Expr); 2]>),
+    /// Waits for longer than the turn has.
+    Stall,
     /// Writes a value of a type down.
     Log(Ty, Expr),
     /// An expression whose value is not used.
@@ -429,6 +511,16 @@ pub enum S {
     Return(Expr),
     Break,
     Continue,
+}
+
+/// What a `require` throws.
+#[derive(Debug)]
+pub enum Otherwise {
+    /// Nothing is written: the library's `Forbidden`.
+    Bare,
+    /// A text: the library's `Invalid`.
+    Message(Expr),
+    Error(Expr),
 }
 
 #[derive(Debug)]

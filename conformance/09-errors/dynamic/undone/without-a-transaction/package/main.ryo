@@ -1,0 +1,18 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+job chore() { log.info("chore") }
+
+fn attempt() -> int {
+  write("inside")
+  chore.enqueue()
+  throw Broken(at: "inside")
+}
+
+post "/run" with { public: true, transaction: false } {
+  write("before")
+  attempt() catch { Broken => Step.count() }
+}

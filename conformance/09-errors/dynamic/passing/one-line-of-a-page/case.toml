@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a catch around one element of a loop in markup replaces that element alone"
+rules = ["R-9.4-1", "R-14.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { html = '<ul><li>2</li><li>torn</li><li>4</li></ul>' }

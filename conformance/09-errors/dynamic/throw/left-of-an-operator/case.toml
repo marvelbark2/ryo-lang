@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "when the left operand throws the right one is not evaluated"
+rules = ["R-7.1-1", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"pick2 pick8 pick3 200 300"' }

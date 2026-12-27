@@ -1,0 +1,11 @@
+kind = "script"
+title = "a block for after the response that fails loses its own rows, and not those of the request or of the other blocks"
+rules = ["R-19.6-2", "R-19.2-T1-6"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"sent"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "request" }, { name = "good" }] }

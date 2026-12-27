@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an operand that succeeds gives the value and nothing of the handler runs"
+rules = ["R-9.4-1", "R-9.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"taste taste taste three 5 5 50"' }

@@ -1,0 +1,20 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn sort_mail(letters: [str]) -> int {
+  defer note("shut")
+  let sizes = letters.map { letter =>
+    defer note("stamp")
+    note(letter)
+    letter.len()
+  }
+  note("bag")
+  sizes.sum()
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = sort_mail(["ann", "beth"])
+  "{seen.get()}{got}"
+}

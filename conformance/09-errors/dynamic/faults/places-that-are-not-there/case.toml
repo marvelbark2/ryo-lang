@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a missing element, a range past the end and a list too long or too short for its names are one kind of fault"
+rules = ["R-9.3-T1-3", "R-7.3-4", "R-7.6-4", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["index","index","index","index","3","20","6"]' }

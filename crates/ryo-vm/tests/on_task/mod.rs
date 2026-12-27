@@ -13,7 +13,7 @@ mod natives;
 use std::cell::{Cell, RefCell};
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -509,8 +509,25 @@ fn entrance(image: &mut ImageBuilder, func: FuncId, args: &[ConstId]) -> ConstId
     image.add_constant(Constant::new(env, ConstValue::Function(id)))
 }
 
-/// A turn, and the branches that it can have here.
-const TASKS: [&str; 5] = ["1", "1.0", "1.1", "1.0.0", "1.0.1"];
+/// How many `parallel`s stand in one another here at most.
+pub const NESTED: u32 = 4;
+/// How many branches of one make a wait: these are its first ones.
+const WAITING: u32 = 3;
+
+/// The names of a turn and of all branches that make a wait here.
+static TASKS: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let mut all = vec!["1".to_owned()];
+    let mut outer = 0;
+    for _ in 0..NESTED {
+        let end = all.len();
+        for n in outer..end {
+            let inner = (0..WAITING).map(|branch| format!("{}.{branch}", all[n]));
+            all.extend(inner.collect::<Vec<_>>());
+        }
+        outer = end;
+    }
+    all
+});
 
 fn show(v: &Value<'_>) -> String {
     match v {

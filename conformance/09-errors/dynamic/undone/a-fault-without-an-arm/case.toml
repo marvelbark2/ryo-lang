@@ -1,0 +1,11 @@
+kind = "script"
+title = "a fault that passes a handler for errors ends the request, and nothing that it wrote is kept"
+rules = ["R-9.4-3", "R-19.2-2", "R-9.7-T1-1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+expect_table = { table = "step", rows = [] }

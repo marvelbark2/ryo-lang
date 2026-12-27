@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a fault in the arm of a catch takes the place of the error that led there"
+rules = ["R-9.4-2", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[20,-3]' }

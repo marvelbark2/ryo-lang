@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "each way to leave the numbers has its fault, which an arm can read by name"
+rules = ["R-9.3-T1-1", "R-9.3-T1-2", "R-9.3-2", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["overflow","9223372036854775807","overflow","division_by_zero","division_by_zero"]' }

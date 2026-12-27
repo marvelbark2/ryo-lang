@@ -1,0 +1,7 @@
+kind = "script"
+title = "if a later part meets a fault its replacement is shown, and the rest of the page stands"
+rules = ["R-9.7-T1-4", "R-14.7-5"]
+
+[[step]]
+request = { method = "GET", target = "/news" }
+expect = { status = 200, body = { html = '<main><i>rain</i><b>later</b></main>' } }

@@ -1,0 +1,11 @@
+kind = "script"
+title = "what the operand wrote is gone, and what was written before it, in the arm and after it is kept"
+rules = ["R-19.5-1", "R-9.4-5"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"arm"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }, { name = "arm" }, { name = "after" }] }

@@ -1,0 +1,8 @@
+kind = "script"
+title = "a program whose first values meet a fault does not start"
+rules = ["R-9.7-T1-7", "R-11.2-1"]
+
+[setup]
+start_fails = true
+
+

@@ -1,0 +1,20 @@
+error Damp(percent: int) -> 409
+error Dry() -> 409
+error Moldy(spots: int) -> 409
+
+fn probe(kind: int) -> int {
+  if kind == 1 { throw Damp(percent: 70) }
+  if kind == 2 { throw Dry() }
+  if kind == 3 { throw Moldy(spots: 4) }
+  kind
+}
+
+fn told(kind: int) -> int {
+  probe(kind) catch {
+    Damp  => 100
+    Dry   => 200
+    Moldy => 300
+  }
+}
+
+pub fn outcome() -> [int] { [told(1), told(2), told(3), told(9)] }

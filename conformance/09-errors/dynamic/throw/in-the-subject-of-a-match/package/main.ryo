@@ -1,0 +1,30 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Untuned() -> 409
+
+fn pitch(tuned: bool) -> int {
+  note("pitch")
+  if !tuned { throw Untuned() }
+  440
+}
+
+fn loud(n: int) -> bool {
+  note("guard")
+  n > 400
+}
+
+fn heard(tuned: bool) -> str {
+  match pitch(tuned) {
+    n if loud(n) => "high"
+    _            => "low"
+  }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let good = heard(true)
+  let bad = heard(false) catch { Untuned => "none" }
+  "{seen.get()}{good} {bad}"
+}

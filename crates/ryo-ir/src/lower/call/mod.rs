@@ -51,6 +51,7 @@ pub use program::{LowerError, close, functions, lower};
 use super::expr::plain::{case_constant, operands, text_of};
 use super::expr::record;
 use super::expr::work::Fx;
+use super::fail::Savepoints;
 use super::{Cx, Lowering, Value};
 use crate::image::{ConstValue, Constant};
 use crate::lir::abi::NativeDecl;
@@ -71,7 +72,7 @@ use std::collections::HashMap;
 
 /// What lowering has made for the whole program.
 #[derive(Debug, Default)]
-pub struct Made {
+pub struct Made<'a, 'p> {
     pub(in crate::lower) types: types::TypeMap,
     /// The places of the fields of a type that has many of them.
     fields: HashMap<TypeId, HashMap<Box<str>, FieldId>>,
@@ -86,8 +87,10 @@ pub struct Made {
     values: HashMap<value::Key, (ConstId, TypeId)>,
     /// What stands for functions of the library that the program has no body of.
     stubs: HashMap<(EntryRef, Box<[TyRef]>, Ret), FuncId>,
-    /// What `parse` throws, once somebody has asked.
+    /// What `parse` and `require` throw, once somebody has asked.
     invalid: Option<parse::Invalid>,
+    /// Which `catch` is a savepoint, once somebody has asked.
+    pub(in crate::lower) savepoints: Option<Box<Savepoints<'a, 'p>>>,
     /// The functions for them, until all others are lowered.
     added: Vec<(FuncId, FuncBuilder)>,
     /// The functions that run a plan, until the plans are written.
@@ -96,7 +99,7 @@ pub struct Made {
     dropped: Vec<FuncId>,
 }
 
-impl Made {
+impl Made<'_, '_> {
     /// The functions that have no body, since something in them is among what is
     /// [`missing`](Lowering::missing), in the order of their numbers.
     pub fn dropped(&self) -> &[FuncId] {

@@ -1,0 +1,18 @@
+kind = "script"
+title = "a transaction within the transaction of a request undoes its block and passes the error on"
+rules = ["R-19.5-2", "R-19.2-5"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/caught" }
+expect = { status = 200, body = { json = '"from block"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }, { name = "after" }] }
+
+[[step]]
+request = { method = "POST", target = "/uncaught" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:broken","title":"broken","status":409,"instance":"urn:ryo:request:{{*}}","at":"block"}' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }, { name = "after" }] }

@@ -1,0 +1,20 @@
+error Broken() -> 409
+
+let radio = broadcast(str)
+
+fn attempt() -> str {
+  radio.publish("two")
+  throw Broken()
+}
+
+post "/run" with { public: true } {
+  radio.publish("one")
+  let got = attempt() catch {
+    Broken => {
+      radio.publish("three")
+      "arm"
+    }
+  }
+  radio.publish("four")
+  got
+}

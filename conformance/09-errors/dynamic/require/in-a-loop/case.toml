@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a requirement in a loop ends the function at the turn in which it does not hold"
+rules = ["R-9.5-1", "R-7.7-1", "R-7.7-T1-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"plank3 plank4 plank5 2 0"' }

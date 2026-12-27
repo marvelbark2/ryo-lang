@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "the holes of a text are filled from the left until one throws, and there is no text then"
+rules = ["R-7.11-1", "R-7.1-1", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"we him he she we saw him, no she"' }

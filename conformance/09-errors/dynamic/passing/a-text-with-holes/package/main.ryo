@@ -1,0 +1,18 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Unknown(word: str) -> 404
+
+fn say(word: str) -> str {
+  note(word)
+  if word == "she" { throw Unknown(word: word) }
+  word
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let whole = "{say("we")} saw {say("him")}"
+  let part = "{say("he")} saw {say("she")} and {say("it")}" catch { Unknown(word) => "no {word}" }
+  "{seen.get()}{whole}, {part}"
+}

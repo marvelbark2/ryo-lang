@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an arm in a loop of markup can leave out its element or end the list there"
+rules = ["R-9.4-2", "R-14.4-2", "R-7.7-4"]
+issues = ["SFI-591"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { html = '<ol><li>2</li><li>4</li></ol>' }

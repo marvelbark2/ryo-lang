@@ -1,0 +1,30 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Slipped() -> 409
+error Fallen(height: int) -> 410
+
+fn step(kind: int) -> int { if kind == 1 { throw Slipped() } else { throw Fallen(height: 1) } }
+
+fn walk(kind: int) -> int {
+  step(kind) catch {
+    Slipped => {
+      note("slipped")
+      throw Fallen(height: 30)
+    }
+    Fallen(height) => {
+      note("fallen{height}")
+      height
+    }
+  }
+}
+
+fn told(kind: int) -> int { walk(kind) catch { Fallen(height) => height * 10 } }
+
+pub fn outcome() -> str {
+  seen.set("")
+  let first = told(1)
+  let second = told(2)
+  "{seen.get()}{first} {second}"
+}

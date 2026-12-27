@@ -1,0 +1,6 @@
+kind = "accept"
+title = "a request that fails is an answer to the test that made it, and not a failure of the test"
+rules = ["R-9.7-T1-1", "R-29.6-T2-4", "R-29.6-T2-6"]
+
+[expect]
+tests = "pass"

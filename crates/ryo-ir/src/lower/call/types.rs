@@ -652,6 +652,16 @@ impl Lowering<'_, '_> {
         }
     }
 
+    /// A list of what no type of the program says, such as what is deferred.
+    pub(in crate::lower) fn list_of(&mut self, elem: TyRef) -> TypeId {
+        let name = self.label(|l| {
+            l.text("[");
+            l.ty(elem);
+            l.text("]");
+        });
+        self.entry(name, Kind::List { elem })
+    }
+
     /// The entry with this name and kind.
     pub(in crate::lower) fn entry(&mut self, name: String, kind: Kind) -> TypeId {
         let known = self.made.types.entries.get(&kind);

@@ -1,0 +1,26 @@
+table Step { name: str key }
+
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn attempt() -> void {
+  write("inside")
+  bell.ring("ready")
+  sleep(1h)
+  write("late")
+}
+
+job chore() with { timeout: 1m, retries: 0 } {
+  defer bell.ring("out")
+  write("before")
+  attempt() catch {
+    Timeout => write("arm")
+    _       => write("any")
+  }
+  write("after")
+}
+
+pub fn begin() -> void { chore.enqueue() }

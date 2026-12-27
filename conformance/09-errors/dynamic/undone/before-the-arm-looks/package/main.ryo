@@ -1,0 +1,16 @@
+error Counted(rows: int) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn attempt() -> str {
+  write("one")
+  write("two")
+  throw Counted(rows: Step.count())
+}
+
+post "/run" with { public: true } {
+  write("before")
+  attempt() catch { Counted(rows) => "{rows} then {Step.count()}" }
+}

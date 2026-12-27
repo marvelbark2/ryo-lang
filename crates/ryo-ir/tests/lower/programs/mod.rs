@@ -11,10 +11,11 @@
 pub mod read;
 
 mod basics;
-mod by_hand;
 mod change;
+mod fail;
 mod flow;
 mod functions;
+pub mod rows;
 mod whole;
 
 use ryo_ir::image::{ConstValue, Constant, ImageBuilder};
@@ -28,8 +29,9 @@ use ryo_ir::lir::ty::TyRef;
 use ryo_ir::lower::call::{LowerError, Made, close, functions};
 use ryo_ir::lower::{Lowering, Missing};
 use ryo_plan::Plans;
-use ryo_sema::calls::Calls;
 use ryo_sema::calls::library::Library;
+use ryo_sema::calls::{Calls, Order};
+use ryo_sema::effects::infer;
 use ryo_sema::hir::fixtures::Fixture;
 use ryo_sema::hir::{Value, ValueSlot};
 use ryo_sema::ty::Ty;
@@ -62,6 +64,9 @@ pub struct Run {
     pub trace: &'static [&'static str],
     /// What the natives have written until then, if that matters.
     pub said: Option<&'static [&'static str]>,
+    /// The failures that went to the log, each with its trace, which ends where
+    /// another one took its place, if that matters.
+    pub logged: Option<&'static [&'static str]>,
     /// The objects that the turn still has: the values of contexts.
     pub kept: u64,
 }
@@ -79,6 +84,14 @@ impl Run {
             ..self
         }
     }
+
+    /// The same, which gives this to the log.
+    const fn logs(self, logged: &'static [&'static str]) -> Run {
+        Run {
+            logged: Some(logged),
+            ..self
+        }
+    }
 }
 
 /// A run that ends with a value.
@@ -89,6 +102,7 @@ const fn run(code: &'static str, ty: &'static str, end: &'static str) -> Run {
         end,
         trace: &[],
         said: None,
+        logged: None,
         kept: 0,
     }
 }
@@ -106,6 +120,7 @@ const fn fails(
         end,
         trace,
         said: None,
+        logged: None,
         kept: 0,
     }
 }
@@ -125,6 +140,7 @@ pub fn all() -> Vec<Case> {
     let mut all: Vec<Case> = Vec::new();
     all.extend(basics::CASES);
     all.extend(change::CASES);
+    all.extend(fail::CASES);
     all.extend(flow::CASES);
     all.extend(functions::CASES);
     all.extend(whole::CASES);
@@ -209,6 +225,17 @@ pub fn library(fixture: &Fixture) -> Library {
     library
 }
 
+/// A program whose slots say what the analysis of effects finds. Those of
+/// [`program`] lack the default of a field that a conversion fills.
+pub fn inferred(name: &'static str, text: &str) -> Fixture {
+    let mut fixture = program(name, text);
+    let library = library(&fixture);
+    let calls = Calls::new(&fixture.program, &library);
+    let inferred = infer(&calls, &Order::of(&calls));
+    inferred.fill(&mut fixture.program);
+    fixture
+}
+
 /// Before anything of the program is lowered.
 pub fn lowering<'a, 'p>(
     fixture: &'a Fixture,
@@ -235,7 +262,6 @@ pub fn lower(fixture: &Fixture) -> Result<(ImageBuilder, Vec<Missing>), LowerErr
     let mut image = ImageBuilder::new([0; 32]);
     let mut whole = lowering(fixture, &calls, &mut image);
     functions(&mut whole)?;
-    by_hand::arms(&mut whole);
     close(&mut whole)?;
     let missing = whole.missing;
     Ok((image, missing))

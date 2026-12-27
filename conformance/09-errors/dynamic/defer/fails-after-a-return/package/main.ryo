@@ -1,0 +1,14 @@
+error Ajar() -> 409
+
+fn shut(firm: bool) -> void { if !firm { throw Ajar() } }
+
+fn leave(firm: bool) -> str {
+  defer shut(firm)
+  return "gone"
+}
+
+pub fn outcome() -> str {
+  let a = leave(true)
+  let b = leave(false) catch { Ajar => "ajar" }
+  "{a} {b}"
+}

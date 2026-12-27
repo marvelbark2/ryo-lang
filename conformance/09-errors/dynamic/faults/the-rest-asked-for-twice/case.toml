@@ -1,0 +1,7 @@
+kind = "script"
+title = "a middleware that asks for the rest a second time meets a fault, and still has the first answer"
+rules = ["R-12.12-2", "R-9.4-3"]
+
+[[step]]
+request = { method = "GET", target = "/till" }
+expect = { status = 200, headers_include = [["x-second", "internal"]], body = { json = '"open"' } }

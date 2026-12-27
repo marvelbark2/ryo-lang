@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an error thrown in a lambda comes out where the lambda is called"
+rules = ["R-8.4-2", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"pot1 pot2 pot3 pot5 1004 -4"' }

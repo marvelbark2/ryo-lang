@@ -1,0 +1,7 @@
+kind = "script"
+title = "the fields of a declared error follow the fixed ones as they were declared, without those that are null"
+rules = ["R-13.6-T2-1", "R-13.6-T2-2", "R-13.6-T2-3", "R-13.6-T2-6", "R-5.7-1", "R-13.6-T2-5", "R-13.6-1"]
+
+[[step]]
+request = { method = "GET", target = "/seats/12" }
+expect = { status = 410, body = { json = '{"type":"urn:ryo:error:seat_already_taken","title":"seat already taken","status":410,"instance":"urn:ryo:request:{{*}}","seat":12,"price":"4.5","window":true,"since":"2026-03-09","row":{"letter":"C","aisle":null},"near":[11,13]}' } }

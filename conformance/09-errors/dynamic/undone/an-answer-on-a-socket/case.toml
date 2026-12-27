@@ -1,0 +1,23 @@
+kind = "script"
+title = "what the operand sent on a socket is taken back with its rows, and the arm can send another answer"
+rules = ["R-19.5-1", "R-16.5-2", "R-19.1-2", "R-19.2-T1-5"]
+needs = ["database"]
+
+[[step]]
+connect = { conn = "desk", target = "/desk" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "desk", text = '"fine"' }
+
+[[step]]
+send = { conn = "desk", text = '"bad"' }
+
+[[step]]
+send = { conn = "desk", text = '"last"' }
+
+[[step]]
+expect_messages = { conn = "desk", messages = [{ text = '"got fine"' }, { text = '"stored fine"' }, { text = '"got bad"' }, { text = '"refused bad"' }, { text = '"got last"' }, { text = '"stored last"' }] }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "fine" }, { name = "last" }] }

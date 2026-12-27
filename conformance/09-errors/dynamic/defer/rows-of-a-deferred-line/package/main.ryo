@@ -1,0 +1,12 @@
+error Nobody() -> 409
+
+table Visit { step: str key }
+
+fn write(step: str) -> void { Visit.insert({ step: step }) }
+
+post "/visits/{people}" (people: int) with { public: true } {
+  defer write("out {people}")
+  write("in {people}")
+  if people == 0 { throw Nobody() }
+  people
+}

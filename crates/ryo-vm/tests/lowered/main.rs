@@ -10,7 +10,10 @@
 //! - `examples`: the examples of `ryo_ir`, from their sources;
 //! - `model`: random programs against a model of the language;
 //! - `natives`: the part of a library that they call;
-//! - `readers`: loops over what arrives.
+//! - `readers`: loops over what arrives;
+//! - `savepoints`: the marks of a `catch` (§19.5(1)), against effects that write
+//!   down what is asked of them;
+//! - `signals`: what runs when a signal comes, and what goes on then.
 
 mod cases;
 mod chain;
@@ -24,3 +27,5 @@ mod on_task;
 #[path = "../../../ryo-ir/tests/lower/programs/mod.rs"]
 mod programs;
 mod readers;
+mod savepoints;
+mod signals;

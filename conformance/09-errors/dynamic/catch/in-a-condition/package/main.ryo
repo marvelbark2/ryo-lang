@@ -1,0 +1,10 @@
+error Unread() -> 409
+
+fn full(meter: int) -> bool {
+  if meter < 0 { throw Unread() }
+  meter > 9
+}
+
+fn told(meter: int) -> str { if full(meter) catch _ => true { "stop" } else { "fill" } }
+
+pub fn outcome() -> [str] { [told(3), told(12), told(-1)] }

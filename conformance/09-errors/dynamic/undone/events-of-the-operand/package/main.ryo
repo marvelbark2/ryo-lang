@@ -1,0 +1,20 @@
+error Broken() -> 409
+
+type Sown { bed: int }
+
+fn attempt() -> str {
+  emit(Sown(bed: 2))
+  throw Broken()
+}
+
+post "/run" with { public: true } {
+  emit(Sown(bed: 1))
+  let got = attempt() catch {
+    Broken => {
+      emit(Sown(bed: 3))
+      "arm"
+    }
+  }
+  emit(Sown(bed: 4))
+  got
+}

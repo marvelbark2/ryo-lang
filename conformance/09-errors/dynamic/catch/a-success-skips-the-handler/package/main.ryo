@@ -1,0 +1,24 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Sour() -> 409
+
+fn taste(good: bool) -> int {
+  note("taste")
+  if !good { throw Sour() }
+  5
+}
+
+fn sugar(step: str) -> int {
+  note(step)
+  50
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = taste(true) catch _ => sugar("one")
+  let b = taste(true) catch { Sour => sugar("two") }
+  let c = taste(false) catch _ => sugar("three")
+  "{seen.get()}{a} {b} {c}"
+}

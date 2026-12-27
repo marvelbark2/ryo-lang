@@ -1,0 +1,11 @@
+kind = "script"
+title = "a declared message is the detail wherever it was declared, and an empty one leaves no trace"
+rules = ["R-13.6-T2-4", "R-13.6-T2-6", "R-5.7-2"]
+
+[[step]]
+request = { method = "GET", target = "/kiln/900" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:too_hot","title":"too hot","status":409,"detail":"let it cool","instance":"urn:ryo:request:{{*}}","degrees":900,"limit":800}' } }
+
+[[step]]
+request = { method = "GET", target = "/kiln/850" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:too_hot","title":"too hot","status":409,"instance":"urn:ryo:request:{{*}}","degrees":850,"limit":800}' } }

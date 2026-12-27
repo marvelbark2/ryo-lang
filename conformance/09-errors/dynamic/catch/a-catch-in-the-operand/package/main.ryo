@@ -1,0 +1,13 @@
+error Bent(angle: int) -> 409
+error Broken(pieces: int) -> 410
+
+fn press(angle: int) -> int { throw Bent(angle: angle) }
+
+fn told(force: int) -> int {
+  (press(force) catch { Bent(angle: a) if a < 45 => a, Bent => throw Broken(pieces: 2) }) catch {
+    Bent(angle)    => 1000 + angle
+    Broken(pieces) => 2000 + pieces
+  }
+}
+
+pub fn outcome() -> [int] { [told(30), told(80)] }

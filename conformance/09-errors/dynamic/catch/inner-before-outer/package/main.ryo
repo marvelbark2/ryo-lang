@@ -1,0 +1,39 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Cut() -> 409
+error Burnt(finger: int) -> 409
+
+fn cook(kind: int) -> int { if kind == 1 { throw Cut() } else { throw Burnt(finger: 2) } }
+
+fn careful(kind: int) -> int {
+  let inner = cook(kind) catch {
+    Cut => {
+      note("inner")
+      1
+    }
+  }
+  note("after")
+  inner
+}
+
+fn told(kind: int) -> int {
+  careful(kind) catch {
+    Cut => {
+      note("outer")
+      -1
+    }
+    Burnt(finger) => {
+      note("outer{finger}")
+      20
+    }
+  }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let first = told(1)
+  let second = told(2)
+  "{seen.get()}{first} {second}"
+}

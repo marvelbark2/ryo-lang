@@ -1,0 +1,17 @@
+error Broken(n: int) -> 409
+
+job chore(n: int) with { retries: 0 } { if n > 0 { throw Broken(n: n) } }
+
+test "caught" {
+  chore.enqueue(4)
+  let n = {
+    jobs.run_all()
+    0
+  } catch { Broken(n: got) => got }
+  expect_eq(n, 4)
+}
+
+test "not caught" {
+  chore.enqueue(5)
+  jobs.run_all()
+}

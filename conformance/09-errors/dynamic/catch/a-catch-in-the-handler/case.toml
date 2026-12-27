@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a second attempt in the handler has its own catch, which the first error does not reach"
+rules = ["R-9.4-1", "R-9.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"dial1 dial2 dial1 dial2 2 -2"' }

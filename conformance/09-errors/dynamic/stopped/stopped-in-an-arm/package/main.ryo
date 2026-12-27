@@ -1,0 +1,47 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn wait_for(step: str) -> void { while !seen.get().contains(step) { sleep(0s) } }
+
+error Slow() -> 409
+error Enough() -> 410
+
+fn lag() -> int { throw Slow() }
+
+fn mend() -> int {
+  defer note("inner")
+  lag() catch {
+    Slow => {
+      defer note("arm-end")
+      note("arm")
+      sleep(1h)
+      note("late")
+      1
+    }
+  }
+}
+
+fn work() -> int {
+  defer note("outer")
+  mend() catch _ => 2
+}
+
+fn stopper() -> int {
+  wait_for("arm")
+  throw Enough()
+}
+
+fn both() -> int {
+  parallel {
+    let a = work()
+    let b = stopper()
+  }
+  a + b
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = both() catch { Enough => -1 }
+  "{seen.get()}{got}"
+}

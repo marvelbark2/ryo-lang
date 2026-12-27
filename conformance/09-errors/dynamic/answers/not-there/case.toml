@@ -1,0 +1,11 @@
+kind = "script"
+title = "what is missing answers 404 and says what it is in a field, even if that is an empty text"
+rules = ["R-9.2-T1-4", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "GET", target = "/boats/7" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}","what":"boat"}' } }
+
+[[step]]
+request = { method = "GET", target = "/boats/8" }
+expect = { status = 404, body = { json = '{"type":"urn:ryo:error:not_found","title":"not found","status":404,"instance":"urn:ryo:request:{{*}}","what":""}' } }

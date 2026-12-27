@@ -1,0 +1,8 @@
+fn share(cakes: [int], guests: int) -> int { cakes[guests].div(guests) }
+
+pub fn outcome(guests: str) -> str {
+  str(share([0, 8, 9], int.parse(guests))) catch {
+    Fault(name: "division_by_zero")   => "nobody"
+    Fault(name) if name == "overflow" => "too much"
+  }
+}

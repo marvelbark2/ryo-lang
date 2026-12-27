@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "whoever reads a stream gets the items that came before the error, and then the error"
+rules = ["R-16.2-4", "R-9.2-2", "R-7.7-T1-4"]
+issues = ["SFI-503"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"dry9 9 1"' }

@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Shut(until: int) -> 409
+
+fn enter(hour: int) -> int {
+  if hour < 9 { throw Shut(until: 9) }
+  hour
+}
+
+fn visit(hour: int) -> int {
+  let inside = enter(hour) catch { Shut(until) => { return until - hour } }
+  note("inside{inside}")
+  inside * 100
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let early = visit(7)
+  let late = visit(11)
+  "{seen.get()}{early} {late}"
+}

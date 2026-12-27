@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "three deferred lines run after the body, the last registered before the others"
+rules = ["R-9.6-1", "R-9.6-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"dig plant water gloves boots tools home 5"' }

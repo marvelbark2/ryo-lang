@@ -1,0 +1,116 @@
+fn f0 "checked" function src0:0:0 direct (t0 borrow, t0 borrow) -> () ; "bool", "bool"
+  r0: t0 ; "bool"
+  r1: t0 ; "bool"
+  r2: ref t4 ; "str"
+  r3: ref t4 ; "str"
+  r4: own t4 ; "str"
+  r5: ref t4 ; "str"
+  r6: own t4 ; "str"
+  r7: own t4 ; "str"
+  r8: own t14 ; "FieldError"
+  r9: own t15 ; "[FieldError]"
+  r10: own t13 ; "Invalid"
+  r11: ref t4 ; "str"
+  r12: ref t4 ; "str"
+  r13: own t4 ; "str"
+  r14: ref t4 ; "str"
+  r15: own t4 ; "str"
+  r16: own t4 ; "str"
+  r17: own t14 ; "FieldError"
+  r18: own t15 ; "[FieldError]"
+  r19: own t13 ; "Invalid"
+b0:
+  branch r0, b1, b2
+b1:
+  branch r1, b3, b4
+b2:
+  r2 = const k4 ; "the first"
+  r3 = const k3 ; ""
+  r4 = retain r3
+  r5 = const k5 ; "custom"
+  r6 = retain r5
+  r7 = retain r2
+  r8 = new_object t14, {r4, r6, r7} ; "FieldError"
+  r9 = new_list (r8)
+  r10 = new_object t13, {r9} ; "Invalid"
+  throw r10 @ src1:0:38
+b3:
+  return ()
+b4:
+  r11 = const k6 ; "the second"
+  r12 = const k3 ; ""
+  r13 = retain r12
+  r14 = const k5 ; "custom"
+  r15 = retain r14
+  r16 = retain r11
+  r17 = new_object t14, {r13, r15, r16} ; "FieldError"
+  r18 = new_list (r17)
+  r19 = new_object t13, {r18} ; "Invalid"
+  throw r19 @ src1:0:38
+
+fn f1 "told" function src1:2:42 direct (t0 borrow, t0 borrow) -> (t4) ; "bool", "bool", "str"
+  r0: t0 ; "bool"
+  r1: t0 ; "bool"
+  r2: own t4 ; "str"
+  r3: own failure
+  r4: ref t4 ; "str"
+  r5: ref(r3) t12 ; "Error"
+  r6: t0 ; "bool"
+  r7: ref(r3) t13 ; "Invalid"
+  r8: ref(r3) t15 ; "[FieldError]"
+  r9: t1 ; "int"
+  r10: t1 ; "int"
+  r11: t1 ; "int"
+  r12: ref(r3) t14 ; "FieldError"
+  r13: ref(r3) t4 ; "str"
+  r14: t1 ; "int"
+  r15: ref(r3) t14 ; "FieldError"
+  r16: ref(r3) t4 ; "str"
+  r17: t1 ; "int"
+  r18: ref(r3) t14 ; "FieldError"
+  r19: ref(r3) t4 ; "str"
+  r20: own t4 ; "str"
+  h0: catch b2 r3
+b0:
+  call f0, (r0, r1) @ src1:3:4 h0 ; "checked"
+  r4 = const k0 ; "both hold"
+  r2 = retain r4
+  jump b1
+b1:
+  return (r2)
+b2:
+  r5 = failure_error r3 @ src1:3:2 owned (r3)
+  jump b4
+b3:
+  rethrow r3 @ src1:3:2
+b4:
+  r6 = is_type r5, t13 ; "Invalid"
+  branch r6, b5, b6
+b5:
+  r7 = as_type r5, t13 @ src1:4:4 owned (r3) ; "Invalid"
+  r8 = field_get r7, .0
+  r9 = error_status r7
+  r10 = call_native n0, <t14 -> t1>, (r8) @ src1:4:42 owned (r3) ; "t_len_2", "FieldError", "int"
+  r11 = const k1 ; 0
+  r12 = list_get r8, r11, proved=false @ src1:4:57 owned (r3)
+  r13 = field_get r12, .0
+  r14 = const k1 ; 0
+  r15 = list_get r8, r14, proved=false @ src1:4:75 owned (r3)
+  r16 = field_get r15, .1
+  r17 = const k1 ; 0
+  r18 = list_get r8, r17, proved=false @ src1:4:92 owned (r3)
+  r19 = field_get r18, .2
+  r20 = text_build [r9, k2, r10, k2, r13, k2, r16, k2, r19] @ src1:4:31 owned (r3) ; "|", "|", "|", "|"
+  r2 = move r20
+  release r3
+  jump b1
+b6:
+  jump b3
+
+fn f2 "Forbidden.message" added src0:11:31 direct () -> (t4) ; "str"
+  r0: ref t4 ; "str"
+  r1: own t4 ; "str"
+b0:
+  r0 = const k3 ; ""
+  r1 = retain r0
+  return (r1)

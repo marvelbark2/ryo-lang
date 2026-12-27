@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error TooTall(over: int, limit: int) -> 409
+
+fn over(height: int) -> int {
+  note("over")
+  height - 200
+}
+
+fn enter(height: int) -> int {
+  require height <= 200 else TooTall(over: over(height), limit: 200)
+  note("in{height}")
+  height
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let small = enter(180)
+  let tall = enter(230) catch { TooTall(over, limit) => over * 1000 + limit }
+  "{seen.get()}{small} {tall}"
+}

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "the holes of the text behind else are looked at only when it is needed"
+rules = ["R-9.5-2", "R-7.11-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"sold left 3, only 3 pears"' }

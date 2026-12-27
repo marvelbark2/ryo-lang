@@ -3,7 +3,7 @@
 use super::tokens::{Tok, closing, holes, token};
 use super::{Entry, Reader, Spot};
 use ryo_base::{Span, Symbol};
-use ryo_sema::hir::fixtures::EntryFacts;
+use ryo_sema::hir::fixtures::{self, EntryFacts};
 use ryo_sema::hir::{
     BodyBuilder, BodyKind, BodyOwner, ContextDecl, DefKind, ErrorSet, FunctionDecl, HeaderPart,
     Implementation, JobDecl, LetDecl, LibraryEntry, LocalOrigin, ModuleFile, Parent, PartKind,
@@ -493,7 +493,20 @@ impl Reader {
 
     // ── Entries of the library ─────────────────────────────────────────────
 
-    /// `name<T>(…) -> R throws A, B waits prelude`
+    /// Gives an entry the effect with this name. No name for its type is in reach
+    /// here, so it is that of an entry that is known to have it.
+    fn give_effect(facts: &mut EntryFacts, name: &str) {
+        let known = match name {
+            "publish" => fixtures::harbour(),
+            _ => fixtures::reading_room(),
+        };
+        let all = known.library.iter().flat_map(|facts| facts.effects.iter());
+        facts.effects = all.filter(|effect| effect.name() == name).collect();
+        let is_there = facts.effects.iter().next().is_some();
+        assert!(is_there, "no entry has the effect {name}");
+    }
+
+    /// `name<T>(…) -> R throws A, B waits prelude effects db.read`
     fn entry(&mut self, part: LibraryPart) {
         let name = self.word();
         let bare = self.show(name.symbol).to_owned();
@@ -512,6 +525,7 @@ impl Reader {
         let signature = self.signature(ParamOwner::Entry(entry));
         let mut implementation = Implementation::Native;
         let (mut errors, mut can_wait) = (Vec::new(), false);
+        let mut effect = None;
         while self.here() < self.text.len() && !self.text[self.at..self.here()].contains('\n') {
             match self.next().1.as_str() {
                 "throws" | "," => {
@@ -524,8 +538,26 @@ impl Reader {
                     can_wait = true;
                     implementation = Implementation::Prelude { function: None };
                 }
+                "effects" => {
+                    let start = self.here();
+                    self.next();
+                    while self.eat(".") {
+                        self.next();
+                    }
+                    effect = Some(self.text[start..self.at].to_owned());
+                }
                 _ => self.fail("the end of an entry"),
             }
+        }
+        let mut facts = EntryFacts {
+            entry,
+            errors: ErrorSet::of(errors, false),
+            effects: Default::default(),
+            can_wait,
+            is_test: false,
+        };
+        if let Some(name) = effect {
+            Reader::give_effect(&mut facts, &name);
         }
         self.entries.push(Entry {
             name: full,
@@ -534,13 +566,7 @@ impl Reader {
                 signature,
                 implementation,
             },
-            facts: EntryFacts {
-                entry,
-                errors: ErrorSet::of(errors, false),
-                effects: Default::default(),
-                can_wait,
-                is_test: false,
-            },
+            facts,
         });
     }
 

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a deferred line that throws after a return keeps the returned value from the caller"
+rules = ["R-9.6-5", "R-7.10-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"gone ajar"' }

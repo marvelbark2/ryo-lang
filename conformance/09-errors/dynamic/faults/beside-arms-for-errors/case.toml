@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an arm for faults among arms for errors takes the fault and leaves the errors to the others"
+rules = ["R-9.4-3", "R-9.4-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[1,404,2,30]' }

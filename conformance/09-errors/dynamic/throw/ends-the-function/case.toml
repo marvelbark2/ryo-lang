@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a throw as a statement keeps the rest of its function from running"
+rules = ["R-9.2-1", "R-9.2-2", "R-9.4-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"foot top foot 2 30"' }

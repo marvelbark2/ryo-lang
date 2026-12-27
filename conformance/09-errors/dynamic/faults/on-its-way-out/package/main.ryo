@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn pick(xs: [int], at: int) -> int {
+  note("pick{at}")
+  let got = xs[at]
+  note("got{got}")
+  got
+}
+
+fn line(at: int) -> str {
+  let text = "[{[at].map(n => pick([7, 8], n)).sum()}]"
+  note("line")
+  text
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let good = line(1)
+  let bad = (line(2) catch _ => "error") catch { Fault => "fault" }
+  "{seen.get()}{good} {bad}"
+}

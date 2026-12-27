@@ -1,0 +1,9 @@
+fn doubled(n: int) -> int { n * 2 }
+
+fn told(n: int) -> str {
+  let twice = doubled(n)
+  let text = twice.to_json().text() catch { Fault(name) => "{name} of {twice}" }
+  text
+}
+
+pub fn outcome() -> [str] { [told(4503599627370495), told(4503599627370496)] }

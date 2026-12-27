@@ -1,0 +1,5 @@
+get "/roof" with { public: true } {
+  let staff = req.header("x-staff") != null
+  if !staff { throw Forbidden("staff only") }
+  "the view"
+}

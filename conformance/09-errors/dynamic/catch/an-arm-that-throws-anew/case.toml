@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "what an arm throws leaves the whole catch and is not offered to its other arms"
+rules = ["R-9.4-2", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"slipped fallen1 300 1"' }

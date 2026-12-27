@@ -1,0 +1,13 @@
+fn look(place: int) -> int {
+  if place == 1 { throw cellar.Flooded(depth: 4) }
+  throw attic.Flooded(buckets: 6)
+}
+
+fn told(place: int) -> str {
+  str(look(place)) catch {
+    attic.Flooded(buckets) => "{buckets} buckets"
+    cellar.Flooded(depth)  => "{depth} deep"
+  }
+}
+
+pub fn outcome() -> [str] { [told(1), told(2)] }

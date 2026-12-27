@@ -1,0 +1,5 @@
+fn third(xs: [int]) -> int { xs[2] }
+
+let chosen = third([7, 8])
+
+get "/chosen" with { public: true } { chosen }

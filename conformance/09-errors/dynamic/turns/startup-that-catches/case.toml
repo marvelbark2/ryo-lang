@@ -1,0 +1,7 @@
+kind = "script"
+title = "a program whose first values catch their failures starts and serves"
+rules = ["R-9.7-T1-7", "R-11.2-1", "R-9.4-1"]
+
+[[step]]
+request = { method = "GET", target = "/limit" }
+expect = { status = 200, body = { json = '[12,-1]' } }

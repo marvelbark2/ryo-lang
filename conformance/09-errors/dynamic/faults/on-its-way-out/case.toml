@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a fault leaves functions, lambdas and texts as an error does, up to the arm that takes it"
+rules = ["R-9.4-3", "R-8.4-2", "R-9.1-T1-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"pick1 got8 line pick2 [8] fault"' }

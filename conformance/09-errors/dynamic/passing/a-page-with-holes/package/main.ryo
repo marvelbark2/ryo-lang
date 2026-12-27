@@ -1,0 +1,12 @@
+error Unread(page: int) -> 409
+
+fn Line(page: int) -> html {
+  if page == 3 { throw Unread(page: page) }
+  <li>{page}</li>
+}
+
+fn Contents(pages: [int]) -> html { <ul>{for page in pages { <Line page={page} /> }}</ul> }
+
+fn shown(pages: [int]) -> html { Contents(pages) catch { Unread(page) => <p>not {page}</p> } }
+
+pub fn outcome() -> html { <>{shown([1, 2])}{shown([1, 3])}</> }

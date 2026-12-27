@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "the error behind else is made only when the condition does not hold, with the values of that moment"
+rules = ["R-9.5-1", "R-9.5-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"in180 over 180 30200"' }

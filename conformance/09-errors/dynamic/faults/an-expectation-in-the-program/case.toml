@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "an expectation that does not hold is a fault in a program that is no test"
+rules = ["R-9.3-T1-10", "R-29.6-5", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "it holds"
+input = { text = '79' }
+returns = { json = '"held 79"' }
+
+[[vector]]
+name = "it does not hold"
+input = { text = '90' }
+faults = "expectation"
+
+[[vector]]
+name = "an arm for faults"
+call = "named"
+returns = { json = '"expectation"' }

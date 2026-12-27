@@ -1,0 +1,11 @@
+error Broken() -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+post "/run/{n}" (n: int) with { public: true } {
+  after_response { write("late {n}") }
+  if n == 0 { throw Broken() }
+  ["down", "up"][n]
+}

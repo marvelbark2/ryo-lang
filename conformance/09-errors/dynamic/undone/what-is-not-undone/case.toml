@@ -1,0 +1,18 @@
+kind = "script"
+title = "variables that the operand assigned and calls that it made to another service are not undone with its rows"
+rules = ["R-19.5-3", "R-19.5-1"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"2 rings"' } }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/one" }, { method = "PUT", url = "https://bell.example/ring/two" }]
+ordered = true
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }] }

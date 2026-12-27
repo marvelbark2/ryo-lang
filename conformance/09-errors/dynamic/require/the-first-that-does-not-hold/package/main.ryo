@@ -1,0 +1,23 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn is_set(what: str, there: bool) -> bool {
+  note(what)
+  there
+}
+
+fn start(oil: bool, belt: bool, key: bool) -> str {
+  require is_set("oil", oil) else Conflict(message: "no oil")
+  require is_set("belt", belt) else Unavailable()
+  require is_set("key", key) else NotFound("key")
+  "running"
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = start(true, false, false) catch e => "{e.status}"
+  let b = start(false, false, false) catch e => "{e.status}"
+  let c = start(true, true, true)
+  "{seen.get()}{a} {b} {c}"
+}

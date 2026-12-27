@@ -1,0 +1,23 @@
+table Ship { number: int key }
+
+table Crate { mark: str key, ship: Ship }
+
+post "/setup" with { public: true } {
+  let ship = Ship.insert({ number: 1 })
+  Crate.insert({ mark: "A", ship: ship })
+  "set"
+}
+
+post "/sink" with { public: true } {
+  {
+    Ship.get(Ship.id(1)).delete()
+    "sunk"
+  } catch { Conflict(field) => "Conflict {field ?? "?"}" }
+}
+
+post "/load" with { public: true } {
+  {
+    Crate.insert({ mark: "B", ship: Ship.id(2) })
+    "loaded"
+  } catch { Invalid(errors) => "{errors[0].code} {errors[0].field}" }
+}

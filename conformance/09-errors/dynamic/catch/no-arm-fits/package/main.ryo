@@ -1,0 +1,11 @@
+error Overbooked(row: int, seats: int) -> 409
+error Cancelled() -> 410
+
+fn seat(row: int) -> int { throw Overbooked(row: row, seats: 2) }
+
+pub fn outcome(row: str) -> int {
+  seat(int.parse(row)) catch {
+    Cancelled          => 1
+    Overbooked(row: 7) => 2
+  }
+}

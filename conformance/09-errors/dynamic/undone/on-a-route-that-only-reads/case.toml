@@ -1,0 +1,14 @@
+# The database has an error of its own for this sum, and the statement that
+# meets it is the first one of the request.
+kind = "script"
+title = "on a route that only reads, a query that failed in an operand leaves the queries after it unharmed"
+rules = ["R-9.4-3", "R-19.2-T1-2", "R-18.4-T1-6"]
+needs = ["database"]
+
+[[step]]
+call = "begin"
+returns_nothing = true
+
+[[step]]
+request = { method = "GET", target = "/crates" }
+expect = { status = 200, body = { json = '"overflow then 1"' } }

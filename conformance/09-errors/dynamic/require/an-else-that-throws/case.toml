@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "if making the error behind else throws, that second error goes out"
+rules = ["R-9.5-1", "R-9.5-2", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["signed","refused by Ute","nobody there"]' }

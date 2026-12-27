@@ -1,0 +1,18 @@
+error Refused() -> 409
+error Absent() -> 404
+
+fn serve(kind: int) -> int {
+  if kind == 1 { throw Refused() }
+  if kind == 2 { throw Absent() }
+  let whole = 60
+  whole.div(kind - 3)
+}
+
+pub fn outcome() -> [int] {
+  let told = (kind: int) => serve(kind) catch {
+    Refused => 1
+    Fault   => 2
+    e       => e.status
+  }
+  [told(1), told(2), told(3), told(5)]
+}

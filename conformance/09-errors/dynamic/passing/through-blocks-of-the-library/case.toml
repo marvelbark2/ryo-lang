@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an error passes a block that is traced and one that sets a context, and the context is as before"
+rules = ["R-8.4-2", "R-9.2-2"]
+issues = ["SFI-72"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"ramp yard 4 1"' }

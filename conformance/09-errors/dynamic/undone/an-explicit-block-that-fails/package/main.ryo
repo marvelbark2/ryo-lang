@@ -1,0 +1,25 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn block(fails: bool) -> str {
+  transaction {
+    write("block")
+    if fails { throw Broken(at: "block") }
+    "kept"
+  }
+}
+
+post "/caught" with { public: true } {
+  write("before")
+  let got = block(true) catch { Broken(at) => "from {at}" }
+  write("after")
+  got
+}
+
+post "/uncaught" with { public: true } {
+  write("lost")
+  block(true)
+}

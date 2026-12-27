@@ -326,7 +326,7 @@ fn same(a: Error, b: Error) -> bool { a == b && [a, b] == [b, a] }
 fn among(a: Error, all: [Error]) -> bool { a in all }
 
 fn arms(e: Error) -> str {
-  risky() catch {
+  risky(e) catch {
     Missing(what: "b") => "b",
     Missing(what, count) if count > 1 => "{what} {count}",
     Refused(times: 1..5) | Gone => "one of two",
@@ -336,7 +336,7 @@ fn arms(e: Error) -> str {
   }
 }
 
-fn risky() -> str { throw Gone() }
+fn risky(e: Error) -> str { throw e }
 "#,
         &[
             run("told(uncounted())", "str", "404 Missing Missing"),
@@ -349,8 +349,18 @@ fn risky() -> str { throw Gone() }
             run("among(Gone(), [missing(1)])", "bool", "false"),
             run("arms(Missing(what: \"b\"))", "str", "b"),
             run("arms(missing(2))", "str", "a 2"),
-            run("arms(missing(1))", "str", "none of them"),
-            run("arms(uncounted())", "str", "none of them"),
+            fails(
+                "arms(missing(1))",
+                "str",
+                "error Missing",
+                &["risky:33:28", "arms:23:2"],
+            ),
+            fails(
+                "arms(uncounted())",
+                "str",
+                "error Missing",
+                &["risky:33:28", "arms:23:2"],
+            ),
             run(
                 "arms(Refused(times: 5, message: \"m\"))",
                 "str",
@@ -360,8 +370,7 @@ fn risky() -> str { throw Gone() }
             run("arms(Refused(times: 9, message: \"m\"))", "str", "m!"),
             run("arms(Gone())", "str", "one of two"),
         ],
-    )
-    .without(&["catch", "throw"]),
+    ),
     case(
         "nothing_by_name",
         r#"type Note { id: int, text?: str }

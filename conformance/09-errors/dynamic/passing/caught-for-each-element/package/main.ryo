@@ -1,0 +1,13 @@
+error Smashed() -> 409
+
+fn unpack(cup: str) -> str {
+  if cup == "red" { throw Smashed() }
+  cup
+}
+
+pub fn outcome() -> [[str]] {
+  let cups = ["blue", "red", "tan"]
+  let inside = cups.map(cup => unpack(cup) catch _ => "?")
+  let around = cups.map(cup => unpack(cup)) catch _ => ["?"]
+  [inside, around]
+}

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a line deferred in a block that a function of the library runs belongs to the block"
+rules = ["R-9.6-7", "R-9.6-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"work inner then outer 6"' }

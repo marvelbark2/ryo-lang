@@ -1,0 +1,10 @@
+table Crate { weight: int }
+
+fn heavier(than: int) -> int { Crate.where(c => c.weight + 1 > than).count() }
+
+pub fn begin() -> void { Crate.insert({ weight: 9223372036854775807 }) }
+
+get "/crates" with { public: true } {
+  let found = "{heavier(5)}" catch { Fault(name) => name }
+  "{found} then {Crate.count()}"
+}

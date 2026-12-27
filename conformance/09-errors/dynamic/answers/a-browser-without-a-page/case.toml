@@ -1,0 +1,19 @@
+kind = "script"
+title = "a browser gets some page with the status of the error or of the fault, and other clients the document"
+rules = ["R-13.6-T1-4", "R-13.6-P1"]
+
+[[step]]
+request = { method = "GET", target = "/dock/1", headers = [["accept", "text/html"]] }
+expect = { status = 409, headers_include = [["content-type", "text/html{{*}}"]] }
+
+[[step]]
+request = { method = "GET", target = "/dock/9", headers = [["accept", "text/html"]] }
+expect = { status = 500, headers_include = [["content-type", "text/html{{*}}"]] }
+
+[[step]]
+request = { method = "GET", target = "/dock/1", headers = [["accept", "*/*"]] }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:sunk","title":"sunk","status":409,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "GET", target = "/dock/1", headers = [["accept", "text/html;q=0.5, application/json"]] }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:sunk","title":"sunk","status":409,"instance":"urn:ryo:request:{{*}}"}' } }

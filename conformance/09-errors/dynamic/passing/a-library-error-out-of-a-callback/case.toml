@@ -1,0 +1,17 @@
+kind = "vectors"
+title = "text that is no number makes a map of parsed numbers fail with the error of the parser"
+rules = ["R-8.4-2", "R-9.2-T1-9", "R-5.13-4"]
+issues = ["SFI-72"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "numbers only"
+input = { text = '4,5,6' }
+returns = { json = '15' }
+
+[[vector]]
+name = "a word among them"
+input = { text = '4,five,6' }
+throws = "Invalid"

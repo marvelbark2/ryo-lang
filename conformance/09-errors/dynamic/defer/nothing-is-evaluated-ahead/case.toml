@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "the arguments of a deferred call are evaluated at the exit too, and once"
+rules = ["R-9.6-3", "R-9.6-1", "R-7.1-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"pack label tag-oak "' }

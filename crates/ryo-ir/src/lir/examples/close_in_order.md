@@ -1,19 +1,28 @@
 `defer` in its three forms: always, on a condition, and in loops.
 
-- A `defer` is no instruction. On a normal exit its expression is copied
-  before the `return` (`b24` to `b27`), and for every other exit a *cleanup*
-  handler has a copy, which ends in a `rethrow` (`b1` to `b14`). The handlers
+The code is written by hand, and that of the lowering ([`crate::lower::fail`])
+does the same in another way at two places, which are named below. Both have the
+same ends: the tests run this code, and what the lowering makes of the source.
+
+- A `defer` is no instruction. Its expression stands here twice: before the
+  `return`, for the exits without a failure (`b24` to `b27`), and in a *cleanup*
+  handler for the others, which ends in a `rethrow` (`b1` to `b14`). The handlers
   stand one in the other as the registrations were made, so the last one made
-  runs first (§9.6(2)).
-- `defer close("extra", …)` is reached or not. The `bool` in `r4` remembers it.
+  runs first (§9.6(2)). A second `return` would go to the same copy.
+- `defer close("extra", …)` is reached or not. Here the `bool` in `r4` remembers
+  it. The lowering has one form for whatever is no statement of the outermost
+  block: it makes a list before the `if`, which has one entry or none.
 - The `defer` in the loops registers as often as it is reached. Each time, an
-  entry is appended to the list `r5`. Its type is an enum made for this
-  function, whose case holds `label` and `part`. The list is run from its end.
+  entry is appended to the list `r5`, which is there before the outer loop
+  begins. The type of the entries is an enum made for it, whose case holds
+  `label` and `part`. The list is run from its end.
 - The expression sees the values that the variables have at the end (§9.6(3)).
-  `label` changes after the inner loop, so at the end of its scope the new
-  value is stored into the entries of this `label`: in `b28` on the normal way,
-  in `b30` where something failed. `r20` is where the entries of this `label` begin. `part`
-  does not change after it was registered.
+  `part` never changes. `label` changes after the inner loop, so at the end of
+  its scope the new value is stored into the entries of this `label`: in `b28`
+  on the normal way, in `b30` where something failed. `r20` is where they begin.
+  The lowering needs no loop for that. It has a second list, with one item for
+  each run of the scope, and each entry has the place of the item. So one store
+  at the end of the scope serves them all.
 - A loop that lowering adds has a check like any other, which holds a signal
   back: the `defer`s run to their end.
 - While a cleanup runs, the failure is in `r29`. If a deferred call fails too,

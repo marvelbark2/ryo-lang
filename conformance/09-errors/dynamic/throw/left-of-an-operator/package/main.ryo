@@ -1,0 +1,18 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Unripe(days: int) -> 409
+
+fn picked(days: int) -> int {
+  note("pick{days}")
+  if days < 5 { throw Unripe(days: days) }
+  days
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let left = (picked(2) + picked(9)) catch { Unripe(days) => days * 100 }
+  let right = (picked(8) + picked(3)) catch { Unripe(days) => days * 100 }
+  "{seen.get()}{left} {right}"
+}

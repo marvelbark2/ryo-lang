@@ -1,0 +1,7 @@
+error Moths() -> 409
+
+get "/hats/{n}" (n: int) with { public: true } {
+  cookies.set("hat", "{n}")
+  if n == 0 { throw Moths() }
+  ["straw", "felt"][n]
+}

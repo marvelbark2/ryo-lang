@@ -1,0 +1,18 @@
+kind = "script"
+title = "a deferred line between two catches finds the rows of the inner operand gone, though no inner arm fitted"
+rules = ["R-19.5-1", "R-9.4-2", "R-9.6-1"]
+issues = ["SFI-215"]
+needs = ["database"]
+
+[[step]]
+stub = { method = "PUT", url = "https://bell.example/ring/{{*}}", status = 204 }
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"arm"' } }
+
+[[step]]
+expect_outbound = [{ method = "PUT", url = "https://bell.example/ring/2" }]
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "start" }] }

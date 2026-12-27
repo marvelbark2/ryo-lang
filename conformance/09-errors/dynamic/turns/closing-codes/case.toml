@@ -1,0 +1,53 @@
+kind = "script"
+title = "a socket closes with a code that tells bad input, a refusal and any other failure apart"
+rules = ["R-9.7-T1-3", "R-16.5-T1-4", "R-16.5-T1-5", "R-16.5-T1-7"]
+
+[[step]]
+connect = { conn = "a", target = "/gate" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = '"invalid"' }
+
+[[step]]
+expect_messages = { conn = "a", messages = [], closed = 1007 }
+
+[[step]]
+connect = { conn = "b", target = "/gate" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "b", text = '"stranger"' }
+
+[[step]]
+expect_messages = { conn = "b", messages = [], closed = 1008 }
+
+[[step]]
+connect = { conn = "c", target = "/gate" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "c", text = '"forbidden"' }
+
+[[step]]
+expect_messages = { conn = "c", messages = [], closed = 1008 }
+
+[[step]]
+connect = { conn = "d", target = "/gate" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "d", text = '"conflict"' }
+
+[[step]]
+expect_messages = { conn = "d", messages = [], closed = 1011 }
+
+[[step]]
+connect = { conn = "e", target = "/gate" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "e", text = '"fault"' }
+
+[[step]]
+expect_messages = { conn = "e", messages = [], closed = 1011 }

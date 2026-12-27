@@ -1,0 +1,16 @@
+kind = "script"
+title = "a handler of messages that catches the error answers it and hears the next message"
+rules = ["R-16.5-2", "R-9.4-1"]
+
+[[step]]
+connect = { conn = "a", target = "/gate" }
+expect = { status = 101 }
+
+[[step]]
+send = { conn = "a", text = '"seven"' }
+
+[[step]]
+send = { conn = "a", text = '"8"' }
+
+[[step]]
+expect_messages = { conn = "a", messages = [{ text = '"no number"' }, { text = '"twice is 16"' }] }

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a requirement in a lambda ends the lambda, and its error comes out of the function that called it"
+rules = ["R-8.4-2", "R-9.5-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["32","kilos: 70 is too much"]' }

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a catch whose value nobody uses still runs the arm, and what follows it runs too"
+rules = ["R-9.4-2", "R-7.2-3", "R-7.2-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"pull1 pull2 cut pull2 end "' }

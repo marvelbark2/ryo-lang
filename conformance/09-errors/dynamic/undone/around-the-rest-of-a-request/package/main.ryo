@@ -1,0 +1,22 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn calm(request: Request, next: () -> Response) -> Response {
+  write("way in")
+  next() catch {
+    Broken(at) => {
+      write("arm")
+      text("from {at}")
+    }
+  }
+}
+
+fn attempt() -> str {
+  write("inside")
+  throw Broken(at: "inside")
+}
+
+post "/run" with { public: true, use: [calm] } { attempt() }

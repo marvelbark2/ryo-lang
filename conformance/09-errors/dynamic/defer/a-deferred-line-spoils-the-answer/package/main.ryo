@@ -1,0 +1,11 @@
+error TooMany(people: int) -> 409
+
+table Visit { step: str key }
+
+fn limit(people: int) -> void { if people > 5 { throw TooMany(people: people) } }
+
+post "/visits/{people}" (people: int) with { public: true } {
+  defer limit(people)
+  Visit.insert({ step: "in {people}" })
+  "welcome {people}"
+}

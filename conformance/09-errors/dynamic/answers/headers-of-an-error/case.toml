@@ -1,0 +1,11 @@
+kind = "script"
+title = "the answer to an error is a problem document that nobody may store, also where the route lets its answers be stored"
+rules = ["R-13.6-T2-1", "R-13.7-6", "R-13.4-T1-2", "R-13.6-T1-5"]
+
+[[step]]
+request = { method = "GET", target = "/maps/1" }
+expect = { status = 200, headers_include = [["cache-control", "public, max-age=60"], ["content-type", "application/json"]], body = { json = '"map 1"' } }
+
+[[step]]
+request = { method = "GET", target = "/maps/9" }
+expect = { status = 404, headers_include = [["cache-control", "{{*}}no-store"], ["content-type", "application/problem+json"], ["x-content-type-options", "nosniff"]] }

@@ -1,0 +1,20 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn work() -> int {
+  defer note("tools")
+  note("dig")
+  defer note("boots")
+  note("plant")
+  defer note("gloves")
+  note("water")
+  5
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = work()
+  note("home")
+  "{seen.get()}{got}"
+}

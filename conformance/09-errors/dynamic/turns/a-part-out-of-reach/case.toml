@@ -1,0 +1,11 @@
+kind = "script"
+title = "a catch around the making of a page does not see the error of a part that is made later"
+rules = ["R-9.7-T1-4", "R-14.7-2", "R-9.4-1"]
+
+[[step]]
+request = { method = "GET", target = "/now" }
+expect = { status = 200, body = { html = '<p>caught</p>' } }
+
+[[step]]
+request = { method = "GET", target = "/later" }
+expect = { status = 200, body = { html = '<main><b>replaced</b></main>' } }

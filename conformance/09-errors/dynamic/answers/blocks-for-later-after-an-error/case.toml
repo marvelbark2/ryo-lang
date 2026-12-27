@@ -1,0 +1,23 @@
+kind = "script"
+title = "blocks kept for after the commit run after a success and after no kind of failure, and may fail on their own"
+rules = ["R-19.6-3", "R-19.6-1", "R-9.7-T1-1"]
+
+[[step]]
+request = { method = "POST", target = "/kites/1" }
+expect = { status = 200, body = { json = '"up"' } }
+
+[[step]]
+request = { method = "GET", target = "/told" }
+expect = { status = 200, body = { json = '"first1 second1 "' } }
+
+[[step]]
+request = { method = "POST", target = "/kites/0" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:no_wind","title":"no wind","status":409,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "POST", target = "/kites/5" }
+expect = { status = 500, body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "GET", target = "/told" }
+expect = { status = 200, body = { json = '"first1 second1 "' } }

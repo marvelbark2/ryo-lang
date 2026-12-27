@@ -1,0 +1,15 @@
+kind = "script"
+title = "the answer to a fault names neither the fault nor what the program was doing, and the next request is served"
+rules = ["R-13.6-2", "R-13.6-T1-5", "R-9.7-T1-1", "R-9.1-T1-2"]
+
+[[step]]
+request = { method = "GET", target = "/seats/1" }
+expect = { status = 200, body = { json = '"the aisle"' } }
+
+[[step]]
+request = { method = "GET", target = "/seats/7" }
+expect = { status = 500, headers_include = [["content-type", "application/problem+json"]], body = { json = '{"type":"urn:ryo:error:fault","title":"internal error","status":500,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "GET", target = "/seats/0" }
+expect = { status = 200, body = { json = '"the window"' } }

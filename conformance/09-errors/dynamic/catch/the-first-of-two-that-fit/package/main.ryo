@@ -1,0 +1,19 @@
+error Refused(count: int) -> 409
+
+fn ask(count: int) -> int { throw Refused(count: count) }
+
+fn narrow_first(count: int) -> str {
+  str(ask(count)) catch {
+    Refused(count: 3) => "three"
+    Refused           => "some"
+  }
+}
+
+fn wide_first(count: int) -> str {
+  str(ask(count)) catch {
+    Refused           => "some"
+    Refused(count: 3) => "three"
+  }
+}
+
+pub fn outcome() -> [str] { [narrow_first(3), narrow_first(4), wide_first(3), wide_first(4)] }

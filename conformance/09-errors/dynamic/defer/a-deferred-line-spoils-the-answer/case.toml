@@ -1,0 +1,18 @@
+kind = "script"
+title = "a handler whose deferred line throws answers with that error, and nothing that it wrote is kept"
+rules = ["R-9.6-5", "R-19.2-2", "R-9.7-T1-1"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/visits/9" }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:too_many","title":"too many","status":409,"instance":"urn:ryo:request:{{*}}","people":9}' } }
+
+[[step]]
+expect_table = { table = "visit", rows = [] }
+
+[[step]]
+request = { method = "POST", target = "/visits/2" }
+expect = { status = 200, body = { json = '"welcome 2"' } }
+
+[[step]]
+expect_table = { table = "visit", rows = [{ step = "in 2" }] }

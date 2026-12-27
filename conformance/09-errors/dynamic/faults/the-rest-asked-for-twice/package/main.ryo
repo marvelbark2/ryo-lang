@@ -1,0 +1,6 @@
+fn eager(request: Request, next: () -> Response) -> Response {
+  let first = next()
+  next() catch { Fault(name) => first.with_header("x-second", name) }
+}
+
+get "/till" with { public: true, use: [eager] } { "open" }

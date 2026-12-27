@@ -1,0 +1,24 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Spilled(cups: int) -> 409
+
+fn pour(cups: int) -> int {
+  if cups > 4 { throw Spilled(cups: cups) }
+  cups
+}
+
+fn served(cups: int) -> int {
+  if cups > 0 { return pour(cups) }
+  note("dry")
+  0
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let few = served(3)
+  let many = served(6) catch { Spilled(cups) => -cups }
+  let none = served(0)
+  "{seen.get()}{few} {many} {none}"
+}

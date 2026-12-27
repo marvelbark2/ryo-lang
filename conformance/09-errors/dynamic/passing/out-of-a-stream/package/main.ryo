@@ -1,0 +1,21 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Dried(litres: int) -> 409
+
+fn spring() -> stream<int> {
+  stream(int) { out =>
+    out.send(4)
+    out.send(5)
+    throw Dried(litres: 9)
+  }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  var sum = 0
+  { for litres in spring() { sum += litres } } catch { Dried(litres) => note("dry{litres}") }
+  let all = spring().collect() catch { Dried => [0] }
+  "{seen.get()}{sum} {all.len()}"
+}

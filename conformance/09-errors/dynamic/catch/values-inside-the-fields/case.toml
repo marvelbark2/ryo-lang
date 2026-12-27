@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an arm can ask for a value, a range, null, a case or a list inside of an error"
+rules = ["R-9.4-2", "R-7.9-1", "R-7.9-T1-3", "R-7.9-T1-4", "R-7.9-T1-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["a drop","a cup","frost -8","no valve","hall and 2","valve V2"]' }

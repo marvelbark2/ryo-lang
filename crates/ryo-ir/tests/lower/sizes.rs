@@ -11,6 +11,7 @@ use ryo_ir::lower::call::{close, functions};
 use ryo_ir::lower::{Lowering, Missing};
 use ryo_sema::calls::Calls;
 use ryo_sema::hir::fixtures::Fixture;
+use std::fmt::Write as _;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,8 +30,7 @@ fn lowered(text: &str, program: fn(&'static str, &str) -> Fixture) -> (usize, Du
         let mut whole: Lowering<'_, '_> = programs::lowering(&fixture, &calls, &mut image);
         functions(&mut whole).expect("functions");
         close(&mut whole).expect("plans");
-        // Of a `defer` only its own code is not lowered yet.
-        let missing: Vec<&Missing> = whole.missing.iter().filter(|m| m.what != "defer").collect();
+        let missing: Vec<&Missing> = whole.missing.iter().collect();
         assert_eq!(missing, [] as [&Missing; 0]);
         let time = begin.elapsed();
         let function = image.function(FuncId(0)).expect("a function");
@@ -94,8 +94,6 @@ fn the_code_grows_with_the_program() {
         let terms = lines(n, &|k| format!(" || a == {k} && !(b == {k})"));
         format!("fn it(a: int, b: int) -> int {{ if a > b{terms} {{ 1 }} else {{ 2 }} }}\n")
     });
-    // The blocks and the releases on the ways out: what is kept for a `defer` is not
-    // written yet.
     doubles("conditions behind names that a `defer` uses", |n| {
         let terms = lines(n, &|k| format!(" && s + \"{k}\" is x{k} && x{k} == s"));
         let names = lines(n, &|k| format!(" + x{k}"));
@@ -121,6 +119,66 @@ fn the_code_grows_with_the_program() {
         let close = "}".repeat(n);
         format!("fn it(xs: [str], s: str) -> str {{ {open}{close} s }}\n")
     });
+}
+
+/// Ways out share what they run, and each deferred expression is there at most
+/// twice.
+#[test]
+fn what_fails_grows_with_the_program() {
+    let lines = |n: usize, line: &dyn Fn(usize) -> String| -> String { (0..n).map(line).collect() };
+    let errors = "error Gone -> 410\nfn risky(n: int) -> int { if n == 0 { throw Gone() } n }\n";
+    doubles("returns with defers", |n| {
+        let lines = lines(n, &|k| {
+            format!("  defer log.info(s)\n  if n == {k} {{ return s + t }}\n")
+        });
+        format!("fn it(n: int, s: str) -> str {{\n  let t = s + s\n{lines}  s\n}}\n")
+    });
+    doubles("returns with defers in branches", |n| {
+        let lines = lines(n, &|k| {
+            format!("  if n > {k} {{ defer log.info(s) if n == {k} {{ return s + t }} }}\n")
+        });
+        format!("fn it(n: int, s: str) -> str {{\n  let t = s + s\n{lines}  s\n}}\n")
+    });
+    doubles("variables of defers with ways out", |n| {
+        let lines = lines(n, &|k| {
+            let way = ["break", "continue", "return v0"][k % 3];
+            format!(
+                "  var v{k} = x\n  defer log.info(v{k})\n  v{k} += s\n  if v{k} == s {{ {way} }}\n"
+            )
+        });
+        format!("fn it(xs: [str], s: str) -> str {{ for x in xs {{\n{lines}}} s }}\n")
+    });
+    doubles("returns in operands with marks", |n| {
+        let returns = lines(n, &|k| format!("  if n == {k} {{ return n }}\n"));
+        let open = "{ write_row(\"a\")\n".repeat(20);
+        let close = " } catch _ => 0".repeat(20);
+        format!("fn it(n: int) -> int {{ {open}{returns} n{close} }}\n")
+    });
+    doubles("arms for errors and faults", |n| {
+        let arms = lines(n, &|k| {
+            format!("  Gone(message) | Fault(message) if n == {k} => message.len(),\n")
+        });
+        format!("fn it(n: int) -> int {{ risky(n) catch {{\n{arms}}} }}\n{errors}")
+    });
+    doubles("catches in a row", |n| {
+        let all = lines(n, &|k| {
+            format!("  sum += risky(n - {k}) catch {{ Gone => {k}, Fault => {{ return sum }} }}\n")
+        });
+        format!("fn it(n: int) -> int {{ var sum = 0\n{all} sum }}\n{errors}")
+    });
+    // As code over registers, and as entries of lists.
+    for (open, close) in [
+        ("defer { log.info(s) ", " }"),
+        ("defer { if s != \"\" { log.info(s) ", " } }"),
+    ] {
+        let defers = |n: usize| {
+            let (open, close) = (open.repeat(n), close.repeat(n));
+            let text = format!("fn it(s: str) {{ {open}{close} }}\n");
+            lowered(&text, programs::program).0
+        };
+        let sizes = [defers(20), defers(40)];
+        assert!(sizes[1] * 10 <= sizes[0] * 22, "{open}: {sizes:?}");
+    }
 }
 
 /// How long a chain is, in nodes. [`functions`] and the builder take less than a
@@ -151,6 +209,40 @@ fn is_linear(
         seen.push((short, long));
     }
     panic!("{name}: {seen:?}");
+}
+
+/// Whether a `catch` is a savepoint hangs on all that is in its operand, and that
+/// is looked at once for all those around it.
+#[test]
+fn operands_in_operands_take_linear_time() {
+    for (name, call) in [
+        ("operands that do not wait", "s.len()"),
+        ("operands that wait", "fetch(s)"),
+        ("operands that send", "write_row(s)"),
+    ] {
+        is_linear(name, 2_000, programs::program, |n| {
+            let open = format!("{{ {call}\n ").repeat(n);
+            let close = " } catch _ => 1".repeat(n);
+            format!("fn it(n: int, s: str) -> int {{ {open}n{close} }}\n")
+        });
+    }
+}
+
+/// What the functions of a program do is found once, not for each `catch`.
+#[test]
+fn a_catch_in_each_function_takes_linear_time() {
+    is_linear("functions with a catch", 1_000, programs::program, |n| {
+        let mut text = String::from("fn all(s: str) -> int { 0");
+        for k in 0..n {
+            write!(text, " + f{k}(s)").expect("a string takes everything");
+        }
+        text.push_str(" }\n");
+        for k in 0..n {
+            let one = "(s: str) -> int { write_row(s) catch _ => 1 }";
+            writeln!(text, "fn f{k}{one}").expect("a string takes everything");
+        }
+        text
+    });
 }
 
 #[test]
@@ -282,6 +374,57 @@ fn blocks_need_no_stack() {
         let text = format!(
             "fn it(a: int) -> int {{ {open}a{close} }}\nfn one(f: () -> int) -> int {{ f() }}
 fn two(a: int, b: int) -> int {{ a - b }}\n"
+        );
+        lowered(&text, programs::program);
+    }
+}
+
+/// The same for what handles failures, one in another and mixed.
+#[test]
+fn handlers_need_no_stack() {
+    let n = 500;
+    let mixed = (
+        "{ require a > 0 else { defer { let b = one(a) catch { Gone => ",
+        " , Fault => 1 } log.info(\"{b}\") } \"none\" } a }",
+    );
+    for (open, close) in [
+        ("{ one(", ") } catch _ => a"),
+        (
+            "one(a) catch { Gone => ",
+            ", Fault(name) | Late(name) if name == \"a\" => 1 }",
+        ),
+        ("{ require a > 1 else Gone()\n ", " } catch _ => a"),
+        ("one(a) catch { Gone => { require a > 1\n ", " } }"),
+        ("{ defer { one(", ") } a }"),
+        (
+            "{ if a > 1 { defer { var b = one(a) defer log.info(\"{b}\") b += ",
+            " } } a }",
+        ),
+        (
+            "{ for x in 0..a { defer log.info(\"{x}\") if x == ",
+            " { return x } } a }",
+        ),
+        (
+            "{ for x in 0..a { var b = x defer { b += { ",
+            " } } log.info(\"{b}\") } a }",
+        ),
+        ("{ write_row(\"a\")\n ", " } catch { Late => a }"),
+        ("{ throw { defer log.info(\"a\") made(", ") } }"),
+        ("{ while (one(", ") catch _ => a) > 1 { break } a }"),
+        (
+            "one(a) catch { Gone if (one(",
+            ") catch _ => 1) > 0 => 1, Fault => 2 }",
+        ),
+        (
+            "{ defer { parallel { let b = one(",
+            ") let c = 1 } log.info(\"{b}\") } a }",
+        ),
+        mixed,
+    ] {
+        let (open, close) = (open.repeat(n), close.repeat(n));
+        let text = format!(
+            "fn it(a: int) -> int {{ {open}a{close} }}\nerror Gone -> 410\nerror Late -> 503
+fn one(a: int) -> int {{ if a > 7 {{ throw Gone() }} a }}\nfn made(a: int) -> Gone {{ Gone() }}\n"
         );
         lowered(&text, programs::program);
     }

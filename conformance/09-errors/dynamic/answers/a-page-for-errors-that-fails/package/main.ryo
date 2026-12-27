@@ -1,0 +1,14 @@
+error Sunk(boat: int) -> 409
+error Unpainted() -> 410
+
+fn painted(error: Error) -> str {
+  if error is Sunk(boat: 1) { throw Unpainted() }
+  ["one"][5]
+}
+
+fn Trouble(error: Error) -> html { <h1>{painted(error)}</h1> }
+
+get "/dock/{n}" (n: int) with { public: true, error_page: Trouble } {
+  if n > 0 { throw Sunk(boat: n) }
+  "calm"
+}

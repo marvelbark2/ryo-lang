@@ -1,0 +1,19 @@
+error Broken() -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn later(name: str) -> void {
+  write(name)
+  if name == "error" { throw Broken() }
+  expect(name != "fault")
+}
+
+post "/run" with { public: true } {
+  write("request")
+  after_response { later("error") }
+  after_response { later("fault") }
+  after_response { later("good") }
+  "sent"
+}

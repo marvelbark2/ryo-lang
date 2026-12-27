@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a branch that throws leaves the let before it without a value"
+rules = ["R-9.2-1", "R-7.5-3", "R-7.5-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"rest20 20 -12"' }

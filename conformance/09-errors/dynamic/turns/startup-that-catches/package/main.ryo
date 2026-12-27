@@ -1,0 +1,7 @@
+fn third(xs: [int]) -> int { xs[2] }
+
+let limit = int.parse("a dozen") catch { Invalid => 12 }
+
+let chosen = third([7, 8]) catch { Fault => -1 }
+
+get "/limit" with { public: true } { [limit, chosen] }

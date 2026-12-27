@@ -1,0 +1,13 @@
+error Full(at: int) -> 409
+
+pub fn outcome() -> [int] {
+  let fill = (cups: [int]) => {
+    var level = 0
+    for cup in cups {
+      level += cup
+      if level > 10 { throw Full(at: level) }
+    }
+    level
+  }
+  [fill([4, 5]), fill([6, 7, 8]) catch { Full(at) => -at }, fill([1, 2])]
+}

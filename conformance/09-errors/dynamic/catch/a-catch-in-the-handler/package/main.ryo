@@ -1,0 +1,22 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Down(line: int) -> 409
+
+fn dial(line: int, works: bool) -> int {
+  note("dial{line}")
+  if !works { throw Down(line: line) }
+  line
+}
+
+fn reach(second: bool) -> int {
+  dial(1, false) catch _ => dial(2, second) catch { Down(line) => -line }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let a = reach(true)
+  let b = reach(false)
+  "{seen.get()}{a} {b}"
+}

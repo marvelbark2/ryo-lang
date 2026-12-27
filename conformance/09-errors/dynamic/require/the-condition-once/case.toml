@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "the condition is evaluated once, from the left, and only as far as it decides"
+rules = ["R-9.5-1", "R-7.1-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"wood nails wood wood nails built none none"' }

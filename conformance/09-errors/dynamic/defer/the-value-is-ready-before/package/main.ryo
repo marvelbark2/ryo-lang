@@ -1,0 +1,24 @@
+fn at_the_end() -> int {
+  var n = 1
+  defer { n = 50 }
+  n += 1
+  n
+}
+
+fn by_return() -> int {
+  var n = 10
+  defer { n = 50 }
+  n += 1
+  return n
+}
+
+error Counted(n: int) -> 409
+
+fn by_throw() -> int {
+  var n = 100
+  defer { n = 50 }
+  n += 1
+  throw Counted(n: n)
+}
+
+pub fn outcome() -> [int] { [at_the_end(), by_return(), by_throw() catch { Counted(n) => n }] }

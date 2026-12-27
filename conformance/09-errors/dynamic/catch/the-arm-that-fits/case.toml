@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "of several arms the one that names the type of the error gives the value"
+rules = ["R-9.4-2", "R-7.9-T1-8"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '[100,200,300,9]' }

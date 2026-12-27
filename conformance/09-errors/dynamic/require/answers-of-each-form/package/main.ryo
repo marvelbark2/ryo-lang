@@ -1,0 +1,7 @@
+error BoilingOver(by: int) -> 418
+
+get "/melt/{degrees}" (degrees: int) with { public: true } {
+  require degrees > 10 else "{degrees} is not warm enough"
+  require degrees <= 100 else BoilingOver(by: degrees - 100)
+  degrees
+}

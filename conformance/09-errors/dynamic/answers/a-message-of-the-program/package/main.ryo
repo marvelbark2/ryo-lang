@@ -1,0 +1,7 @@
+error TooHot(degrees: int, message: str, limit: int) -> 409
+
+get "/kiln/{degrees}" (degrees: int) with { public: true } {
+  let advice = if degrees >= 900 { "let it cool" } else { "" }
+  if degrees > 800 { throw TooHot(degrees: degrees, message: advice, limit: 800) }
+  degrees
+}

@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a match on a caught error has no use for an arm for faults, and the error goes to the arm below"
+rules = ["R-9.3-1", "R-7.9-3"]
+issues = ["SFI-461"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"spoilt"' }

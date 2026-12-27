@@ -1,0 +1,21 @@
+kind = "vectors"
+title = "an arm can ask for one fault by name, and any other fault goes on"
+rules = ["R-9.4-3", "R-9.3-2", "R-7.9-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "two guests"
+input = { text = '2' }
+returns = { json = '"4"' }
+
+[[vector]]
+name = "no guests"
+input = { text = '0' }
+returns = { json = '"nobody"' }
+
+[[vector]]
+name = "more guests than cakes"
+input = { text = '3' }
+faults = "index"

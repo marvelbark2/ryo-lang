@@ -1,0 +1,19 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Stuck(step: int) -> 409
+
+fn climb(steps: int) -> int {
+  note("foot")
+  if steps == 3 { throw Stuck(step: steps) }
+  note("top")
+  steps
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let first = climb(2)
+  let second = climb(3) catch { Stuck(step) => step * 10 }
+  "{seen.get()}{first} {second}"
+}

@@ -1,0 +1,8 @@
+fn told(kind: int, d: decimal, text: str) -> str {
+  str(if kind == 1 { int(d) } else { int.parse(text) }) catch {
+    Fault(name) => name
+    Invalid     => "invalid"
+  }
+}
+
+pub fn outcome() -> [str] { [told(1, 7.0, ""), told(1, 7.5, ""), told(2, 0.0, "7.5")] }

@@ -1,0 +1,18 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn cross(planks: [int]) -> int {
+  for plank in planks {
+    require plank > 2 else "a plank is too thin"
+    note("plank{plank}")
+  }
+  planks.len()
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let good = cross([3, 4])
+  let bad = cross([5, 1, 6]) catch { Invalid => 0 }
+  "{seen.get()}{good} {bad}"
+}

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an error on its way out is not replaced by that of a deferred line, and the other lines run"
+rules = ["R-9.6-5", "R-9.6-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"early spoil last early spoil last first 4, second"' }

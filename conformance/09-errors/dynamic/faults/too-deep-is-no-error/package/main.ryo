@@ -1,0 +1,3 @@
+fn down(n: int) -> int { if n > 0 { 1 + (down(n - 1) catch _ => 1000) } else { 0 } }
+
+pub fn outcome(n: str) -> int { down(int.parse(n)) }

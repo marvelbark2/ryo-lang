@@ -1,0 +1,32 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn keep(n: int) -> void {
+  after_commit { note("commit{n}") }
+  after_response { write("response{n}") }
+}
+
+fn attempt() -> str {
+  keep(2)
+  write("inside")
+  throw Broken(at: "inside")
+}
+
+get "/seen" with { public: true } { seen.get() }
+
+post "/run" with { public: true } {
+  keep(1)
+  attempt() catch {
+    Broken => {
+      keep(3)
+      "arm"
+    }
+  }
+}

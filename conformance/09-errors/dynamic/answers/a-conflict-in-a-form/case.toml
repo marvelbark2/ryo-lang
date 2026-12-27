@@ -1,0 +1,15 @@
+kind = "script"
+title = "a conflict that names a field brings a browser its form again, one without a field does not"
+rules = ["R-13.6-T1-2", "R-9.2-T1-6"]
+
+[[step]]
+request = { method = "POST", target = "/names", headers = [["accept", "text/html"]], body = { form = [["name", "rowan"], ["taken", "true"]] } }
+expect = { status = 409, body = { html = '<p>name of rowan</p>' } }
+
+[[step]]
+request = { method = "POST", target = "/names", headers = [["accept", "text/html"]], body = { form = [["name", "rowan"], ["taken", "false"]] } }
+expect = { status = 409, body = { html = '<h1>409</h1>' } }
+
+[[step]]
+request = { method = "POST", target = "/names", body = { form = [["name", "rowan"], ["taken", "true"]] } }
+expect = { status = 409, body = { json = '{"type":"urn:ryo:error:conflict","title":"conflict","status":409,"instance":"urn:ryo:request:{{*}}","field":"name"}' } }

@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a deferred line reads variables as they are at the exit, whichever exit it is"
+rules = ["R-9.6-3", "R-8.3-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"n20bag1 n21bag2 n30bag3 20 21 30"' }

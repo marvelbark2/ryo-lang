@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a deferred line in a branch counts only if the branch is taken, and then runs at the end of the function"
+rules = ["R-9.6-1", "R-9.6-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"oven icing sugar next oven salt cake cake"' }

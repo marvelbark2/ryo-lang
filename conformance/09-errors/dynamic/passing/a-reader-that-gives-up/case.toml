@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "an error in the loop over a stream closes the stream, and the deferred line of its producer runs"
+rules = ["R-16.1-4", "R-9.6-1"]
+issues = ["SFI-278"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"t1 t2 producer -2"' }

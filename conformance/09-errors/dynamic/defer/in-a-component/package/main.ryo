@@ -1,0 +1,17 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn Card(name: str) -> html {
+  defer note("end-{name}")
+  note("make-{name}")
+  <b>{name}</b>
+}
+
+fn made() -> html { <p><Card name="a" /><Card name="b" /></p> }
+
+pub fn outcome() -> html {
+  seen.set("")
+  let page = made()
+  <>{page}<i>{seen.get()}</i></>
+}

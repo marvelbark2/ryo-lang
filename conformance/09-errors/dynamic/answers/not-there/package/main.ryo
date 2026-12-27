@@ -1,0 +1,3 @@
+fn boat(number: int) -> str { if number == 7 { throw NotFound("boat") } else { throw NotFound() } }
+
+get "/boats/{number}" (number: int) with { public: true } { boat(number) }

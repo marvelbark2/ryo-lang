@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a decimal with a fraction has no whole number to become, unlike text that is no number"
+rules = ["R-9.3-T1-5", "R-5.13-T2-1", "R-5.13-4", "R-9.4-3"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["7","conversion","invalid"]' }

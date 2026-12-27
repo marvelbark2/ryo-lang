@@ -1,0 +1,28 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Late(minutes: int) -> 409
+error Lost(where: str) -> 404
+
+fn mishap(kind: int) -> Error { if kind == 1 { Late(minutes: 12) } else { Lost(where: "attic") } }
+
+fn deliver(kind: int) -> str {
+  let trouble = mishap(kind)
+  note("made")
+  throw trouble
+}
+
+fn told(kind: int) -> str {
+  deliver(kind) catch {
+    Late(minutes) => "late {minutes}"
+    Lost(where)   => "lost {where}"
+  }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let first = told(1)
+  let second = told(2)
+  "{seen.get()}{first}, {second}"
+}

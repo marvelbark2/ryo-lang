@@ -1,0 +1,19 @@
+error Broken(at: str) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn attempt(fails: bool) -> int {
+  write("inside")
+  if fails { throw Broken(at: "inside") }
+  Step.count()
+}
+
+test "one that fails and one that does not" {
+  write("before")
+  expect_eq(attempt(true) catch _ => -1, -1)
+  expect_eq(Step.count(), 1)
+  expect_eq(attempt(false) catch _ => -1, 2)
+  expect_eq(Step.count(), 2)
+}

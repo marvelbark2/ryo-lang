@@ -1,0 +1,12 @@
+enum Parcel { letter, box(kilos: int, fragile: bool) }
+
+fn postage(parcel: Parcel) -> int {
+  require parcel is .box(kilos, fragile: false) else "sturdy boxes only"
+  kilos * 3
+}
+
+fn told(parcel: Parcel) -> int { postage(parcel) catch { Invalid => -1 } }
+
+pub fn outcome() -> [int] {
+  [told(.box(kilos: 5, fragile: false)), told(.box(kilos: 5, fragile: true)), told(.letter)]
+}

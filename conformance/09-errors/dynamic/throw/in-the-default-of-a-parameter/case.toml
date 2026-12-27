@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a default that throws fails only the calls that leave its argument out"
+rules = ["R-7.1-2", "R-9.2-2"]
+issues = ["SFI-612"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"Mira Mira with Ines, nobody"' }

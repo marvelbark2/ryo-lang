@@ -1,0 +1,8 @@
+kind = "accept"
+title = "asking for the only row where there are two is a fault, and where there is none it is not"
+rules = ["R-9.3-T1-8", "R-18.7-T1-3", "R-9.4-3"]
+needs = ["database"]
+
+[expect.tests]
+"none, one and two" = "pass"
+"two, with a handler for errors" = { fault = "not_unique" }

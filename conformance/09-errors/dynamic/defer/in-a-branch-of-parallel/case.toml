@@ -1,0 +1,11 @@
+kind = "vectors"
+title = "a line deferred in a branch that runs beside another has run when the block is over"
+rules = ["R-9.6-1", "R-9.6-7"]
+issues = ["SFI-493"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"left joined end 3"' }

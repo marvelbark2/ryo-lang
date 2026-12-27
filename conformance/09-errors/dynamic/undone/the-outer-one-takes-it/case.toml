@@ -1,0 +1,11 @@
+kind = "script"
+title = "an error that passes the inner catch undoes both operands, up to the catch that takes it"
+rules = ["R-19.5-1", "R-9.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"from inner"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "start" }, { name = "outer arm" }] }

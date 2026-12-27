@@ -31,7 +31,7 @@
 
 use super::frame::Mark;
 use crate::lir::id::BlockId;
-use crate::lower::{Cx, Value, flow};
+use crate::lower::{Cx, Value};
 use ryo_sema::hir::{Body, ExprId, StmtId};
 use std::cell::{Cell, RefCell, RefMut};
 use std::fmt;
@@ -40,7 +40,7 @@ use std::task::{Context, Poll, Waker};
 
 /// Something to lower.
 #[derive(Debug, Clone, Copy)]
-pub(in crate::lower) enum Job<'p> {
+pub(in crate::lower) enum Job {
     /// An expression, for its value.
     Value(ExprId),
     /// A statement.
@@ -51,8 +51,9 @@ pub(in crate::lower) enum Job<'p> {
         yes: BlockId,
         no: BlockId,
     },
-    /// The arms of a `catch`.
-    Arms(flow::Caught<'p>),
+    /// The body of a function that defers something, or of a deferred expression
+    /// that does, for its value.
+    Body(ExprId),
 }
 
 /// A function that is not done.
@@ -64,7 +65,7 @@ struct Shared<'m, 'c, 'a, 'p> {
     /// The body, which can be read while the function is borrowed.
     body: &'p Body,
     /// What the last function has asked for.
-    job: Cell<Option<Job<'p>>>,
+    job: Cell<Option<Job>>,
     /// The answer to it.
     answer: Cell<Value>,
 }
@@ -128,7 +129,12 @@ impl<'s, 'm, 'c, 'a, 'p> Fx<'s, 'm, 'c, 'a, 'p> {
         self.ask(Asked::New(Job::Stmt(stmt)))
     }
 
-    /// A condition ([`flow::condition`]).
+    /// The body of a deferred expression that defers something itself.
+    pub(in crate::lower) fn whole(self, root: ExprId) -> Ask<'s, 'm, 'c, 'a, 'p> {
+        self.ask(Asked::New(Job::Body(root)))
+    }
+
+    /// A condition ([`condition`](crate::lower::flow::condition)).
     pub(in crate::lower) fn condition(
         self,
         expr: ExprId,
@@ -138,21 +144,21 @@ impl<'s, 'm, 'c, 'a, 'p> Fx<'s, 'm, 'c, 'a, 'p> {
         self.ask(Asked::New(Job::Condition { expr, yes, no }))
     }
 
-    fn ask(self, asked: Asked<'p>) -> Ask<'s, 'm, 'c, 'a, 'p> {
+    fn ask(self, asked: Asked) -> Ask<'s, 'm, 'c, 'a, 'p> {
         Ask { f: self, asked }
     }
 }
 
-enum Asked<'p> {
+enum Asked {
     Known(Value),
-    New(Job<'p>),
+    New(Job),
     Waits,
 }
 
 /// The value of another node, which is lowered first.
 pub(in crate::lower) struct Ask<'s, 'm, 'c, 'a, 'p> {
     f: Fx<'s, 'm, 'c, 'a, 'p>,
-    asked: Asked<'p>,
+    asked: Asked,
 }
 
 impl Future for Ask<'_, '_, '_, '_, '_> {
@@ -171,7 +177,7 @@ impl Future for Ask<'_, '_, '_, '_, '_> {
 }
 
 /// Lowers something, with all that is in it.
-pub(in crate::lower) fn run<'p>(cx: &mut Cx<'_, '_, 'p>, job: Job<'p>) -> Value {
+pub(in crate::lower) fn run(cx: &mut Cx<'_, '_, '_>, job: Job) -> Value {
     if let Job::Value(expr) = job
         && let Some(value) = super::leaf(cx, expr)
     {
@@ -216,7 +222,7 @@ pub(in crate::lower) fn run<'p>(cx: &mut Cx<'_, '_, 'p>, job: Job<'p>) -> Value 
 impl Cx<'_, '_, '_> {
     /// Makes sure that an expression which should have a value and gave none had
     /// a reason: nothing comes here, or the function is refused.
-    fn without_value(&mut self, job: Job<'_>) {
+    fn without_value(&mut self, job: Job) {
         let Job::Value(expr) = job else { return };
         // `void`, and what is `void` or `null`, have no register.
         if !self.state.is_refused() && self.ty(self.body.expr(expr).ty).is_some() {
@@ -225,15 +231,15 @@ impl Cx<'_, '_, '_> {
     }
 }
 
-struct Entry<'s, 'p> {
+struct Entry<'s> {
     work: Work<'s>,
     /// What was full before it, if it is an expression.
     mark: Option<Mark>,
-    job: Job<'p>,
+    job: Job,
 }
 
-impl<'s, 'p> Entry<'s, 'p> {
-    fn of(f: Fx<'s, '_, '_, '_, 'p>, job: Job<'p>) -> Entry<'s, 'p> {
+impl<'s> Entry<'s> {
+    fn of(f: Fx<'s, '_, '_, '_, '_>, job: Job) -> Entry<'s> {
         let mark = matches!(job, Job::Value(_)).then(|| f.cx().mark());
         Entry {
             work: super::start(f, job),

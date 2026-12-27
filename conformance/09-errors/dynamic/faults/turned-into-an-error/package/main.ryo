@@ -1,0 +1,5 @@
+error NoSuchShelf(shelf: int) -> 404
+
+fn book(shelf: int) -> str { ["atlas", "novel"][shelf] catch { Fault(name: "index") => throw NoSuchShelf(shelf: shelf) } }
+
+pub fn outcome() -> [str] { [book(1), book(4) catch e => "{e.status} {e.message}"] }

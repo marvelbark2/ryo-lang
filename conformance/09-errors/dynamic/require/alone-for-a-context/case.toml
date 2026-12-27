@@ -1,0 +1,15 @@
+kind = "script"
+title = "a requirement alone on its line answers that the caller may not do this, with no reason given"
+rules = ["R-9.5-3", "R-13.6-T2-4", "R-9.2-T1-3"]
+
+[[step]]
+request = { method = "GET", target = "/vault", headers = [["x-key", "round"]] }
+expect = { status = 200, body = { json = '"gold"' } }
+
+[[step]]
+request = { method = "GET", target = "/vault", headers = [["x-key", "square"]] }
+expect = { status = 403, body = { json = '{"type":"urn:ryo:error:forbidden","title":"forbidden","status":403,"instance":"urn:ryo:request:{{*}}"}' } }
+
+[[step]]
+request = { method = "GET", target = "/vault" }
+expect = { status = 403, body = { json = '{"type":"urn:ryo:error:forbidden","title":"forbidden","status":403,"instance":"urn:ryo:request:{{*}}"}' } }

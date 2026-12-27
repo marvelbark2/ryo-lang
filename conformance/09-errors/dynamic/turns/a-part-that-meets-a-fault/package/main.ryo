@@ -1,0 +1,7 @@
+let topics = ["sun", "rain"]
+
+fn Topic(n: int) -> html { <i>{topics[n]}</i> }
+
+get "/news" with { public: true } {
+  <main><Deferred of={Topic} n={1} fallback={<b>gone</b>} /><Deferred of={Topic} n={6} fallback={<b>later</b>} /></main>
+}

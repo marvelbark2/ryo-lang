@@ -1,0 +1,17 @@
+kind = "vectors"
+title = "an arm for faults alone lets an error go by"
+rules = ["R-9.4-3", "R-9.4-2", "R-9.3-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "a fault"
+input = { text = '2' }
+returns = { json = '-1' }
+
+[[vector]]
+name = "an error"
+input = { text = '1' }
+throws = "Refused"
+error = { json = '{"type":"urn:ryo:error:refused","title":"refused","status":409,"by":"cook"}' }

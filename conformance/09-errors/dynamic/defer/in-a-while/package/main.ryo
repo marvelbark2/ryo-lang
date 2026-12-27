@@ -1,0 +1,20 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn climb() -> int {
+  var rung = 0
+  while rung < 3 {
+    let from = rung
+    defer note("from{from}at{rung}")
+    rung += 1
+  }
+  note("top")
+  rung
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = climb()
+  "{seen.get()}{got}"
+}

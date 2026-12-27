@@ -1,0 +1,8 @@
+kind = "script"
+title = "a program whose first values throw an error does not start"
+rules = ["R-9.7-T1-7", "R-11.2-1", "R-9.2-2"]
+
+[setup]
+start_fails = true
+
+

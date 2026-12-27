@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "the index of the place is evaluated before a right side that throws, and the list stays"
+rules = ["R-7.1-4", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"drawer1 key shut drawer2 key 2 8"' }

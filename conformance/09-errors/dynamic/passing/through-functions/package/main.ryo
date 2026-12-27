@@ -1,0 +1,30 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Quarry(level: int) -> 409
+
+fn lowest(level: int) -> int {
+  note("third")
+  if level > 2 { throw Quarry(level: level) }
+  level
+}
+
+fn middle(level: int) -> int {
+  let got = lowest(level + 1)
+  note("second")
+  got
+}
+
+fn top(level: int) -> int {
+  let got = middle(level + 1)
+  note("first")
+  got
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let shallow = top(0)
+  let deep = top(5) catch { Quarry(level) => level * 10 }
+  "{seen.get()}{shallow} {deep}"
+}

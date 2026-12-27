@@ -1,0 +1,11 @@
+fn weigh(crates: [int]) -> int {
+  crates.sum_of { kilos =>
+    require kilos < 50 else Conflict(field: "kilos", message: "{kilos} is too much")
+    kilos + 1
+  }
+}
+
+pub fn outcome() -> [str] {
+  let told = (crates: [int]) => str(weigh(crates)) catch { Conflict(field, message) => "{field ?? "?"}: {message}" }
+  [told([10, 20]), told([10, 70])]
+}

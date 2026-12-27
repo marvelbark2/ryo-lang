@@ -1,0 +1,11 @@
+error Full(boats: int) -> 409
+
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+ws "/quay/{boats}" (boats: int, conn: Socket<str, str>) with { public: true } {
+  write("quay {boats}")
+  if boats > 3 { throw Full(boats: boats) }
+  conn.each { word => conn.send("{word} {boats}") }
+}

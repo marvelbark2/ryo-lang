@@ -1,0 +1,16 @@
+client tide with { base: "https://tide.example" } {
+  fn look(step: str) = get "/look/{step}"
+}
+
+context crew: int {
+  defer tide.look("counted")
+  tide.look("count")
+  4
+}
+
+get "/sail" with { public: true } {
+  tide.look("ask")
+  let twice = crew + crew
+  tide.look("sail")
+  twice
+}

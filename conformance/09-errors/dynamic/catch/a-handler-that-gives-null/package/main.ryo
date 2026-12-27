@@ -1,0 +1,12 @@
+error Torn() -> 409
+
+fn page(n: int) -> int {
+  if n == 2 { throw Torn() }
+  n * 10
+}
+
+pub fn outcome() -> [int] {
+  let first = page(1) catch _ => null
+  let second = page(2) catch _ => null
+  [first ?? -1, second ?? -1]
+}

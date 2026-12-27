@@ -1,0 +1,16 @@
+error Unplugged() -> 409
+
+fn warm(degrees: int) -> bool {
+  if degrees < -50 { throw Unplugged() }
+  degrees > 15
+}
+
+fn sit(degrees: int) -> str {
+  require warm(degrees) else Conflict(message: "too cold")
+  "sitting"
+}
+
+pub fn outcome() -> [str] {
+  let told = (degrees: int) => sit(degrees) catch e => e.message
+  [told(20), told(5), told(-99)]
+}

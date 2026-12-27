@@ -1,0 +1,7 @@
+fn initials(first: str, last: str?) -> str {
+  require last != null else NotFound("last name")
+  let whole: str = last
+  "{first.take(1)}{whole.take(1)}{last.len()}"
+}
+
+pub fn outcome() -> [str] { [initials("Ada", "Lund"), initials("Bo", null) catch { NotFound(what) => what }] }

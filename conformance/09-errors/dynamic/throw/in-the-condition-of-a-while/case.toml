@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a condition that throws ends the loop after the turns that were made"
+rules = ["R-7.7-3", "R-9.2-2"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"turn0 turn1 turn2 3 3"' }

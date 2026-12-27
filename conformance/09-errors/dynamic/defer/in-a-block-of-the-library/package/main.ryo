@@ -1,0 +1,20 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+fn measure() -> int {
+  defer note("outer")
+  let got = trace("measure") {
+    defer note("inner")
+    note("work")
+    6
+  }
+  note("then")
+  got
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = measure()
+  "{seen.get()}{got}"
+}

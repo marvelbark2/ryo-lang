@@ -1,0 +1,5 @@
+fn doubled(word: str) -> str { "twice is {int.parse(word) * 2}" }
+
+ws "/gate" (conn: Socket<str, str>) with { public: true } {
+  conn.each { word => conn.send(doubled(word) catch { Invalid => "no number" }) }
+}

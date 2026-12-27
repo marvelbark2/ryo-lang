@@ -1,0 +1,15 @@
+table Step { name: str key }
+
+fn write(name: str) -> void { Step.insert({ name: name }) }
+
+fn attempt(names: [str]) -> str {
+  write("inside")
+  names[3]
+}
+
+post "/run" with { public: true } {
+  write("before")
+  let got = attempt(["a"]) catch _ => "caught"
+  write("after")
+  got
+}

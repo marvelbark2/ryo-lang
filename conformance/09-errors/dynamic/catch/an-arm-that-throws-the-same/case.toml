@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "a handler that throws what it was given passes the error on with its fields"
+rules = ["R-9.4-1", "R-9.2-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"Short 600 120"' }

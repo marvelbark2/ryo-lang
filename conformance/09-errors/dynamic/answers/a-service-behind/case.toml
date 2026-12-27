@@ -1,0 +1,11 @@
+kind = "script"
+title = "a failure of another service answers 502 and names the service, with its status if there was one"
+rules = ["R-9.2-T1-11", "R-13.6-T2-4", "R-13.6-T2-6"]
+
+[[step]]
+request = { method = "GET", target = "/tide/busy" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream","title":"upstream","status":502,"detail":"the harbour is busy","instance":"urn:ryo:request:{{*}}","service":"harbour","upstream_status":503}' } }
+
+[[step]]
+request = { method = "GET", target = "/tide/silent" }
+expect = { status = 502, body = { json = '{"type":"urn:ryo:error:upstream","title":"upstream","status":502,"instance":"urn:ryo:request:{{*}}","service":"harbour"}' } }

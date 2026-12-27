@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an arm for faults may throw an error, which goes on as errors do"
+rules = ["R-9.4-3", "R-9.2-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["novel","404 no such shelf"]' }

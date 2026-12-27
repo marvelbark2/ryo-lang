@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "an arm with break ends the loop around the catch and one with continue goes on to the next turn"
+rules = ["R-9.4-2", "R-7.7-4", "R-7.5-5"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '"took1 skip2 took3 took4 stop5 8"' }

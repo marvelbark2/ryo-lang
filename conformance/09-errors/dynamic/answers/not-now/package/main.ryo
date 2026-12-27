@@ -1,0 +1,5 @@
+get "/ferry/{wait}" (wait: str) with { public: true } {
+  if wait == "soon" { throw Unavailable(retry_after: 20s) }
+  if wait == "someday" { throw Unavailable() }
+  wait
+}

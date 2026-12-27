@@ -1,0 +1,11 @@
+kind = "script"
+title = "the fields of an error keep what they got from a row that is gone when the arm runs"
+rules = ["R-19.5-1", "R-9.4-2"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"7 kilos, 0 rows"' } }
+
+[[step]]
+expect_table = { table = "sack", rows = [] }

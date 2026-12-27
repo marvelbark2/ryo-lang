@@ -1,0 +1,5 @@
+post "/songs/{kind}" (kind: str) with { public: true } {
+  if kind == "long" { throw PayloadTooLarge(limit: 4096) }
+  if kind == "flac" { throw UnsupportedMediaType("audio/flac") }
+  kind
+}

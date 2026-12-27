@@ -1,0 +1,3 @@
+fn ring(pause: duration) -> str { throw TooManyRequests(retry_after: pause) }
+
+get "/bell/{ms}" (ms: int) with { public: true } { ring(1ms * ms) }

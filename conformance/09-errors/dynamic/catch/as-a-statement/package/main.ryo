@@ -1,0 +1,19 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Knotted() -> 409
+
+fn pull(rope: int) -> void {
+  note("pull{rope}")
+  if rope == 2 { throw Knotted() }
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  pull(1) catch { Knotted => note("cut") }
+  pull(2) catch { Knotted => note("cut") }
+  pull(2) catch _ => {}
+  note("end")
+  seen.get()
+}

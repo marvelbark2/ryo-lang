@@ -1,0 +1,13 @@
+client bell with { base: "https://bell.example" } {
+  fn ring(step: str) = put "/ring/{step}"
+}
+
+fn pick(xs: [int]) -> int { xs[4] }
+
+job chore() with { retries: 1, backoff: 30s } {
+  defer bell.ring("out")
+  bell.ring("start")
+  bell.ring("got{pick([1])}")
+}
+
+pub fn begin() -> void { chore.enqueue() }

@@ -1,0 +1,21 @@
+let seen = atom("")
+
+fn note(step: str) -> void { seen.update(s => "{s}{step} ") }
+
+error Jammed() -> 409
+
+fn feed(roll: str) -> int {
+  note(roll)
+  roll.len()
+}
+
+fn print(a: int, b: int, c: int) -> int {
+  note("print")
+  a + b + c
+}
+
+pub fn outcome() -> str {
+  seen.set("")
+  let got = print(feed("one"), throw Jammed(), feed("three")) catch { Jammed => -1 }
+  "{seen.get()}{got}"
+}

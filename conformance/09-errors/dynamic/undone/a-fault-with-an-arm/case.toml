@@ -1,0 +1,11 @@
+kind = "script"
+title = "a fault that an arm takes undoes the operand just as an error does"
+rules = ["R-19.5-1", "R-9.4-3"]
+needs = ["database"]
+
+[[step]]
+request = { method = "POST", target = "/run" }
+expect = { status = 200, body = { json = '"index"' } }
+
+[[step]]
+expect_table = { table = "step", rows = [{ name = "before" }, { name = "after" }] }

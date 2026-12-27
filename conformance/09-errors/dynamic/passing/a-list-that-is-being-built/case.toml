@@ -1,0 +1,10 @@
+kind = "vectors"
+title = "what a loop has put into a list is there after the error that ended the loop"
+rules = ["R-9.2-2", "R-7.7-1"]
+
+[vectors]
+subject = "outcome"
+
+[[vector]]
+name = "the outcome"
+returns = { json = '["bread","slice1","slice2","knife3","done"]' }

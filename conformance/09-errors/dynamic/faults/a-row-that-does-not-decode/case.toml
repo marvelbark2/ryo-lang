@@ -1,0 +1,9 @@
+kind = "accept"
+title = "a stored case unknown to the program makes the read a fault, which only an arm for faults takes"
+rules = ["R-9.3-T1-7", "R-24.5-1", "R-9.4-3"]
+needs = ["database"]
+
+[expect.tests]
+"a known case" = "pass"
+"an unknown case, with an arm for it" = "pass"
+"an unknown case, with a handler for errors" = { fault = "stored_data" }
