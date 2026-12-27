@@ -200,10 +200,13 @@ impl<'s> Keeping<'s> {
             self.write().await?;
         }
         let len = self.written + self.buffer.len() as u64;
-        self.buffer.shrink_to_fit();
         let place = match self.file {
             Some(file) => Place::File(file),
-            None => Place::Memory(Arc::new(self.buffer)),
+            None if self.buffer.capacity() == self.buffer.len() => {
+                Place::Memory(Arc::new(self.buffer))
+            }
+            // Copied for the reason that `Gathered::into_text` gives.
+            None => Place::Memory(Arc::new(self.buffer.as_slice().to_vec())),
         };
         Ok(Content::whole(place, len))
     }
@@ -249,12 +252,14 @@ mod tests {
                 rooms.insert(keeping.buffer.capacity());
             }
             assert!(rooms.len() <= 11 && rooms.iter().all(|room| *room <= MOST));
+            let (block, exact) = (keeping.buffer.as_ptr(), keeping.buffer.capacity() == len);
             let content = at_once(keeping.finish()).unwrap();
             assert_eq!(content.len(), len as u64);
             let Place::Memory(bytes) = content.place() else {
                 panic!("{content:?}");
             };
             assert_eq!((bytes.len(), bytes.capacity()), (len, len));
+            assert_eq!(bytes.as_ptr() == block, exact, "{len} bytes are moved");
         }
     }
 }

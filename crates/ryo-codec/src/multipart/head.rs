@@ -182,10 +182,9 @@ fn disposition(value: &str) -> Option<(String, Option<String>)> {
             continue;
         };
         // One that was put together has room to grow, which would stay with
-        // the name of the part for as long as the form does.
-        let mut value = value.into_owned();
-        value.shrink_to_fit();
-        if given.replace(value).is_some() {
+        // the name of the part for as long as the form does. So it is always
+        // copied (see `Gathered::into_text`).
+        if given.replace(String::from(&*value)).is_some() {
             return None;
         }
     }

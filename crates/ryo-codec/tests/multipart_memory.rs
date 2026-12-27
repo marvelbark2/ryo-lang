@@ -1,10 +1,12 @@
 //! The memory of a request while it reads its body. The memory measured is that
-//! of the process, so this is the only test here.
+//! of a process, so each case is one of its own: what one gave back would hide
+//! what the next one takes.
 
 #![forbid(unsafe_code)]
 
 mod multipart_support;
 
+use std::env;
 use std::process::Command;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -79,15 +81,56 @@ fn read_all(begin: String, times: usize, piece: impl Fn(usize) -> String, dir: &
 
 const HEAD: &str = "Content-Disposition: form-data; name=";
 
-/// From the least to the most, as the system remembers the most.
+/// Says to a process that this test began which case is its own.
+const CASE: &str = "RYO_MULTIPART_MEMORY_CASE";
+
+/// What a case does, and measures.
+type Run = fn(&Dir);
+
+const CASES: [(&str, Run); 5] = [
+    ("clients that wait", clients_that_wait),
+    ("a file", a_file),
+    ("the most files", the_most_files),
+    ("long names", long_names),
+    ("long texts", long_texts),
+];
+
 #[test]
 fn a_request_holds_its_buffer_and_its_texts() {
-    let dir = Dir::new("memory");
+    if let Ok(case) = env::var(CASE) {
+        let (_, run) = CASES.iter().find(|(name, _)| *name == case).unwrap();
+        return run(&Dir::new("memory"));
+    }
+    let this = env::current_exe().expect("a test knows its own path");
+    for (case, _) in CASES {
+        let out = Command::new(&this)
+            .args(["a_request_holds_its_buffer_and_its_texts", "--exact"])
+            .arg("--nocapture")
+            .env(CASE, case)
+            .output()
+            .expect("a test can run itself");
+        let told = String::from_utf8_lossy(&out.stdout);
+        let wrong = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{case}: {told}{wrong}");
+        let line = told.lines().find(|l| l.contains(MEASURED));
+        println!("{case}: {}", line.unwrap_or_else(|| panic!("{told}")));
+    }
+}
+
+/// What the line of a measure has in it.
+const MEASURED: &str = "bytes, of at most";
+
+#[track_caller]
+fn within(bytes: usize, most: usize) {
+    println!("{bytes} {MEASURED} {most}");
+    assert!(bytes < most);
+}
+
+/// A thousand that have sent one byte and then nothing.
+fn clients_that_wait(dir: &Dir) {
     let storage = dir.storage(Arc::new(AtOnce::default()), IN_MEMORY);
     let delimiter = delimiter();
-
-    // A thousand clients that have sent one byte and then nothing.
-    let (waiting, bytes) = grown(|| {
+    let (_waiting, bytes) = grown(|| {
         let mut all: Vec<_> = (0..1_000)
             .map(|_| {
                 let source = Script::new([Give::Chunk(b"-".to_vec()), Give::Hang]);
@@ -97,32 +140,53 @@ fn a_request_holds_its_buffer_and_its_texts() {
         assert!(all.iter_mut().all(|reading| reading.go().is_pending()));
         all
     });
-    assert!(bytes < 4 * MIB, "{bytes} bytes for 1,000 that wait");
-    drop(waiting);
+    within(bytes, 4 * MIB);
+}
 
-    // A file of 100 MiB, of which nothing stays.
+/// One of 100 MiB, of which nothing stays.
+fn a_file(dir: &Dir) {
     let begin = format!("--{BOUNDARY}\r\n{HEAD}a; filename=b\r\n\r\n");
     let block = "x".repeat(1 << 16);
-    let (form, bytes) = grown(|| read_all(begin, 1_600, |_| block.clone(), &dir));
+    let (form, bytes) = grown(|| read_all(begin, 1_600, |_| block.clone(), dir));
     assert!(form.body().len() > 100 * MIB as u64);
-    assert!(bytes < 4 * MIB, "{bytes} bytes for a file");
-    drop(form);
+    within(bytes, 4 * MIB);
+}
 
-    // As many files as there may be, each with nothing in it.
-    let part = |n: usize, more: &str| format!("\r\n--{BOUNDARY}\r\n{HEAD}\"{n}{more}\"\r\n\r\n");
-    let file = "\"; filename=\"b";
-    let (form, bytes) = grown(|| read_all(String::new(), MAX_PAIRS, |n| part(n, file), &dir));
+/// As many as there may be, each with nothing in it.
+fn the_most_files(dir: &Dir) {
+    let part = |n| format!("\r\n--{BOUNDARY}\r\n{HEAD}\"{n}\"; filename=\"b\"\r\n\r\n");
+    let (form, bytes) = grown(|| read_all(String::new(), MAX_PAIRS, part, dir));
     assert_eq!(form.pairs().len(), MAX_PAIRS);
-    assert!(bytes < 8 * MIB, "{bytes} bytes for the most files");
-    drop(form);
+    within(bytes, 8 * MIB);
+}
 
-    // Names that are as long together as all texts may be. What the client has
-    // written for a quote is twice as long as the quote. Put together in steps
-    // that double, such a name has just outgrown 2 KiB and has room for 4.
+/// What a form may take whose names and texts are as long as they may be. The
+/// blocks of an allocator are up to a quarter larger than what is in them, but
+/// not twice as large.
+const TEXTS: usize = MAX_TEXT + 6 * MIB;
+
+/// Names that are as long together as all texts may be. What the client has
+/// written for a quote is twice as long as the quote. Put together in steps
+/// that double, such a name has just outgrown 2 KiB and has room for 4.
+fn long_names(dir: &Dir) {
     let quotes = "\\\"".repeat(2_050);
     let times = MAX_TEXT / 2_054;
-    let part = |n: usize| format!("\r\n--{BOUNDARY}\r\n{HEAD}\"{quotes}{n}\"\r\n\r\n");
-    let (form, bytes) = grown(|| read_all(String::new(), times, part, &dir));
+    let part = |n| format!("\r\n--{BOUNDARY}\r\n{HEAD}\"{quotes}{n}\"\r\n\r\n");
+    let (form, bytes) = grown(|| read_all(String::new(), times, part, dir));
     assert_eq!(form.pairs().len(), times);
-    assert!(bytes < MAX_TEXT + 4 * MIB, "{bytes} bytes for long names");
+    within(bytes, TEXTS);
+}
+
+/// The same for texts: each comes in two pieces, and the second one does not
+/// fit where the first one is.
+fn long_texts(dir: &Dir) {
+    let (first, second) = ("x".repeat(2_048), "y".repeat(8));
+    let times = MAX_TEXT / 2_060;
+    let piece = |n: usize| match n % 2 {
+        0 => format!("\r\n--{BOUNDARY}\r\n{HEAD}{}\r\n\r\n{first}", n / 2),
+        _ => second.clone(),
+    };
+    let (form, bytes) = grown(|| read_all(String::new(), 2 * times, piece, dir));
+    assert_eq!(form.pairs().len(), times);
+    within(bytes, TEXTS);
 }

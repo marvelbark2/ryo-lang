@@ -87,10 +87,15 @@ impl Gathered {
         self.held = 0;
     }
 
-    /// The text, without room that it does not need.
-    pub(super) fn into_text(mut self) -> String {
-        self.text.shrink_to_fit();
-        self.text
+    /// The text, in memory of its own size.
+    pub(super) fn into_text(self) -> String {
+        match self.text.capacity() == self.text.len() {
+            true => self.text,
+            // Not `shrink_to_fit`: many allocators leave a block as it is
+            // unless more than half of it is given back. A text that has just
+            // outgrown its room would keep twice its length.
+            false => self.text.as_str().to_owned(),
+        }
     }
 }
 
@@ -146,7 +151,10 @@ mod tests {
             gathered.push(b"a").unwrap();
         }
         assert!(gathered.room() > 1_000);
-        assert_eq!(gathered.into_text().capacity(), 1_000);
+        let before = gathered.text().as_ptr();
+        let text = gathered.into_text();
+        assert_eq!(text.capacity(), 1_000);
+        assert_ne!(text.as_ptr(), before, "the same block");
     }
 
     #[test]
