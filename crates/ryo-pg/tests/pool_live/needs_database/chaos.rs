@@ -101,6 +101,10 @@ async fn transaction(
     let mut lease = match db.lease(deadline).await {
         Ok(lease) => lease,
         Err(AcquireError::DeadlinePassed) => return Some(false),
+        // The victim may be a connection that is still being opened.
+        Err(AcquireError::Failed(error)) if error.kind() == ErrorKind::ConnectionLost => {
+            return Some(false);
+        }
         Err(other) => panic!("{other:?}"),
     };
     let (insert, params) = bigints(&format!("INSERT INTO {table} VALUES ($1)"), &[id]);
