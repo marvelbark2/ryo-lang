@@ -89,8 +89,8 @@ fn wrong_runs(case: &Case) -> Vec<String> {
 #[test]
 fn programs_do_what_they_say() {
     let all = programs::all();
-    // Miri has time for one of six.
-    let share = if cfg!(miri) { 6 } else { 1 };
+    // Miri has time for one of twenty.
+    let share = if cfg!(miri) { 20 } else { 1 };
     let of_each = |case: &Case| {
         let wrong = std::panic::catch_unwind(|| wrong_runs(case));
         wrong.unwrap_or_else(|_| vec![format!("{} panics", case.name)])

@@ -2,6 +2,8 @@
 //! them. What stands here for a statement, an event, a job or a message is a
 //! native that records one thing.
 
+use std::sync::LazyLock;
+
 use ryo_ir::image::Image;
 use ryo_rt::abi::testing::{EffectEvent, MarkOp, TestEnd};
 use ryo_rt::abi::{Fault, FaultKind};
@@ -122,9 +124,11 @@ fn around() -> int { { let own = caught(3) own + 1 } catch { Fault(name) => { lo
 fn around_failed() -> int { caught(1) catch { Fault(name) => { log.info(name) 9 } } }
 "#;
 
+/// Lowered once for all tests: under Miri that takes far longer than the runs.
+static MARKS: LazyLock<Image> = LazyLock::new(|| image_of("marks", TEXT));
+
 fn case(name: &str, end: &str, events: &[&str], open: usize) {
-    let image = image_of("marks", TEXT);
-    let (out, seen, left) = with_marks(&image, name, &Setup::default());
+    let (out, seen, left) = with_marks(&MARKS, name, &Setup::default());
     assert_eq!((&*out.end, left), (end, open), "{name}: {seen:?}");
     assert_eq!(seen, events, "{name}");
 }
@@ -187,7 +191,6 @@ fn a_mark_that_a_return_leaves_is_released_first() {
 /// or after a wait.
 #[test]
 fn a_mark_that_fails_is_no_failure_of_the_operand() {
-    let image = image_of("marks", TEXT);
     let failed = "fault stored_data";
     let gone = "error Gone at risky:6:14, caught:11:2";
     let (mark, kept, back) = ("mark 1", "kept", "back to 1, 1 gone");
@@ -252,7 +255,7 @@ fn a_mark_that_fails_is_no_failure_of_the_operand() {
                 marks: Some(marks),
                 ..Setup::default()
             };
-            let (out, seen, _) = with_marks(&image, name, &setup);
+            let (out, seen, _) = with_marks(&MARKS, name, &setup);
             let what = format!("{name}, {op:?}, late: {late}");
             assert_eq!(out.end, end, "{what}: {seen:?}");
             assert_eq!(seen, events, "{what}");

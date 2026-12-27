@@ -144,7 +144,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [ryo-rt, ryo-vm, ryo-vm-long]
+        part: [ryo-rt, ryo-vm, ryo-vm-long, ryo-vm-programs, ryo-vm-marks]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-rust

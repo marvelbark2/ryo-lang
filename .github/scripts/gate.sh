@@ -321,19 +321,35 @@ unsafe_sites() {
   fi
 }
 
-# The crates whose tests run under Miri, ryo-vm in two parts of about the same
-# length: together they took more than the two hours that a job has.
-MIRI_PARTS=(ryo-rt ryo-vm ryo-vm-long)
+# The crates whose tests run under Miri, ryo-vm in parts that are each meant to
+# take less than two of the three hours that a job has.
+MIRI_PARTS=(ryo-rt ryo-vm ryo-vm-long ryo-vm-programs ryo-vm-marks)
 
-# The tests of the part ryo-vm-long. The part ryo-vm skips these names and no
-# others, so that each test runs in one of the two, whatever it is called.
+# The tests of the last three parts. The part ryo-vm skips these names and no
+# others, so that each test runs in one of the four, whatever it is called.
 MIRI_LONG=(
   cases::every_case_gives_what_it_says
   drawn::functions_do_what_their_instructions_say
   links::a_native_fits_only_what_is_said_of_it
-  model::drawn_programs_do_what_the_model_does
-  cases::programs_do_what_they_say
   updates::an_update_changes_all_or_nothing
+)
+MIRI_PROGRAMS=(
+  cases::programs_do_what_they_say
+  model::drawn_programs_do_what_the_model_does
+)
+# What runs one lowered program is together, for it is lowered once for all.
+MIRI_MARKS=(
+  savepoints::a_lambda_made_elsewhere_may_send
+  savepoints::a_mark_is_released_where_nothing_fails
+  savepoints::a_mark_is_rolled_back_to_before_the_arms
+  savepoints::a_mark_that_a_return_leaves_is_released_first
+  savepoints::a_mark_that_fails_is_no_failure_of_the_operand
+  savepoints::a_mark_that_is_left_is_released
+  savepoints::only_what_may_send_has_a_mark
+  savepoints::what_no_arm_takes_leaves_the_mark
+  signals::a_branch_that_is_cancelled_runs_what_it_has_registered
+  signals::a_signal_goes_on_before_all_else
+  signals::no_arm_takes_a_signal
 )
 
 # The test programs of the cargo test log $1 that ended in the middle, one in a
@@ -439,7 +455,9 @@ job_miri() {
       *) die "miri has no part '$part'; there are: ${MIRI_PARTS[*]}" ;;
     esac
   done
-  for name in "${MIRI_LONG[@]}"; do skipped+=(--skip "$name"); done
+  for name in "${MIRI_LONG[@]}" "${MIRI_PROGRAMS[@]}" "${MIRI_MARKS[@]}"; do
+    skipped+=(--skip "$name")
+  done
   need rustup "https://rustup.rs"
   if ! rustup run "$tc" cargo miri --version >/dev/null 2>&1; then
     die "Miri is not available for toolchain '$tc' (rustup toolchain install $tc --component miri,rust-src). The job did not run; this is a failure, never a pass."
@@ -451,6 +469,8 @@ job_miri() {
     case "$part" in
       ryo-vm) miri_crate "$tc" ryo-vm "${skipped[@]}" ;;
       ryo-vm-long) miri_crate "$tc" ryo-vm "${MIRI_LONG[@]}" ;;
+      ryo-vm-programs) miri_crate "$tc" ryo-vm "${MIRI_PROGRAMS[@]}" ;;
+      ryo-vm-marks) miri_crate "$tc" ryo-vm "${MIRI_MARKS[@]}" ;;
       *) miri_crate "$tc" "$part" ;;
     esac || failed="$failed $part"
   done

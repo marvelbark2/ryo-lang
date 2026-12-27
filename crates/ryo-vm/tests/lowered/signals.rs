@@ -1,6 +1,9 @@
 //! Signals, and what runs while they unwind (§9.6): each row of failures in
 //! deferred code that has one, by a timeout and by a mark that ends with one.
 
+use std::sync::LazyLock;
+
+use ryo_ir::image::Image;
 use ryo_rt::abi::SignalKind;
 use ryo_rt::abi::testing::MarkOp;
 
@@ -130,6 +133,9 @@ fn cancelled() -> int {
 }
 "#;
 
+/// Lowered once for all tests: under Miri that takes far longer than the runs.
+static IMAGE: LazyLock<Image> = LazyLock::new(|| image_of("signals", TEXT));
+
 fn by_timeout() -> Setup {
     Setup {
         timeout: Some(ms(50)),
@@ -139,7 +145,6 @@ fn by_timeout() -> Setup {
 
 #[test]
 fn a_signal_goes_on_before_all_else() {
-    let image = image_of("signals", TEXT);
     let gone = "error Gone at failing:4:46";
     let late = "error Late at";
     // The function, what it says, and what is logged, in order.
@@ -193,9 +198,13 @@ fn a_signal_goes_on_before_all_else() {
         (by_mark(MarkEnd::LateSignal(op, kind)), "signal Retry"),
     ];
     let mut wrong = Vec::new();
-    for (name, said, logged) in all {
-        for (setup, end) in &setups {
-            let (out, _, _) = with_marks(&image, name, setup);
+    for (row, (name, said, logged)) in all.into_iter().enumerate() {
+        for (column, (setup, end)) in setups.iter().enumerate() {
+            // Miri has time for each function once and for each setup some times.
+            if cfg!(miri) && (row + column) % setups.len() != 0 {
+                continue;
+            }
+            let (out, _, _) = with_marks(&IMAGE, name, setup);
             let mut both = out.logged.iter().zip(logged);
             let is_logged = out.logged.len() == logged.len()
                 && both.all(|(own, wanted)| own.starts_with(wanted));
@@ -209,8 +218,7 @@ fn a_signal_goes_on_before_all_else() {
 
 #[test]
 fn no_arm_takes_a_signal() {
-    let image = image_of("signals", TEXT);
-    let (out, seen, open) = with_marks(&image, "passes_all", &by_timeout());
+    let (out, seen, open) = with_marks(&IMAGE, "passes_all", &by_timeout());
     assert_eq!(
         (&*out.end, &*out.said),
         ("signal Deadline", &["a".to_owned()][..])
@@ -225,8 +233,7 @@ fn no_arm_takes_a_signal() {
 /// The other branch has failed while this one waits, in an operand with a mark.
 #[test]
 fn a_branch_that_is_cancelled_runs_what_it_has_registered() {
-    let image = image_of("signals", TEXT);
-    let (out, seen, open) = with_marks(&image, "cancelled", &Setup::default());
+    let (out, seen, open) = with_marks(&IMAGE, "cancelled", &Setup::default());
     assert_eq!(out.end, "7", "{out:?}");
     assert_eq!(out.said, ["b", "20", "20", "10", "10", "last"]);
     let [logged] = &out.logged[..] else {

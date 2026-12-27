@@ -51,11 +51,11 @@ use crate::on_task::{Out, RECORDS, Setup, World};
 use crate::programs;
 
 /// Where the numbers of the first program begin; each other one has the next
-/// seed.
-const SEED: u64 = 20_261_226;
+/// seed. Miri begins with a program that cancels a branch and is short.
+const SEED: u64 = if cfg!(miri) { 20_261_228 } else { 20_261_226 };
 /// How many programs are drawn: in a debug build, less than a minute's worth. Miri
 /// has time for a few.
-const CASES: u64 = if cfg!(miri) { 3 } else { 300 };
+const CASES: u64 = if cfg!(miri) { 2 } else { 300 };
 /// How many stalls the end of a turn has the time for: more than one can have.
 const GRACE: u32 = 1_000_000;
 /// For how many seconds a program is made smaller.
