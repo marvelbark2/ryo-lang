@@ -1,0 +1,7 @@
+# The mistake is at 3:74: the expression in the hole, a list of texts.
+kind = "reject"
+title = "a hole in an address does not hold a list for the rest of the path"
+rules = ["R-7.11-2", "R-13.5-2", "R-12.2-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

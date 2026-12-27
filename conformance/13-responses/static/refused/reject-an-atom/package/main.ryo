@@ -1,0 +1,3 @@
+let flown = atom(0)
+
+get "/flown" with { public: true } { flown }

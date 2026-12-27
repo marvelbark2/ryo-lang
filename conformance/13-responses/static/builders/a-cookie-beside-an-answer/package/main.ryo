@@ -1,0 +1,4 @@
+post "/colour" (colour: str) with { public: true } {
+  cookies.set("colour", colour, max_age: 30d, same_site: .strict)
+  { colour }
+}

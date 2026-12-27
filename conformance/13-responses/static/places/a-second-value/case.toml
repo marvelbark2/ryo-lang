@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an address may stand in for a missing one"
+rules = ["R-13.5-2", "R-13.5-3", "R-5.12-1"]
+issues = ["SFI-300"]

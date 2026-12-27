@@ -1,0 +1,7 @@
+# The mistake is at 2:49: the second branch, a number beside a text.
+kind = "reject"
+title = "a name cannot hold two types that a route could answer with one by one"
+rules = ["R-5.11-T2-8", "R-13.1-5", "R-7.5-3"]
+
+[expect]
+rejected_by = ["R-5.11-T2-8"]

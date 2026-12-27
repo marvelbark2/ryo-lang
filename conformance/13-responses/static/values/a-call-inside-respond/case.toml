@@ -1,0 +1,3 @@
+kind = "accept"
+title = "respond takes what a function gives"
+rules = ["R-13.2-T1-1", "R-13.1-T1-6"]

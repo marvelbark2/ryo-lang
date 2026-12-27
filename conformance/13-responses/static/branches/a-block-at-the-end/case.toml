@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a block that ends a route passes the end on to its last line"
+rules = ["R-13.1-P1", "R-13.1-5", "R-7.5-1"]

@@ -1,0 +1,3 @@
+get "/stamps/{n}" (n: int) with { public: true } { n }
+
+post "/stamps" with { public: true } { created(location: "/stamps/1", value: from_hex("00ff")) }

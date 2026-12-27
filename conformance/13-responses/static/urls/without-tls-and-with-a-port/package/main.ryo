@@ -1,0 +1,3 @@
+fn shop() -> Url { "http://kites.test:8080/shop" }
+
+get "/shop" with { public: true } { redirect(shop()) }

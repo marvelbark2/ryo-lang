@@ -1,0 +1,3 @@
+kind = "accept"
+title = "one branch may answer with data and the other with nothing"
+rules = ["R-13.1-5", "R-13.1-T1-2", "R-13.1-T1-6"]

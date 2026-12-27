@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a hole may stand in a text for a path once the text has its slash and its word in front"
+rules = ["R-13.5-2", "R-13.5-3"]

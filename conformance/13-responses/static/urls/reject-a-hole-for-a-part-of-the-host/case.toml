@@ -1,0 +1,7 @@
+# The mistake is at 1:58: the literal, whose host begins with a hole.
+kind = "reject"
+title = "a part of the host of a Url cannot be a hole"
+rules = ["R-13.5-4"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

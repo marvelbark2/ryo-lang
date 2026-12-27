@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a match that ends a branch passes the end of the route on to its arms"
+rules = ["R-13.1-5", "R-13.1-P1"]

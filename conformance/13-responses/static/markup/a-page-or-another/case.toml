@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a page in both branches of an if is an answer"
+rules = ["R-13.1-T1-3", "R-7.5-3"]

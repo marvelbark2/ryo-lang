@@ -1,0 +1,4 @@
+get "/kites/new" with { public: true } { "a new kite" }
+get "/kites/{kite}" (kite: str) with { public: true } { kite }
+
+post "/kites" (kite: str) with { public: true } { redirect("/kites/{kite}") }

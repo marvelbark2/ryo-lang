@@ -1,0 +1,1 @@
+get "/kites" with { public: true } { [cookies.get("first"), cookies.get("second")] }

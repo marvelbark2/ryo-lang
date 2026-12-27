@@ -1,0 +1,3 @@
+get "/stamps" with { public: true } {
+  download(stream(bytes) { out => out.send(from_hex("00ff")) }, "image/png", filename: "stamps.png")
+}

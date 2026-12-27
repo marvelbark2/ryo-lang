@@ -1,0 +1,7 @@
+# The mistake is at 3:75: the expression in the hole, a secret.
+kind = "reject"
+title = "a hole in the query of an address does not hold a secret"
+rules = ["R-6.9-3", "R-13.5-2", "R-7.11-2"]
+
+[expect]
+rejected_by = ["R-6.9-3"]

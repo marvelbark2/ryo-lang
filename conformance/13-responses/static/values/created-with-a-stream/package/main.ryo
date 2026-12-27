@@ -1,0 +1,5 @@
+fn steps() -> stream<str> {
+  stream(str) { out => out.send("cut") }
+}
+
+post "/kites" with { public: true } { created(steps()) }

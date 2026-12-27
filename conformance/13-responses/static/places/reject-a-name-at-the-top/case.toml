@@ -1,0 +1,7 @@
+# The mistake is at 1:19: the address in the top-level let.
+kind = "reject"
+title = "an address is checked under a name that belongs to the whole program"
+rules = ["R-13.5-3", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

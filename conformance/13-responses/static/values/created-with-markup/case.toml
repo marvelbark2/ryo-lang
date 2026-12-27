@@ -1,0 +1,3 @@
+kind = "accept"
+title = "created takes markup"
+rules = ["R-13.2-T1-2", "R-13.1-T1-3"]

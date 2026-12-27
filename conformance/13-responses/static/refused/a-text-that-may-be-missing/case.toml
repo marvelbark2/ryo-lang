@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a record is an answer if one of its texts may be left out"
+rules = ["R-13.1-T1-6", "R-24.3-T1-9"]

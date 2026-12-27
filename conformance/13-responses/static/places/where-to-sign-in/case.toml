@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an error may carry the address of the page for signing in"
+rules = ["R-13.5-3", "R-9.2-T1-2"]

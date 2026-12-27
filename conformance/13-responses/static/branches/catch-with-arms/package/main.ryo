@@ -1,0 +1,13 @@
+error Torn(at: int) -> 409
+
+fn fly(n: int) -> int {
+  if n > 9 { throw Torn(at: n) }
+  n
+}
+
+get "/fly" (n: int) with { public: true } {
+  fly(n) catch {
+    Torn(at) => text("torn at {at}", status: 409),
+    _ => no_content()
+  }
+}

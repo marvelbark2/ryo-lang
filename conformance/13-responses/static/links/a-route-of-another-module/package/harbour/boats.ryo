@@ -1,0 +1,1 @@
+get "/boats" with { public: true } { "two boats" }

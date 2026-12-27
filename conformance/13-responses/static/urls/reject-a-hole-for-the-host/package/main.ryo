@@ -1,0 +1,1 @@
+get "/shop" (host: str) with { public: true } { redirect("https://{host}/items") }

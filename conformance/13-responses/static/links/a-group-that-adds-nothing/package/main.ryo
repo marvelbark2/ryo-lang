@@ -1,0 +1,4 @@
+group "/" with { public: true } {
+  get "/kites" { "three kites" }
+  post "/kites" { redirect("/kites") }
+}

@@ -1,0 +1,69 @@
+# Area RSP: what becomes a response, and the paths and addresses in a program
+# (§6.1(3), §13.1, §13.5), as checked by `ryo_sema::web::results` and
+# `ryo_sema::web::links` (task T-WB-03).
+
+[[code]]
+id = "RSP0001"
+rule = "R-13.1-1"
+severity = "error"
+title = "an answer that may be `null`"
+
+[[code]]
+id = "RSP0002"
+rule = "R-13.1-2"
+severity = "error"
+title = "`bytes` as an answer"
+
+[[code]]
+id = "RSP0003"
+rule = "R-6.1-3"
+severity = "error"
+title = "a `secret` or a password in an answer"
+
+[[code]]
+id = "RSP0004"
+rule = "R-6.1-3"
+severity = "error"
+title = "a row in an answer"
+
+[[code]]
+id = "RSP0005"
+rule = "R-13.1-2"
+severity = "error"
+title = "something in an answer that is no data"
+
+[[code]]
+id = "RSP0006"
+rule = "R-13.1-2"
+severity = "error"
+title = "a map in an answer whose keys are no names in JSON"
+
+[[code]]
+id = "RSP0007"
+rule = "R-13.1-2"
+severity = "error"
+title = "a `Form` in an answer"
+
+[[code]]
+id = "RSP0008"
+rule = "R-13.5-3"
+severity = "error"
+title = "a path in the program that leads nowhere"
+
+[[code]]
+id = "RSP0009"
+rule = "R-13.5-4"
+severity = "error"
+title = "an address that begins with none of the schemes"
+
+[[code]]
+id = "RSP0010"
+rule = "R-13.5-4"
+severity = "error"
+title = "an address with no host, or with nothing behind its scheme"
+
+[[code]]
+id = "RSP0011"
+rule = "R-13.5-4"
+severity = "error"
+title = "a value in the host of an address"

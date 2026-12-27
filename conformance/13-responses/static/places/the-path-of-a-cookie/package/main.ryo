@@ -1,0 +1,4 @@
+get "/kites" with { public: true } {
+  cookies.set("colour", "red", path: "/no/route/has/this")
+  "three kites"
+}

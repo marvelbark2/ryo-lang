@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an address on one host may lead to a path that only another host has"
+rules = ["R-13.5-3", "R-12.2-7"]
+issues = ["SFI-602"]

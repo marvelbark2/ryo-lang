@@ -1,0 +1,5 @@
+get "/gusts" with { public: true } {
+  stream(html) { out =>
+    for n in 1..3 { out.send(<li>gust {n}</li>) }
+  }
+}

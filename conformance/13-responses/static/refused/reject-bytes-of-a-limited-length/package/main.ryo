@@ -1,0 +1,3 @@
+fn short() -> bytes(..4) { from_hex("00ff") }
+
+get "/stamp" with { public: true } { short() }

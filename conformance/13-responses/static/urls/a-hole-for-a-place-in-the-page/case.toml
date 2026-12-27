@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a hole in a Url may name the place in the page"
+rules = ["R-13.5-4"]

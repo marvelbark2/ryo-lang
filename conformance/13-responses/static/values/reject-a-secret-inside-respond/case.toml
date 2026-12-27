@@ -1,0 +1,7 @@
+# The mistake is at 1:61: the value, a secret.
+kind = "reject"
+title = "respond does not take a secret"
+rules = ["R-6.1-3", "R-13.1-2", "R-13.2-T1-1"]
+
+[expect]
+rejected_by = ["R-6.1-3"]

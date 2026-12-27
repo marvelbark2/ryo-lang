@@ -1,0 +1,7 @@
+let gusts = broadcast(int)
+
+get "/gusts" with { public: true } {
+  let live = gusts.subscribe()
+  log.info("one more reader")
+  live
+}

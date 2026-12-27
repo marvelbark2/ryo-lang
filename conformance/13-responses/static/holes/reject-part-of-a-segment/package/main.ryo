@@ -1,0 +1,3 @@
+get "/kites/{name}" (name: str) with { public: true } { name }
+
+post "/kites" (n: int) with { public: true } { redirect("/kites/kite-{n}") }

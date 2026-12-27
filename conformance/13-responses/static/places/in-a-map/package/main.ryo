@@ -1,0 +1,3 @@
+fn menu() -> map<str, Path> { ["/no": "/kites"] }
+
+get "/kites" with { public: true } { menu() }

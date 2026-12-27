@@ -1,0 +1,8 @@
+# The mistake is at 1:45: the function, which wants an address of either kind and is given a text.
+kind = "reject"
+title = "a redirect does not take a text that came in"
+rules = ["R-4.6-3", "R-13.2-T1-4", "R-13.2-T1-5", "R-13.5-5"]
+issues = ["SFI-435"]
+
+[expect]
+rejected_by = ["R-4.6-3"]

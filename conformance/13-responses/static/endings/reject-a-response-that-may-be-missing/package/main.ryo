@@ -1,0 +1,3 @@
+get "/wind" (force: int) with { public: true } {
+  if force > 6 { redirect("https://kites.test/storm") }
+}

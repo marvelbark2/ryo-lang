@@ -1,0 +1,8 @@
+# The mistake is at 3:55: the address behind the equality signs.
+kind = "reject"
+title = "an address that is only compared with a path is checked as well"
+rules = ["R-13.5-3", "R-13.5-2"]
+issues = ["SFI-300"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

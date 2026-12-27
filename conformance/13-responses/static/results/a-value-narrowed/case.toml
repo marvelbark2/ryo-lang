@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a name that was tested for null is an answer"
+rules = ["R-13.1-1", "R-5.12-T1-2"]

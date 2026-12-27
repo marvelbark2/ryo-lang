@@ -1,0 +1,7 @@
+# The mistake is at 3:47: the value of the attribute of the tag.
+kind = "reject"
+title = "an address given to a component is checked where the component is used"
+rules = ["R-13.5-3", "R-14.5-2", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

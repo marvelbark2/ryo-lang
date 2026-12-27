@@ -1,0 +1,1 @@
+get "/shop" (town: str) with { public: true } { redirect("https://{town}.kites.test/items") }

@@ -1,0 +1,3 @@
+get "/forget" (name: str) with { public: true } {
+  if name == "" { no_content() } else { cookies.clear(name) }
+}

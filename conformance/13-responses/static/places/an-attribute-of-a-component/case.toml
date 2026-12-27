@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the parameter of a component says whether an attribute is an address"
+rules = ["R-14.5-2", "R-13.5-2", "R-13.5-3"]

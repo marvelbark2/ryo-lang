@@ -1,0 +1,3 @@
+kind = "accept"
+title = "slashes behind the question mark are no parts of the path"
+rules = ["R-13.5-3"]

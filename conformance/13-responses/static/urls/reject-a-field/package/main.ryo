@@ -1,0 +1,5 @@
+type Shop { name: str, site: Url }
+
+fn shop() -> Shop { { name: "kites.test", site: "kites.test" } }
+
+get "/shop" with { public: true } { shop() }

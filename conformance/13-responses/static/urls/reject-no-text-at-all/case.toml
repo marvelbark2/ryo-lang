@@ -1,0 +1,7 @@
+# The mistake is at 3:48: the literal, which is empty.
+kind = "reject"
+title = "an empty text is no address"
+rules = ["R-13.5-4"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

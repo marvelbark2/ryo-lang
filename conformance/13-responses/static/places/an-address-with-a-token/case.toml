@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a signed address is made of one that a route has"
+rules = ["R-26.9-T1-4", "R-13.5-3", "R-12.9-5"]

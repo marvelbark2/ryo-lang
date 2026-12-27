@@ -1,0 +1,7 @@
+# The mistake is at 4:20: the text, which begins with a hole and not with a slash.
+kind = "reject"
+title = "a text for a path cannot begin with a hole"
+rules = ["R-13.5-2", "R-13.5-5"]
+
+[expect]
+rejected_by = ["R-13.5-2"]

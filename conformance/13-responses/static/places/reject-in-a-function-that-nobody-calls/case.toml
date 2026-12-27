@@ -1,0 +1,7 @@
+# The mistake is at 1:22: the result of the function.
+kind = "reject"
+title = "an address is checked in a function that is never used"
+rules = ["R-13.5-3", "R-13.5-2", "R-5.10-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

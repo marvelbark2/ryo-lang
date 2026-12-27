@@ -1,0 +1,7 @@
+# The mistake is at 5:60: the body of the lambda.
+kind = "reject"
+title = "an address that a lambda gives is checked"
+rules = ["R-13.5-3", "R-13.5-2", "R-8.2-3"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

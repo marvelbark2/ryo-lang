@@ -1,0 +1,7 @@
+# The mistake is at 1:21: the default, though every call gives another path.
+kind = "reject"
+title = "an address that is the default of a parameter is checked"
+rules = ["R-13.5-3", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

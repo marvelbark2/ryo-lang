@@ -1,0 +1,7 @@
+# The mistake is at 4:68: the address; the first route has a word in the third place, the second one in the second.
+kind = "reject"
+title = "two holes are refused if each has its parameter in another route"
+rules = ["R-13.5-3", "R-12.2-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

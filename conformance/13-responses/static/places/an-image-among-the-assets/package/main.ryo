@@ -1,0 +1,1 @@
+get "/kite" with { public: true } { <img src="/assets/kite.svg" alt="a kite" /> }

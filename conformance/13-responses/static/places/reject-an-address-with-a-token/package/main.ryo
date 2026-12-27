@@ -1,0 +1,3 @@
+get "/gate" (pass: LinkToken) { "open" }
+
+get "/invitation" with { public: true } { { link: signed_link("/gates", ttl: 2h) } }

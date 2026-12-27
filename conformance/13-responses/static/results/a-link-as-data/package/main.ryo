@@ -1,0 +1,4 @@
+fn there() -> Path { "/there" }
+
+get "/there" with { public: true } { "you are there" }
+get "/where" with { public: true } { there() }

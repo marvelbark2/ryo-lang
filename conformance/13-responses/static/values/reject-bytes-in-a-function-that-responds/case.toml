@@ -1,0 +1,7 @@
+# The mistake is at 1:34: the argument, in a function and not in a route.
+kind = "reject"
+title = "respond does not take bytes in a function either"
+rules = ["R-13.1-2", "R-13.2-T1-1"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

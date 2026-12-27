@@ -1,0 +1,8 @@
+# The mistake is at 2:3: the whole if, whose type is markup or null.
+kind = "reject"
+title = "a page in an if without else is no answer for the other case"
+rules = ["R-13.1-1", "R-7.5-4", "R-13.1-T1-3", "R-14.4-3"]
+issues = ["SFI-476"]
+
+[expect]
+rejected_by = ["R-13.1-1"]

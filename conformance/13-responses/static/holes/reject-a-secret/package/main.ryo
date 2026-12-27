@@ -1,0 +1,3 @@
+get "/locks" (pin: secret) with { public: true } { "open" }
+
+post "/locks" (pin: secret) with { public: true } { redirect("/locks?pin={pin}") }

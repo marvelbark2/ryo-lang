@@ -1,0 +1,7 @@
+# The mistake is at 2:58: the value of the attribute of the button.
+kind = "reject"
+title = "the target of a single button is checked like that of its form"
+rules = ["R-13.5-3", "R-14.3-T2-1", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

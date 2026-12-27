@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route may have a body with nothing in it"
+rules = ["R-13.1-T1-2", "R-7.5-1"]

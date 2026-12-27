@@ -1,0 +1,5 @@
+enum Colour { red, blue }
+
+get "/kites/{colour}" (colour: Colour) with { public: true } { colour }
+
+post "/kites" (colour: Colour) with { public: true } { redirect("/kites/{colour}") }

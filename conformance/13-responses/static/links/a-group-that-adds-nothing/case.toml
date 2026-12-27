@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a group whose path is a slash adds nothing to an address"
+rules = ["R-13.5-3", "R-12.2-1"]
+issues = ["SFI-386"]

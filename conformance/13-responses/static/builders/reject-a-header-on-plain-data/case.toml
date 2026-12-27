@@ -1,0 +1,8 @@
+# The mistake is at 3:3: what stands in front of the dot, a record where a response is wanted.
+kind = "reject"
+title = "a header cannot be added to data that is not yet a response"
+rules = ["R-4.6-3", "R-13.2-T1-11", "R-13.1-P1"]
+issues = ["SFI-435"]
+
+[expect]
+rejected_by = ["R-4.6-3"]

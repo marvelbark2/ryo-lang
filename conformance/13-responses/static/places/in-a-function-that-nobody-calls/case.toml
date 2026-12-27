@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function that is never used may give an address that a route has"
+rules = ["R-13.5-2", "R-13.5-3", "R-5.10-1"]

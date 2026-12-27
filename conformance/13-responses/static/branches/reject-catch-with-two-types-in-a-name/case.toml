@@ -1,0 +1,7 @@
+# The mistake is at 9:34: what stands in for the number, a text.
+kind = "reject"
+title = "a catch in the middle of a route needs one type for both of its sides"
+rules = ["R-5.11-T2-8", "R-9.4-4", "R-13.1-5"]
+
+[expect]
+rejected_by = ["R-5.11-T2-8"]

@@ -1,0 +1,1 @@
+get "/kites" with { public: true } { <main><h1>Kites</h1></main> }

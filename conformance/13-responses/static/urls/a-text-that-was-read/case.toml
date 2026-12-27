@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a text becomes a Url when it is read as one"
+rules = ["R-13.5-5", "R-13.5-4"]

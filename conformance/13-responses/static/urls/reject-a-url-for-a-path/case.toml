@@ -1,0 +1,7 @@
+# The mistake is at 3:73: the literal, a whole Url for a parameter of type Path.
+kind = "reject"
+title = "a Url is refused for a parameter of type Path"
+rules = ["R-13.5-2", "R-13.2-T1-2"]
+
+[expect]
+rejected_by = ["R-13.5-2"]

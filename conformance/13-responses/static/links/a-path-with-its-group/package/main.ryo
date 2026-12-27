@@ -1,0 +1,4 @@
+group "/kites" with { public: true } {
+  get "/new" { "a new kite" }
+  post "/new" { redirect("/kites/new") }
+}

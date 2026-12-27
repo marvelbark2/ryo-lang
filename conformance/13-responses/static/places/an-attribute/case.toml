@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a link in a page leads to a route"
+rules = ["R-14.3-T2-1", "R-13.5-2", "R-13.5-3"]

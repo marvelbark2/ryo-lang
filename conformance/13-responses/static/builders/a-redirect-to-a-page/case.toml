@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a redirect may lead to a page of the application"
+rules = ["R-13.2-T1-4", "R-13.5-4", "R-13.5-3"]

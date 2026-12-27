@@ -1,0 +1,7 @@
+# The mistake is at 3:38: the broadcast itself, a handle.
+kind = "reject"
+title = "a broadcast is no answer, only what a reader gets from it"
+rules = ["R-13.1-2", "R-6.1-T1-3"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

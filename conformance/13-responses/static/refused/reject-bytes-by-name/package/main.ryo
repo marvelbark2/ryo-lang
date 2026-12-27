@@ -1,0 +1,4 @@
+get "/stamp" with { public: true } {
+  let image = from_hex("00ff")
+  image + from_hex("ff")
+}

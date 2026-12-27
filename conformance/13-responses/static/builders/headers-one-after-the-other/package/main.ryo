@@ -1,0 +1,5 @@
+get "/wind" with { public: true } {
+  respond({ force: 5 })
+    .with_header("x-station", "north")
+    .with_header("cache-control", "no-store")
+}

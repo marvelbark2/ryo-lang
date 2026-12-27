@@ -1,0 +1,7 @@
+# The mistake is at 4:20: the address, not the place where the name is used.
+kind = "reject"
+title = "a name of the type Path does not take an address that no route has"
+rules = ["R-13.5-3", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

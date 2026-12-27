@@ -1,0 +1,7 @@
+# The mistake is at 5:50: the call; its type is a name for a number that may be null.
+kind = "reject"
+title = "the name of a type does not hide that its values may be null"
+rules = ["R-13.1-1", "R-5.2-1"]
+
+[expect]
+rejected_by = ["R-13.1-1"]

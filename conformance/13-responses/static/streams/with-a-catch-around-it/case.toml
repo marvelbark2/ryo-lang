@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a catch around a finished response of a stream may give data in its place"
+rules = ["R-13.1-5", "R-13.1-T1-1", "R-9.4-4"]
+issues = ["SFI-597"]

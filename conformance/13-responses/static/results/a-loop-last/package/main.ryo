@@ -1,0 +1,3 @@
+get "/kites" with { public: true } {
+  for n in 1..3 { log.info("kite {n}") }
+}

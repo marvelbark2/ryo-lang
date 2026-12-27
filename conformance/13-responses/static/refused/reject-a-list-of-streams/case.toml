@@ -1,0 +1,7 @@
+# The mistake is at 5:38: the list.
+kind = "reject"
+title = "a list of streams is no answer, though one stream is"
+rules = ["R-13.1-2", "R-6.1-T1-3", "R-13.1-T1-4"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

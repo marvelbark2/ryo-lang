@@ -1,0 +1,3 @@
+kind = "accept"
+title = "respond takes a value once null is out of the question"
+rules = ["R-13.2-T1-1", "R-13.1-1", "R-5.12-T1-5"]

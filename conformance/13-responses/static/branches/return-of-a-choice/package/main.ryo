@@ -1,0 +1,4 @@
+get "/wind" (force: int, brief: bool) with { public: true } {
+  if brief { return if force > 6 { text("strong") } else { force } }
+  { force }
+}

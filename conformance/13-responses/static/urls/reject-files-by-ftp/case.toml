@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the literal, whose scheme is none of the four.
+kind = "reject"
+title = "an address for the transfer of files is no Url"
+rules = ["R-13.5-4", "R-13.5-1"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "respond takes a response as well"
+rules = ["R-13.2-T1-1", "R-13.1-T1-1"]

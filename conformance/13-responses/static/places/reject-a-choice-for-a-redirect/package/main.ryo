@@ -1,0 +1,4 @@
+get "/kites" with { public: true } { "three kites" }
+get "/boats" with { public: true } { "two boats" }
+
+get "/next" (windy: bool) with { public: true } { redirect(if windy { "/kites" } else { "/boat" }) }

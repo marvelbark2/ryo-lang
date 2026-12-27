@@ -1,0 +1,5 @@
+type Door { place: str, pin?: str }
+
+fn door() -> Door { { place: "left" } }
+
+get "/door" with { public: true } { door() }

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function that gives a response may choose between two that it made"
+rules = ["R-13.1-T1-1", "R-13.1-P1", "R-8.1-3"]

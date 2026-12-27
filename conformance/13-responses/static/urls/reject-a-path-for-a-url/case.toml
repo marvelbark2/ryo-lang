@@ -1,0 +1,7 @@
+# The mistake is at 1:20: the literal, a path for a result of type Url.
+kind = "reject"
+title = "a path is refused for a result of type Url, though a route has it"
+rules = ["R-13.5-4", "R-13.5-6"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

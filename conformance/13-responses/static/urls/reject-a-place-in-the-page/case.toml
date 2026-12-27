@@ -1,0 +1,7 @@
+# The mistake is at 3:48: the literal, which begins with neither a slash nor a scheme.
+kind = "reject"
+title = "a redirect cannot lead to a place in a page by its mark alone"
+rules = ["R-13.5-4"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

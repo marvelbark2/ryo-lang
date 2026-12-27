@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a hole with a number may face a parameter that is a text"
+rules = ["R-13.5-3", "R-7.11-2", "R-12.2-10"]

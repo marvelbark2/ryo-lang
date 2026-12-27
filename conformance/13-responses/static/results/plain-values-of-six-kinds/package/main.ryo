@@ -1,0 +1,10 @@
+get "/kite" (n: int) with { public: true } {
+  match n {
+    0 => true,
+    1 => 2.5,
+    2 => float(n),
+    3 => today(),
+    4 => now(),
+    _ => 5m
+  }
+}

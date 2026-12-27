@@ -1,0 +1,1 @@
+post "/kites" (n: int) with { public: true } { created([3: "red"][n]) }

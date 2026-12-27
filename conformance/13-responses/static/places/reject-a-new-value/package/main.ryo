@@ -1,0 +1,8 @@
+get "/kites" with { public: true } { "three kites" }
+get "/boats" with { public: true } { "two boats" }
+
+get "/next" with { public: true } {
+  var next: Path = "/kites"
+  next = "/boat"
+  redirect(next)
+}

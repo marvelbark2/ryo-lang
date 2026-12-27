@@ -1,0 +1,5 @@
+enum Step { stop, go(on: (int) -> int) }
+
+fn next() -> Step { .stop }
+
+get "/next" with { public: true } { next() }

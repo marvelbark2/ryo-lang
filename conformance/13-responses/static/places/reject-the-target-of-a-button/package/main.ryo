@@ -1,0 +1,5 @@
+get "/kites/new" with { public: true } {
+  <form method="post" action="/kites"><button formaction="/kites/draft">Keep it</button></form>
+}
+
+post "/kites" with { public: true } { "made" }

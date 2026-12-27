@@ -1,0 +1,3 @@
+fn desk() -> Url { "tel:+15550100" }
+
+get "/desk" with { public: true } { { desk: desk() } }

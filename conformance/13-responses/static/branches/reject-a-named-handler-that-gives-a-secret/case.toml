@@ -1,0 +1,7 @@
+# The mistake is at 3:41: the name of the function, whose result is a secret.
+kind = "reject"
+title = "a function behind an arrow cannot give a secret"
+rules = ["R-6.1-3", "R-13.1-4", "R-13.1-2"]
+
+[expect]
+rejected_by = ["R-6.1-3"]

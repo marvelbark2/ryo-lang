@@ -1,0 +1,7 @@
+# The mistake is at 3:62: the address, whose path part has kite where the route has kites.
+kind = "reject"
+title = "a query does not save an address whose path no route has"
+rules = ["R-13.5-3"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

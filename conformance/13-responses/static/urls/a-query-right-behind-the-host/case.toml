@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a question mark ends the host of a Url as a slash does"
+rules = ["R-13.5-4"]

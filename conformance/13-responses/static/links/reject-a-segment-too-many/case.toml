@@ -1,0 +1,7 @@
+# The mistake is at 3:72: the address, one segment longer than the only route that begins like it.
+kind = "reject"
+title = "an address that goes on behind the last parameter of its route is refused"
+rules = ["R-13.5-3", "R-12.2-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

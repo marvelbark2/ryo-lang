@@ -1,0 +1,8 @@
+# The mistake is at 5:3: the name; the secret stands behind the list of the same type.
+kind = "reject"
+title = "a secret is found in a record whose type holds a list of itself"
+rules = ["R-6.1-3", "R-13.1-2", "R-5.4-1"]
+issues = ["SFI-58"]
+
+[expect]
+rejected_by = ["R-6.1-3"]

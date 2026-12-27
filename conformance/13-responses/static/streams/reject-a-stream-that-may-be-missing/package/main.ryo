@@ -1,0 +1,5 @@
+fn gusts(live: bool) -> stream<int>? {
+  if live { stream(int) { out => out.send(5) } } else { null }
+}
+
+get "/gusts" (live: bool) with { public: true } { gusts(live) }

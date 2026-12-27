@@ -1,0 +1,9 @@
+get "/gusts" (n: int) with { public: true } {
+  if n > 9 {
+    stream(int) { out => out.send(n) }
+  } else if n > 0 {
+    n
+  } else {
+    no_content()
+  }
+}

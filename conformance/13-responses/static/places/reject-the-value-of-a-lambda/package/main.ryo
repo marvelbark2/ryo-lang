@@ -1,0 +1,5 @@
+fn way(make: (str) -> Path) -> Path { make("red") }
+
+get "/kites/{colour}" (colour: str) with { public: true } { colour }
+
+get "/next" with { public: true } { redirect(way(colour => "/kits/{colour}")) }

@@ -1,0 +1,7 @@
+# The mistake is at 7:3: the field, bytes alone.
+kind = "reject"
+title = "the field of a record that holds bytes is no answer by itself"
+rules = ["R-13.1-2"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

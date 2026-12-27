@@ -1,0 +1,5 @@
+get "/owner" with { public: true } {
+  let owner = cookies.get("owner")
+  require owner != null else NotFound("owner")
+  respond(owner, status: 200)
+}

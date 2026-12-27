@@ -1,0 +1,6 @@
+type Knot { below: [Knot], word: str }
+
+post "/knot" (word: str) with { public: true } {
+  let knot: Knot = { below: [], word }
+  knot
+}

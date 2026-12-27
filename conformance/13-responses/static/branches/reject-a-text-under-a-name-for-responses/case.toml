@@ -1,0 +1,7 @@
+# The mistake is at 2:26: the text, where the name asks for a response.
+kind = "reject"
+title = "a name for a response does not make one of a text"
+rules = ["R-5.11-P1", "R-13.1-P1"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

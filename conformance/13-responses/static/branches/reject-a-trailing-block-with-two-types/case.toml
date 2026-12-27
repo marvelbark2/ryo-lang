@@ -1,0 +1,7 @@
+# The mistake is at 3:38: the second branch, a number beside a text.
+kind = "reject"
+title = "the branches inside a timed block are no ends of the route"
+rules = ["R-5.11-T2-8", "R-7.6-3", "R-5.9-3", "R-13.1-P1", "R-13.1-5"]
+
+[expect]
+rejected_by = ["R-5.11-T2-8"]

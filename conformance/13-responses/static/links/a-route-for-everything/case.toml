@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route whose path is nothing but a rest parameter takes an address of two words"
+rules = ["R-13.5-3", "R-12.2-6"]

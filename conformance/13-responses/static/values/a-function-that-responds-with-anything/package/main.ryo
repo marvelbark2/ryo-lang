@@ -1,0 +1,4 @@
+fn made<T>(value: T) -> Response { respond(value, status: 201) }
+
+post "/colours" (colour: str) with { public: true } { made(colour) }
+post "/kites" (colour: str) with { public: true } { made({ colour }) }

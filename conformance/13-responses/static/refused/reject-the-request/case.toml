@@ -1,0 +1,8 @@
+# The mistake is at 1:37: the context that holds the request, a handle.
+kind = "reject"
+title = "the request cannot be sent back as it came"
+rules = ["R-13.1-2", "R-6.1-T1-3"]
+issues = ["SFI-76"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

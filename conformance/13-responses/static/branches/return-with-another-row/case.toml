@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a return in the middle may answer in another way than the end"
+rules = ["R-13.1-P1", "R-13.1-5"]

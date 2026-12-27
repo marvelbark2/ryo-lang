@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a redirect may lead to a file among the assets"
+rules = ["R-13.5-3", "R-14.9-1"]

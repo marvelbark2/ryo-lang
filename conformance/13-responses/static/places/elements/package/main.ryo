@@ -1,0 +1,4 @@
+fn menu() -> [Path] { ["/kites", "/boats"] }
+
+get "/kites" with { public: true } { menu() }
+get "/boats" with { public: true } { menu() }

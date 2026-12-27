@@ -1,0 +1,1 @@
+get "/kite" with { public: true } { throw NotFound("kite") }

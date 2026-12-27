@@ -1,0 +1,7 @@
+# The mistake is at 3:3: the name in front of the dot, which is the value for respond.
+kind = "reject"
+title = "a value that may be null is refused in front of a dot and respond"
+rules = ["R-13.1-1", "R-13.2-T1-1", "R-4.6-P1"]
+
+[expect]
+rejected_by = ["R-13.1-1"]

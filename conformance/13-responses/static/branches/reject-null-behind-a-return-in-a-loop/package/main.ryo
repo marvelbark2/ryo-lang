@@ -1,0 +1,6 @@
+get "/wind" (force: int) with { public: true } {
+  for n in 1..9 {
+    if n > force { return cookies.get("wind") }
+  }
+  "calm"
+}

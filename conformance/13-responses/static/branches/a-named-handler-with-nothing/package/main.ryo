@@ -1,0 +1,3 @@
+fn forget(name: str) { cookies.clear(name) }
+
+post "/forget" with { public: true } => forget

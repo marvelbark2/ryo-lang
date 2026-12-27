@@ -1,0 +1,1 @@
+post "/colour" (colour: str) with { public: true } { cookies.set("colour", colour) }

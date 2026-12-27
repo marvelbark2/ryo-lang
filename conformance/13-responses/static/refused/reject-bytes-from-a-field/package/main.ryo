@@ -1,0 +1,8 @@
+type Stamp { name: str, image: bytes }
+
+fn blue() -> Stamp { { name: "blue", image: from_hex("00ff") } }
+
+get "/stamp" with { public: true } {
+  let stamp = blue()
+  stamp.image
+}

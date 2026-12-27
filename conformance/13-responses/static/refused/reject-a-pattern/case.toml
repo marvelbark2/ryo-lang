@@ -1,0 +1,8 @@
+# The mistake is at 1:40: the pattern, a handle of the library.
+kind = "reject"
+title = "a compiled pattern is no answer"
+rules = ["R-13.1-2", "R-6.1-T1-3"]
+issues = ["SFI-76"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

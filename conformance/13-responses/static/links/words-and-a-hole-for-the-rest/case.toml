@@ -1,0 +1,4 @@
+kind = "accept"
+title = "words and a hole may stand together where the route takes the rest of the path"
+rules = ["R-13.5-3", "R-12.2-2", "R-12.2-6"]
+issues = ["SFI-390"]

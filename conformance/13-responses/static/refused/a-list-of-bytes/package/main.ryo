@@ -1,0 +1,1 @@
+get "/stamps" with { public: true } { [from_hex("00"), from_hex("ff")] }

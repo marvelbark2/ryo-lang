@@ -1,0 +1,3 @@
+get "/wind" (quiet: bool) with { public: true } {
+  if quiet { log.info("nobody asked") } else { "strong" }
+}

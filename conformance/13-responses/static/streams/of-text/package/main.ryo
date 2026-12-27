@@ -1,0 +1,6 @@
+get "/story" with { public: true } {
+  stream(str) { out =>
+    out.send("once")
+    out.send("there was a kite")
+  }
+}

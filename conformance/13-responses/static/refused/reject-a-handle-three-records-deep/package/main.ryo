@@ -1,0 +1,7 @@
+type Rules { by_name: map<str, Regex> }
+type Chapter { rules: Rules }
+type Book { chapter: Chapter }
+
+fn book() -> Book { { chapter: { rules: { by_name: ["colour": re"[a-z]+"] } } } }
+
+get "/book" with { public: true } { book() }

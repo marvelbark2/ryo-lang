@@ -1,0 +1,7 @@
+fn gusts() -> stream<int> {
+  stream(int) { out => out.send(5) }
+}
+
+get "/gusts" (live: bool) with { public: true } {
+  if live { gusts() } else { gusts().collect() }
+}

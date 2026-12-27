@@ -1,0 +1,7 @@
+# The mistake is at 1:36: the default in the declaration of the type.
+kind = "reject"
+title = "an address that is the default of a field is checked"
+rules = ["R-13.5-3", "R-13.5-2", "R-5.4-4"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

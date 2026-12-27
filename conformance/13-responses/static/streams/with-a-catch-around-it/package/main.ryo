@@ -1,0 +1,8 @@
+fn story(part: int) -> stream<str> {
+  if part > 3 { throw NotFound("part") }
+  stream(str) { out => out.send("once") }
+}
+
+get "/story" (part: int) with { public: true } {
+  text(story(part)) catch _ => { parts: 3 }
+}

@@ -1,0 +1,3 @@
+get "/owner" (known: bool) with { public: true } {
+  if known { text("ann") } else { cookies.get("owner") }
+}

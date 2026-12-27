@@ -1,0 +1,5 @@
+fn gusts() -> stream<int> {
+  stream(int) { out => out.send(5) }
+}
+
+get "/gusts" with { public: true } { respond(gusts(), status: 203) }

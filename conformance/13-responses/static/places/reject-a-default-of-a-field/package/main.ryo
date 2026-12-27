@@ -1,0 +1,5 @@
+type Entry { name: str, to: Path = "/kits" }
+
+fn entry() -> Entry { { name: "all kites" } }
+
+get "/kites" with { public: true } { entry() }

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a throw behind two question marks makes the answer certain"
+rules = ["R-13.1-1", "R-5.12-1"]

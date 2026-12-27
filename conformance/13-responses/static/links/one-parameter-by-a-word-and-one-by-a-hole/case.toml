@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an address may fill one parameter with a word and the other with a hole"
+rules = ["R-13.5-3", "R-12.2-6"]

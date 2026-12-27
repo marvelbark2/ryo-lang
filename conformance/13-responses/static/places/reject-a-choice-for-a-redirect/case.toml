@@ -1,0 +1,7 @@
+# The mistake is at 4:89: the address in the second branch.
+kind = "reject"
+title = "each address in a choice for a redirect is checked"
+rules = ["R-13.5-3", "R-13.5-4", "R-4.6-3", "R-5.10-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

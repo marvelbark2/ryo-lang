@@ -1,0 +1,7 @@
+# The mistake is at 1:43: the first argument, the name of a host and a path.
+kind = "reject"
+title = "the address of a request to another site needs a scheme too"
+rules = ["R-13.5-4", "R-26.11-T1-1"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

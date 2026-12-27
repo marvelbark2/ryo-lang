@@ -1,0 +1,8 @@
+# The mistake is at 3:42: the empty form.
+kind = "reject"
+title = "a form is no answer, though it is data"
+rules = ["R-13.1-2", "R-15.2-P1"]
+issues = ["SFI-167", "SFI-172"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

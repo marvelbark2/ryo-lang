@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a function may respond with a record that holds bytes"
+rules = ["R-13.2-T1-1", "R-13.1-T1-6"]

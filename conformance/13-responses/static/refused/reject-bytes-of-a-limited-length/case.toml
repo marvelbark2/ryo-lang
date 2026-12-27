@@ -1,0 +1,7 @@
+# The mistake is at 3:38: the call, whose result is a refinement of bytes.
+kind = "reject"
+title = "bytes with a limit to their length are bytes"
+rules = ["R-13.1-2", "R-5.5-T1-5", "R-5.11-T1-6"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

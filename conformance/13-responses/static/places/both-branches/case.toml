@@ -1,0 +1,3 @@
+kind = "accept"
+title = "both branches of a choice may be addresses"
+rules = ["R-13.5-2", "R-13.5-3", "R-5.10-1"]

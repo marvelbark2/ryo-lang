@@ -1,0 +1,7 @@
+# The mistake is at 1:38: the last expression, a function of a number.
+kind = "reject"
+title = "a lambda is no answer"
+rules = ["R-13.1-2", "R-6.1-T1-2"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

@@ -1,0 +1,3 @@
+get "/kites/{n}" (n: int) with { public: true } { n }
+
+get "/far" (n: int) with { public: true } { redirect(absolute("/kites/{n}/tail")) }

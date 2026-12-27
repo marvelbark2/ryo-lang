@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a return in a loop gives a value once another stands in for null"
+rules = ["R-13.1-P1", "R-7.10-1"]

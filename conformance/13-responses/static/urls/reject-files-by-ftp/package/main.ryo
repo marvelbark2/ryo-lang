@@ -1,0 +1,3 @@
+fn shop() -> Url { "ftp://kites.test/shop" }
+
+get "/shop" with { public: true } { redirect(shop()) }

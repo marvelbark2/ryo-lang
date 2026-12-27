@@ -1,0 +1,9 @@
+fn greeting(name: str) -> str? {
+  if name == "" { throw NotFound("name") }
+  cookies.get(name)
+}
+
+ws "/gusts" (conn: Socket<str, int>) with { public: true } {
+  conn.send(5)
+  greeting("gust")
+}

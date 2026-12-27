@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the address of a request to another site may be a literal with a hole in its path"
+rules = ["R-13.5-4", "R-26.11-T1-1"]

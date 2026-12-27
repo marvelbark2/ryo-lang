@@ -1,0 +1,1 @@
+get "/kites" with { public: true } { respond("/no/such/route", status: 200) }

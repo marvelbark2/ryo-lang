@@ -1,0 +1,5 @@
+fn wind(force: int) -> Response {
+  if force > 6 { redirect("https://kites.test/storm") } else { text("calm") }
+}
+
+get "/wind" with { public: true } => wind

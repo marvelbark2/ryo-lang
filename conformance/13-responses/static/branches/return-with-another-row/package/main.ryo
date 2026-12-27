@@ -1,0 +1,5 @@
+get "/wind" (force: int) with { public: true } {
+  if force == 0 { return no_content() }
+  if force > 9 { return { warning: "storm" } }
+  force
+}

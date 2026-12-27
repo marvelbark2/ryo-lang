@@ -1,0 +1,1 @@
+get "/stamp" with { public: true } { { name: "blue", image: from_hex("00ff") } }

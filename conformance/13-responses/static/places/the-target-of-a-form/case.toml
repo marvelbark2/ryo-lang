@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a form may lead to a path that only a post answers"
+rules = ["R-14.3-T2-1", "R-13.5-3"]
+issues = ["SFI-602"]

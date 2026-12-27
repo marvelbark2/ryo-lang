@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a field of the type Path takes an address and a field of the type str any text"
+rules = ["R-13.5-2", "R-13.5-3"]

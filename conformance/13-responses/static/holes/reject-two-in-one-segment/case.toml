@@ -1,0 +1,7 @@
+# The mistake is at 3:70: the address, whose last segment is two holes and a sign.
+kind = "reject"
+title = "two holes cannot share a segment"
+rules = ["R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-2"]

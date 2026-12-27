@@ -1,0 +1,6 @@
+fn next(windy: bool) -> Path { if windy { "/kites" } else { "/boats" } }
+
+get "/kites" with { public: true } { "three kites" }
+get "/boats" with { public: true } { "two boats" }
+
+get "/next" (windy: bool) with { public: true } { redirect(next(windy)) }

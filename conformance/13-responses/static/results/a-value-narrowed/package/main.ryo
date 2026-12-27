@@ -1,0 +1,5 @@
+get "/owner" with { public: true } {
+  let owner = cookies.get("owner")
+  if owner == null { throw NotFound("owner") }
+  owner
+}

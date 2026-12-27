@@ -1,0 +1,7 @@
+# The mistake is at 7:40: the call; the function sits in Tool.use, three types down.
+kind = "reject"
+title = "a function in a record in a list in a record makes the whole no answer"
+rules = ["R-13.1-2", "R-6.1-1", "R-6.1-T1-2"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

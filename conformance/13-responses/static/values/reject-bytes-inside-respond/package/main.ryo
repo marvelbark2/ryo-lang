@@ -1,0 +1,1 @@
+get "/stamp" with { public: true } { respond(from_hex("00ff"), status: 200) }

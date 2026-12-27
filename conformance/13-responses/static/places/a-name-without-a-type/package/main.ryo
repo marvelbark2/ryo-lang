@@ -1,0 +1,4 @@
+get "/kites" with { public: true } {
+  let hint = "/no/route/has/this"
+  { hint }
+}

@@ -1,0 +1,8 @@
+get "/wind" (force: int) with { public: true } {
+  if force > 6 {
+    "strong"
+  } else {
+    log.info("not strong")
+    if force > 3 { "fair" }
+  }
+}

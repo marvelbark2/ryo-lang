@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an attribute that is not for addresses takes any text that begins with a slash"
+rules = ["R-14.3-T2-4", "R-14.3-3"]

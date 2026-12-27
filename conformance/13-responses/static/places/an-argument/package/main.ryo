@@ -1,0 +1,5 @@
+fn moved(to: Path) -> Response { redirect(to, status: 308) }
+
+get "/kites" with { public: true } { "three kites" }
+
+get "/kite" with { public: true } { moved("/kites") }

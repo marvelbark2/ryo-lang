@@ -1,0 +1,7 @@
+enum Move { back, forth }
+
+fn next() -> Move { .back }
+
+get "/moves/{name}" (name: str) with { public: true } { name }
+
+post "/moves" with { public: true } { redirect("/moves/{next()}") }

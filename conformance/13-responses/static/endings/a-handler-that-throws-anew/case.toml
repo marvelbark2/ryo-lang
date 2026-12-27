@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a handler that throws another error needs no answer"
+rules = ["R-13.1-P1", "R-9.4-1"]
+issues = ["SFI-310"]

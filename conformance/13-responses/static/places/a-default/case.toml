@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a parameter may have an address for its default"
+rules = ["R-13.5-2", "R-13.5-3"]

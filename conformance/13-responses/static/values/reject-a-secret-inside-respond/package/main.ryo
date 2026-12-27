@@ -1,0 +1,1 @@
+post "/locks" (pin: secret) with { public: true } { respond(pin, status: 202) }

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the title that came with a file can be sent back"
+rules = ["R-13.1-T1-6"]

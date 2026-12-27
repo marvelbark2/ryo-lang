@@ -1,0 +1,4 @@
+get "/wind" with { public: true } {
+  let report = { force: 5 }
+  report.with_header("x-station", "north")
+}

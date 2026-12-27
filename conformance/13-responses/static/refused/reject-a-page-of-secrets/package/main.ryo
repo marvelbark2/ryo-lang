@@ -1,0 +1,4 @@
+post "/pins" (pin: secret) with { public: true } {
+  let pins: Page<secret> = { items: [pin], next: null }
+  pins
+}

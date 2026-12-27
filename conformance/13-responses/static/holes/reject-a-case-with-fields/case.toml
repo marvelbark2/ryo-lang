@@ -1,0 +1,7 @@
+# The mistake is at 7:57: the expression in the hole, an enum with fields.
+kind = "reject"
+title = "a hole in an address does not hold an enum whose cases carry fields"
+rules = ["R-7.11-2", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-7.11-2"]

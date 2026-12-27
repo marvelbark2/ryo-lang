@@ -1,0 +1,3 @@
+kind = "accept"
+title = "one branch may send the caller on while the other answers with data"
+rules = ["R-13.1-5", "R-13.1-P1", "R-13.1-T1-1", "R-13.1-T1-6"]

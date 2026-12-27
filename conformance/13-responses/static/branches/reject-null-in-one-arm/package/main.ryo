@@ -1,0 +1,7 @@
+get "/owner" (n: int) with { public: true } {
+  match n {
+    0 => "ann",
+    1 => cookies.get("owner"),
+    _ => no_content()
+  }
+}

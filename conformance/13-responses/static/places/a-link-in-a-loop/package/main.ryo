@@ -1,0 +1,5 @@
+get "/kites/{n}" (n: int) with { public: true } { n }
+
+get "/kites" with { public: true } {
+  <ul>{for n in 1..3 { <li><a href="/kites/{n}">kite {n}</a></li> }}</ul>
+}

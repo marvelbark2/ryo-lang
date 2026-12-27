@@ -1,0 +1,7 @@
+# The mistake is at 3:3: the last expression, two pieces of bytes put together.
+kind = "reject"
+title = "a name that stands for bytes is no answer"
+rules = ["R-13.1-2"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

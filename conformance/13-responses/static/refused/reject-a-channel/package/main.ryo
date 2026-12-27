@@ -1,0 +1,3 @@
+let gusts = broadcast(int)
+
+get "/gusts" with { public: true } { gusts }

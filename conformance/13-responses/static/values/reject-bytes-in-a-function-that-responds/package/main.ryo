@@ -1,0 +1,3 @@
+fn stamp() -> Response { respond(from_hex("00ff"), status: 203) }
+
+get "/stamp" with { public: true } { stamp() }

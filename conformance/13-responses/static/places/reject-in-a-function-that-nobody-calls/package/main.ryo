@@ -1,0 +1,3 @@
+fn start() -> Path { "/kits" }
+
+get "/kites" with { public: true } { "three kites" }

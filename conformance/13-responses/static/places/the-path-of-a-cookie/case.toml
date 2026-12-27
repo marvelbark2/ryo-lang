@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the path of a cookie is a text and no address"
+rules = ["R-13.3-2", "R-13.5-2"]

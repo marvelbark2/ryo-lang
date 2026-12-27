@@ -1,0 +1,3 @@
+kind = "accept"
+title = "bytes are sent with their media type"
+rules = ["R-13.2-T1-8", "R-13.1-2"]

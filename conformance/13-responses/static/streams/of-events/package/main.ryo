@@ -1,0 +1,8 @@
+enum Weather { calm, gust(force: int) }
+
+get "/weather" with { public: true } {
+  stream(Weather) { out =>
+    out.send(.gust(force: 7))
+    out.send(.calm)
+  }
+}

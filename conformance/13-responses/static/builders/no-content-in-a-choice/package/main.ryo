@@ -1,0 +1,4 @@
+get "/wind" (force: int) with { public: true } {
+  let answer = if force == 0 { no_content() } else { text("wind") }
+  answer.with_header("x-station", "north")
+}

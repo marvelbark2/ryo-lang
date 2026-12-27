@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a link in a page may lead to another site or to a mailbox"
+rules = ["R-14.3-T2-1", "R-13.5-4"]

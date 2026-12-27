@@ -1,0 +1,7 @@
+# The mistake is at 3:11: the value, a text or null.
+kind = "reject"
+title = "respond does not take a value that may be null"
+rules = ["R-13.1-1", "R-13.2-T1-1"]
+
+[expect]
+rejected_by = ["R-13.1-1"]

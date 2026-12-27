@@ -1,0 +1,7 @@
+# The mistake is at 3:38: the call, whose result is a map with a bool for a key.
+kind = "reject"
+title = "a map with yes and no for keys is no answer"
+rules = ["R-13.1-2", "R-24.3-T1-11"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

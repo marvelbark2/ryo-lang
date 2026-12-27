@@ -1,0 +1,4 @@
+get "/owner" with { public: true } {
+  let owner = cookies.get("owner")
+  respond(owner, status: 200)
+}

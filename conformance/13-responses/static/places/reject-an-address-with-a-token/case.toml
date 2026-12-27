@@ -1,0 +1,7 @@
+# The mistake is at 3:63: the argument of signed_link.
+kind = "reject"
+title = "an address is checked before it is signed"
+rules = ["R-13.5-3", "R-26.9-T1-4"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

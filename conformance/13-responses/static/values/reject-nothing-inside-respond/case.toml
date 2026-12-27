@@ -1,0 +1,8 @@
+# The mistake is at 1:46: the argument, which yields nothing.
+kind = "reject"
+title = "respond needs a value and not a statement"
+rules = ["R-5.1-P3", "R-13.2-T1-1", "R-13.1-T1-2"]
+issues = ["SFI-452", "SFI-481"]
+
+[expect]
+rejected_by = ["R-5.1-P3"]

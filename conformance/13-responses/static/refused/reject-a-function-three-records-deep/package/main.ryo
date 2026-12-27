@@ -1,0 +1,7 @@
+type Tool { name: str, use: (int) -> int }
+type Drawer { tools: [Tool] }
+type Toolbox { drawer: Drawer }
+
+fn toolbox() -> Toolbox { { drawer: { tools: [{ name: "reel", use: n => n + 1 }] } } }
+
+get "/toolbox" with { public: true } { toolbox() }

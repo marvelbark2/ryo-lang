@@ -1,0 +1,3 @@
+get "/go" (to: str) with { public: true } {
+  redirect(Path.parse(to)) catch _ => throw NotFound("address")
+}

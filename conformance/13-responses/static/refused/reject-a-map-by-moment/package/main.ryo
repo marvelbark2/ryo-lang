@@ -1,0 +1,3 @@
+fn readings() -> map<time, int> { [now(): 5] }
+
+get "/readings" with { public: true } { readings() }

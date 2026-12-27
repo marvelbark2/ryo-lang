@@ -1,0 +1,5 @@
+type Kite { colour: str, tail: int }
+
+fn kite(n: int) -> Kite { { colour: "red", tail: n } }
+
+get "/kites/{n}" with { public: true } => kite

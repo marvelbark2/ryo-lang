@@ -1,0 +1,1 @@
+get "/wind" with { public: true } { text("wind").with_header("content-length", "4") }

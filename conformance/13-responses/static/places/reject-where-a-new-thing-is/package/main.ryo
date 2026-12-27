@@ -1,0 +1,3 @@
+get "/kites/{n}" (n: int) with { public: true } { n }
+
+post "/kites" (n: int) with { public: true } { created({ n }, location: "/kite/{n}") }

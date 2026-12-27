@@ -1,0 +1,7 @@
+# The mistake is at 4:57: the address, which has its first half from the boats and its end from the kites.
+kind = "reject"
+title = "an address cannot begin like one route and end like another"
+rules = ["R-13.5-3", "R-12.2-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

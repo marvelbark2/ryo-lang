@@ -1,0 +1,5 @@
+let start: Path = "/kite"
+
+get "/kites" with { public: true } { "three kites" }
+
+get "/first" with { public: true } { redirect(start) }

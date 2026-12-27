@@ -1,0 +1,6 @@
+get "/kites" with { public: true } { "three kites" }
+
+get "/next" (to: Path?) with { public: true } {
+  let next: Path = to ?? "/kits"
+  redirect(next)
+}

@@ -1,0 +1,3 @@
+get "/kites" (colour: str = "red") with { public: true } { colour }
+
+post "/kites" (colour: str?) with { public: true } { redirect("/kites?colour={colour}") }

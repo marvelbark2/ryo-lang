@@ -1,0 +1,1 @@
+get "/where" with { public: true } { "/no/route/has/this" }

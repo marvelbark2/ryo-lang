@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a text that begins with a slash is a text where a route ends"
+rules = ["R-13.1-3", "R-13.5-2", "R-13.5-3"]

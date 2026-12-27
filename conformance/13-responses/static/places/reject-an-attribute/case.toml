@@ -1,0 +1,7 @@
+# The mistake is at 1:46: the value of the attribute.
+kind = "reject"
+title = "a link in a page that leads to no route is refused"
+rules = ["R-13.5-3", "R-14.3-T2-1", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

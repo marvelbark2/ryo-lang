@@ -1,0 +1,7 @@
+# The mistake is at 3:72: the address, which has book where the route has books.
+kind = "reject"
+title = "an address with a slip in the word between two holes is refused"
+rules = ["R-13.5-3", "R-12.2-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

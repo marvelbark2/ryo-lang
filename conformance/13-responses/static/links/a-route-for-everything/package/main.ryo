@@ -1,0 +1,3 @@
+get "/{way...}" (way: str) with { public: true } { way }
+
+post "/kites" with { public: true } { redirect("/any/where") }

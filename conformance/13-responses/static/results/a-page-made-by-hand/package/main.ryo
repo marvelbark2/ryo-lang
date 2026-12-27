@@ -1,0 +1,3 @@
+fn first() -> Page<str> { { items: ["red", "blue"], next: null } }
+
+get "/kites" with { public: true } { first() }

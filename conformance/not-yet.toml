@@ -547,7 +547,7 @@
 "04-names/visibility/surface-of-a-package" = "T-TL-05"
 
 # Routes: what only the whole table of them shows, what a safe one may do, and where there is a request.
-"12-routes/matching/links" = "T-WB-03"
+"12-routes/matching/links" = "T-SE-04"
 "12-routes/matching/refused" = "T-SE-04"
 "12-routes/matching/side-by-side/host-that-the-route-replaces" = "T-SE-04"
 "12-routes/matching/side-by-side/parameter-and-literal-of-one-name" = "T-SE-04"
@@ -758,18 +758,18 @@
 "24-codecs/text/secret-as-json" = "T-SE-04"
 "24-codecs/text/secret-as-text" = "T-SE-04"
 "24-codecs/text/secret-in-a-link" = "T-SE-04"
-"24-codecs/text/secret-in-a-response" = "T-WB-03"
+"24-codecs/text/secret-in-a-response" = "T-SE-04"
 "24-codecs/text/secret-in-an-attribute" = "T-WB-04"
 "24-codecs/text/secret-in-markup" = "T-WB-04"
-"24-codecs/text/secret-inside-a-response" = "T-WB-03"
+"24-codecs/text/secret-inside-a-response" = "T-SE-04"
 
 # Names of fields that a page asks a form for.
 "15-forms/decoding/reject-value-of-no-field" = "T-WB-05"
 "15-forms/decoding/reject-value-without-an-index" = "T-WB-05"
 
 # Answers that no document can be, and markup inside of data.
-"24-codecs/json/reject-bytes-as-an-answer" = "T-WB-03"
-"24-codecs/json/reject-nullable-answer" = "T-WB-03"
+"24-codecs/json/reject-bytes-as-an-answer" = "T-SE-04"
+"24-codecs/json/reject-nullable-answer" = "T-SE-04"
 "24-codecs/json/deferred-markup-in-a-record" = "T-ST-04"
 
 # What is thrown and caught. Nothing can be said of these before bodies are
@@ -827,3 +827,40 @@
 
 # Attributes of markup that the checker of markup judges.
 "14-markup/serialise/forms/reject-verb-without-an-address" = "T-WB-04"
+
+# What routes give back, and links: checked once bodies are.
+"13-responses/static" = "T-SE-04"
+
+# The same where the program has markup in it.
+"13-responses/static/branches/a-named-handler-with-markup" = "T-WB-04"
+"13-responses/static/markup" = "T-WB-04"
+"13-responses/static/places/a-link-in-a-loop" = "T-WB-04"
+"13-responses/static/places/an-attribute" = "T-WB-04"
+"13-responses/static/places/an-attribute-of-a-component" = "T-WB-04"
+"13-responses/static/places/an-attribute-that-is-no-address" = "T-WB-04"
+"13-responses/static/places/an-image-among-the-assets" = "T-WB-04"
+"13-responses/static/places/reject-a-link-in-a-loop" = "T-WB-04"
+"13-responses/static/places/reject-an-attribute" = "T-WB-04"
+"13-responses/static/places/reject-an-attribute-of-a-component" = "T-WB-04"
+"13-responses/static/places/reject-the-target-of-a-button" = "T-WB-04"
+"13-responses/static/places/the-target-of-a-form" = "T-WB-04"
+"13-responses/static/streams/of-markup" = "T-WB-04"
+"13-responses/static/urls/an-attribute" = "T-WB-04"
+"13-responses/static/urls/reject-an-attribute" = "T-WB-04"
+"13-responses/static/values/created-with-markup" = "T-WB-04"
+"13-responses/static/values/markup-inside-respond" = "T-WB-04"
+
+# Functions with type parameters.
+"13-responses/static/values/a-function-that-responds-with-anything" = "T-SE-05"
+
+# The files among the assets.
+"13-responses/static/links/a-file-of-the-assets" = "T-HT-05"
+"13-responses/static/links/reject-a-file-that-is-not-among-the-assets" = "T-HT-05"
+
+# Values that a literal gives.
+"13-responses/static/holes/reject-a-hole-in-front" = "T-SE-08"
+"13-responses/static/holes/reject-an-address-without-its-slash" = "T-SE-08"
+"13-responses/static/holes/reject-part-of-a-segment" = "T-SE-08"
+"13-responses/static/holes/reject-the-name-of-a-key" = "T-SE-08"
+"13-responses/static/holes/reject-two-in-one-segment" = "T-SE-08"
+"13-responses/static/urls/reject-a-url-for-a-path" = "T-SE-08"

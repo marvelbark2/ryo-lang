@@ -1,0 +1,1 @@
+get "/kites" with { public: true } { { count: 3, row: <li>a red kite</li> } }

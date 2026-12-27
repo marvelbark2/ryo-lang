@@ -1,0 +1,7 @@
+# The mistake is at 1:61: the address in the second branch.
+kind = "reject"
+title = "an address in one branch of a choice is checked, whichever branch is taken"
+rules = ["R-13.5-3", "R-13.5-2", "R-5.10-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

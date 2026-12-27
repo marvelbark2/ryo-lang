@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the status of an answer may be a number that the program works out"
+rules = ["R-13.2-T1-1", "R-13.2-P1"]

@@ -1,0 +1,5 @@
+get "/wind" (force: int) with { public: true } {
+  trace("measure") {
+    if force > 6 { "strong" } else { force }
+  }
+}

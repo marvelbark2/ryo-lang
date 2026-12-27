@@ -1,0 +1,3 @@
+fn votes() -> map<bool, int> { [true: 5, false: 2] }
+
+get "/votes" with { public: true } { votes() }

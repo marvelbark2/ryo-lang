@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a redirect takes a text after it was read as a path"
+rules = ["R-13.2-T1-4", "R-13.5-5"]

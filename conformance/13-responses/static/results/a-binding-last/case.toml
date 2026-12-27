@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route whose last line is a binding answers with nothing"
+rules = ["R-13.1-T1-2", "R-7.5-1"]

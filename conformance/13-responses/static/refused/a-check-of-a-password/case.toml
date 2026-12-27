@@ -1,0 +1,3 @@
+kind = "accept"
+title = "whether a word fits a hash can be told"
+rules = ["R-13.1-T1-6"]

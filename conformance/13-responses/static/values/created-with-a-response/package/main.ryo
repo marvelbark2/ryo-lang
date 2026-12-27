@@ -1,0 +1,1 @@
+post "/kites" with { public: true } { created(text("a new kite")) }

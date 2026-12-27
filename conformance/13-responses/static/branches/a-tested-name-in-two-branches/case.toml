@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a name is certain in the branch behind its test for null"
+rules = ["R-13.1-1", "R-13.1-5", "R-5.12-T1-1"]

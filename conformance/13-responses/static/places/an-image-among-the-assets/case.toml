@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an image in a page may be a file among the assets"
+rules = ["R-14.9-3", "R-13.5-3", "R-14.3-T2-1"]

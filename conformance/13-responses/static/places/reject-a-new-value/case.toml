@@ -1,0 +1,7 @@
+# The mistake is at 6:10: the address on the right side of the assignment.
+kind = "reject"
+title = "an address that a variable gets later on is checked"
+rules = ["R-13.5-3", "R-13.5-2", "R-5.10-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

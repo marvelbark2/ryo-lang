@@ -1,0 +1,7 @@
+# The mistake is at 3:57: the address inside of the hole.
+kind = "reject"
+title = "an address in a hole of a text is checked"
+rules = ["R-13.5-3", "R-13.5-6", "R-7.11-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

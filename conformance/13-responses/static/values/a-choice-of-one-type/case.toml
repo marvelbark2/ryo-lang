@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a choice between two texts is one value for respond"
+rules = ["R-13.2-T1-1", "R-7.5-3"]

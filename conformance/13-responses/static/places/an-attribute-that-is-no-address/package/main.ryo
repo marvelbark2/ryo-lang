@@ -1,0 +1,1 @@
+get "/kites" with { public: true } { <p title="/no/route" data-from="/no/route/either">three kites</p> }

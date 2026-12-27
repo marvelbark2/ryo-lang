@@ -1,0 +1,3 @@
+fn answer() -> str { cookies.get("answer") ?? "none" }
+
+get "/answer" with { public: true } => answer

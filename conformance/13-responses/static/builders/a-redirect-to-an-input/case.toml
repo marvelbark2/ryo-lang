@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a redirect takes an input whose type is a path"
+rules = ["R-13.2-T1-4", "R-13.5-7"]

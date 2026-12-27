@@ -1,0 +1,3 @@
+get "/wind" (force: int) with { public: true } {
+  trace("measure") { force * 2 }
+}

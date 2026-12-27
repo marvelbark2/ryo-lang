@@ -1,0 +1,3 @@
+get "/photos/{place...}" (place: str) with { public: true } { place }
+
+post "/photos" (names: [str]) with { public: true } { redirect("/photos/{names}") }

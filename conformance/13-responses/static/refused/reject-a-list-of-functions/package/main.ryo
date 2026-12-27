@@ -1,0 +1,5 @@
+fn one() -> int { 1 }
+
+fn two() -> int { 2 }
+
+get "/kites" with { public: true } { [one, two] }

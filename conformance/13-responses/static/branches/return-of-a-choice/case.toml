@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the branches behind a return are ends of the route as well"
+rules = ["R-13.1-P1", "R-13.1-5"]

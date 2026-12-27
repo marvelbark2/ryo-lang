@@ -1,0 +1,3 @@
+get "/kites" with { public: true } { "three kites" }
+
+post "/kites" (key: str) with { public: true } { redirect("/kites?{key}=yes") }

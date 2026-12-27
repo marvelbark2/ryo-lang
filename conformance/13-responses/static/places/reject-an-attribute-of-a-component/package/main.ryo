@@ -1,0 +1,3 @@
+fn Tile(to: Path, label: str) -> html { <a href={to}>{label}</a> }
+
+get "/kites" with { public: true } { <Tile to="/kits" label="/kits" /> }

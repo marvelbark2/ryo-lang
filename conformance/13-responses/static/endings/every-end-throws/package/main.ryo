@@ -1,0 +1,3 @@
+get "/wind" (north: bool) with { public: true } {
+  if north { throw NotFound("wind") } else { throw Conflict(message: "no wind from there") }
+}

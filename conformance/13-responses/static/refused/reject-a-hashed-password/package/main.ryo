@@ -1,0 +1,1 @@
+post "/hash" (word: secret) with { public: true } { Password.hash(word) }

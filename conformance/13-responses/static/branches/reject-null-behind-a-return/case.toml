@@ -1,0 +1,7 @@
+# The mistake is at 2:21: the operand of the return, a text or null.
+kind = "reject"
+title = "a value that may be null is refused behind a return in the middle"
+rules = ["R-13.1-1", "R-13.1-P1"]
+
+[expect]
+rejected_by = ["R-13.1-1"]

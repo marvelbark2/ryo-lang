@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a record whose type holds a list of itself is an answer"
+rules = ["R-13.1-T1-6", "R-24.3-T1-9", "R-5.4-1"]
+issues = ["SFI-58"]

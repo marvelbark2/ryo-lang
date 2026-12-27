@@ -1,0 +1,7 @@
+# The mistake is at 4:60: the address, whose hole faces a word in both routes.
+kind = "reject"
+title = "a hole cannot stand for one of the words that several routes have in its place"
+rules = ["R-13.5-3", "R-12.2-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

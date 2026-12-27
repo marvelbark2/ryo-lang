@@ -1,0 +1,7 @@
+# The mistake is at 1:91: the second branch, a number beside a text.
+kind = "reject"
+title = "the branches of a choice inside respond need one type between them"
+rules = ["R-5.11-T2-8", "R-7.5-3", "R-5.9-3", "R-5.10-5", "R-13.1-5"]
+
+[expect]
+rejected_by = ["R-5.11-T2-8"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a value with another in place of null is an answer in one arm"
+rules = ["R-13.1-1", "R-13.1-5", "R-5.12-1"]

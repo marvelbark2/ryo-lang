@@ -1,0 +1,5 @@
+enum Step { rest, go(to: Path) }
+
+fn next() -> Step { .go(to: "/kits") }
+
+get "/kites" with { public: true } { next() }

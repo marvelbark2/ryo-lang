@@ -1,0 +1,5 @@
+fn keys(pin: secret) -> stream<str> {
+  stream(str) { out => out.send("one key") }
+}
+
+post "/keys" (pin: secret) with { public: true } { keys(pin) }

@@ -1,0 +1,2 @@
+get "/kites" with { public: true } { <a href="/kites/now">a new kite</a> }
+get "/kites/new" with { public: true } { <a href="/kites">all kites</a> }

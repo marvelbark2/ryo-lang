@@ -1,0 +1,3 @@
+kind = "accept"
+title = "created tells where the new thing is by an address that a route has"
+rules = ["R-13.2-T1-2", "R-13.5-3"]

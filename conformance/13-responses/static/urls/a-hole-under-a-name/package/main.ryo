@@ -1,0 +1,4 @@
+get "/shop" (part: str) with { public: true } {
+  let there: Url = "https://kites.test/{part}"
+  redirect(there)
+}

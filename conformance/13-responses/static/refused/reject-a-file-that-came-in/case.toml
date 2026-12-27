@@ -1,0 +1,7 @@
+# The mistake is at 3:59: the input; its field photo is a handle.
+kind = "reject"
+title = "the input cannot be sent back if a file came with it"
+rules = ["R-13.1-2", "R-6.1-T1-3"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

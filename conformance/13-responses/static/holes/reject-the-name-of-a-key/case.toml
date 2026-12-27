@@ -1,0 +1,7 @@
+# The mistake is at 3:59: the address, whose query has a hole in front of the equals sign.
+kind = "reject"
+title = "a hole cannot be the name of a key in the query"
+rules = ["R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-2"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:46 of main.ryo: the address of a file that is not there.
+kind = "reject"
+title = "a redirect cannot lead to a file that the assets do not have"
+rules = ["R-13.5-3", "R-14.9-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

@@ -1,0 +1,1 @@
+get "/go" (to: str) with { public: true } { redirect(to) }

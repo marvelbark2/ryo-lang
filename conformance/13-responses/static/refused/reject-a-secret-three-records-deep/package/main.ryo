@@ -1,0 +1,7 @@
+type Lock { place: str, pin: secret }
+type Lid { locks: [Lock] }
+type Chest { lid: Lid }
+
+fn chest(pin: secret) -> Chest { { lid: { locks: [{ place: "left", pin }] } } }
+
+post "/chest" (pin: secret) with { public: true } { chest(pin) }

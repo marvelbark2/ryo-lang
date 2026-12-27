@@ -1,0 +1,4 @@
+kind = "accept"
+title = "an if without else whose branch yields nothing leaves nothing to answer with"
+rules = ["R-13.1-T1-2", "R-7.5-4"]
+issues = ["SFI-476"]

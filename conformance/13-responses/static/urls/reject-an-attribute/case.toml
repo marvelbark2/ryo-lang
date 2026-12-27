@@ -1,0 +1,7 @@
+# The mistake is at 1:49: the value of the attribute, whose scheme is none of the four.
+kind = "reject"
+title = "a link in a page cannot run a script"
+rules = ["R-13.5-4", "R-14.3-T2-1", "R-13.5-1"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

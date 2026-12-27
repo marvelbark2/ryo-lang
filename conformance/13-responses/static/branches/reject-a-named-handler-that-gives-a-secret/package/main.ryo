@@ -1,0 +1,3 @@
+fn answer(pin: secret) -> secret { pin }
+
+post "/answer" with { public: true } => answer

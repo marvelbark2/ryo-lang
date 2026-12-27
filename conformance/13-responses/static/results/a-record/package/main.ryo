@@ -1,0 +1,4 @@
+get "/kite" with { public: true } {
+  let tail = 4
+  { colour: "red", tail, high: true }
+}

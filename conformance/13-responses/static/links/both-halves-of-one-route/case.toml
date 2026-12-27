@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an address begins and ends like the same one of two routes"
+rules = ["R-13.5-3", "R-12.2-6"]

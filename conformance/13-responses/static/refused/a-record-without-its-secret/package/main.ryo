@@ -1,0 +1,3 @@
+type Lock { place: str, pin: secret }
+
+post "/locks" (input: Lock) with { public: true } { { place: input.place } }

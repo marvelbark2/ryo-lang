@@ -1,0 +1,7 @@
+# The mistake is at 3:26: the address, which is only the route's own part of the path.
+kind = "reject"
+title = "an address needs the paths of the groups, also inside of the group"
+rules = ["R-13.5-3", "R-12.2-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

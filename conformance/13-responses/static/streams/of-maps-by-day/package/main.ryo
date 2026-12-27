@@ -1,0 +1,7 @@
+type Reading = map<date, int>
+
+fn readings() -> stream<Reading> {
+  stream(Reading) { out => out.send([today(): 5]) }
+}
+
+get "/readings" with { public: true } { readings() }

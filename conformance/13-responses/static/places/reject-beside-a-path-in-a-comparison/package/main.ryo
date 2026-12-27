@@ -1,0 +1,3 @@
+get "/kites" with { public: true } { "three kites" }
+
+get "/first" (to: Path) with { public: true } { to == "/kits" }

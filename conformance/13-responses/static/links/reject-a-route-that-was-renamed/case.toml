@@ -1,0 +1,7 @@
+# The mistake is at 1:48 of main.ryo: the address, which still has the old path.
+kind = "reject"
+title = "an address in one file is refused after the route in the other file got a new path"
+rules = ["R-13.5-3", "R-12.1-4"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

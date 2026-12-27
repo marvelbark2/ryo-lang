@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a stream is an answer once null is out of the question"
+rules = ["R-13.1-1", "R-13.1-T1-4", "R-5.12-1"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an if with both of its branches in the last line always gives an answer"
+rules = ["R-13.1-P1", "R-7.5-3"]

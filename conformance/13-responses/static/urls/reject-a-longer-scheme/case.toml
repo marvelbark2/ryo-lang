@@ -1,0 +1,7 @@
+# The mistake is at 1:46: the literal, whose scheme goes on behind https.
+kind = "reject"
+title = "a scheme that only begins like one of the four is refused"
+rules = ["R-13.5-4", "R-13.5-1"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

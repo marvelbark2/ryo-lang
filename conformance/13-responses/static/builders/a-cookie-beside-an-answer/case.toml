@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a cookie is set in one line and the answer follows in the next"
+rules = ["R-13.3-2", "R-13.1-T1-6"]

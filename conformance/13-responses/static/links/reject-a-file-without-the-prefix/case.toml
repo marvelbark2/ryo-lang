@@ -1,0 +1,7 @@
+# The mistake is at 1:46 of main.ryo: the address, which leaves out the prefix of the assets.
+kind = "reject"
+title = "a file among the assets has no address without their prefix"
+rules = ["R-13.5-3", "R-14.9-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

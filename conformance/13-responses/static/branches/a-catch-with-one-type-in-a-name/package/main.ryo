@@ -1,0 +1,11 @@
+error Torn(at: int) -> 409
+
+fn fly(n: int) -> int {
+  if n > 9 { throw Torn(at: n) }
+  n
+}
+
+get "/fly" (n: int) with { public: true } {
+  let height = fly(n) catch _ => 0
+  height
+}

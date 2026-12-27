@@ -1,0 +1,1 @@
+get "/wind" (force: int) with { public: true } { text("wind").with_status(200 + force) }

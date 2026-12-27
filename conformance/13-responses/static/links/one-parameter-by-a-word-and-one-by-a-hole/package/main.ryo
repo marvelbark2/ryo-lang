@@ -1,0 +1,3 @@
+get "/shelves/{shelf}/books/{book}" (shelf: str, book: int) with { public: true } { [shelf, "{book}"] }
+
+post "/books" (book: int) with { public: true } { redirect("/shelves/new/books/{book}") }

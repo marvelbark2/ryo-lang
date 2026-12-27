@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an address goes through two groups to a route with a parameter"
+rules = ["R-13.5-3", "R-12.2-1"]

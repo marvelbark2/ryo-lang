@@ -1,0 +1,5 @@
+type Reading = int?
+
+fn reading(force: int) -> Reading { if force > 3 { force } else { null } }
+
+get "/wind" (force: int) with { public: true } { reading(force) ?? 0 }

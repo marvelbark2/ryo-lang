@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a value may stand in front of a dot and respond"
+rules = ["R-13.2-T1-1", "R-4.6-P1"]

@@ -1,0 +1,7 @@
+# The mistake is at 3:40: the name of the function, whose result is a text or null.
+kind = "reject"
+title = "a function behind an arrow cannot give a value that may be null"
+rules = ["R-13.1-1", "R-13.1-4", "R-12.1-3"]
+
+[expect]
+rejected_by = ["R-13.1-1"]

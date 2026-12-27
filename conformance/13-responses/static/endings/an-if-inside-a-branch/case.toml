@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a choice inside the last branch of another one gives an answer if both are complete"
+rules = ["R-13.1-P1", "R-13.1-5"]

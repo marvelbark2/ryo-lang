@@ -1,0 +1,6 @@
+get "/wind" (force: int) with { public: true } {
+  match force {
+    0 => { return text("calm") }
+    _ => force
+  }
+}

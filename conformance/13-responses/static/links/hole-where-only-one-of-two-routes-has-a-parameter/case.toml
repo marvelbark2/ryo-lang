@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a hole may stand where one route has a word if another has a parameter there"
+rules = ["R-13.5-3", "R-12.2-7"]

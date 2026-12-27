@@ -1,0 +1,1 @@
+get "/echo" with { public: true } { req.path }

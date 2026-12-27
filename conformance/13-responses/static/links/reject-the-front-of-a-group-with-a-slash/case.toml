@@ -1,0 +1,7 @@
+# The mistake is at 3:23: the address, which has a slash behind the path of the group.
+kind = "reject"
+title = "the route for a group itself has no slash at its end"
+rules = ["R-13.5-3", "R-12.2-1", "R-12.2-5"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

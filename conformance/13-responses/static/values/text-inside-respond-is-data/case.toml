@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a text given to respond is data and no link, whatever it begins with"
+rules = ["R-13.2-T1-1", "R-13.1-3", "R-13.5-3"]

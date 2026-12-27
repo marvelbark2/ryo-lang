@@ -1,0 +1,8 @@
+type Kite { tail: int }
+
+fn best(n: int) -> Kite? { if n > 3 { { tail: n } } else { null } }
+
+get "/tail" (n: int) with { public: true } {
+  let kite = best(n)
+  kite?.tail
+}

@@ -1,0 +1,3 @@
+get "/kites" (old: bool = false) with { public: true } {
+  if old { redirect("https://kites.test/old") } else { <p>three kites</p> }
+}

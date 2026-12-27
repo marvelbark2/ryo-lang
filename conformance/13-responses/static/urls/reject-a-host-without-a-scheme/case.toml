@@ -1,0 +1,7 @@
+# The mistake is at 1:46: the literal, which begins with the name of a host.
+kind = "reject"
+title = "the name of a host is no Url without a scheme in front"
+rules = ["R-13.5-4"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

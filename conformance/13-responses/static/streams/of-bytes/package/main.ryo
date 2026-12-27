@@ -1,0 +1,3 @@
+get "/stamps" with { public: true } {
+  stream(bytes) { out => out.send(from_hex("00ff")) }
+}

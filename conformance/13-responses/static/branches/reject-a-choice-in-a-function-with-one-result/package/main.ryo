@@ -1,0 +1,5 @@
+fn report(force: int) -> Response {
+  if force > 6 { text("strong") } else { "calm" }
+}
+
+get "/wind" (force: int) with { public: true } { report(force) }

@@ -1,0 +1,7 @@
+fn gusts(most: int) -> stream<int> {
+  stream(int) { out =>
+    for n in 1..most { out.send(n) }
+  }
+}
+
+get "/gusts" with { public: true } => gusts

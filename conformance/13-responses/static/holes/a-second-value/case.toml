@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a hole in an address may hold what stands in for null"
+rules = ["R-13.5-2", "R-7.11-2", "R-5.12-1"]

@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a lambda may give an address where a path is asked of it"
+rules = ["R-13.5-2", "R-13.5-3", "R-8.2-3"]

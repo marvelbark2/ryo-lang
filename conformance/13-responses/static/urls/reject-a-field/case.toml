@@ -1,0 +1,7 @@
+# The mistake is at 3:49: the text for the field site, not the one for the name.
+kind = "reject"
+title = "a field of the type Url does not take an address without its scheme"
+rules = ["R-13.5-4", "R-5.10-1"]
+
+[expect]
+rejected_by = ["R-13.5-4"]

@@ -1,0 +1,1 @@
+pub fn price(item: str) -> int { http.get("kites.test/prices/{item}").status }

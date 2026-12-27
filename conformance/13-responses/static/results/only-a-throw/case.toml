@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a route whose body can only fail needs no answer"
+rules = ["R-13.1-P1", "R-5.11-T1-2", "R-7.5-5"]
+issues = ["SFI-310"]

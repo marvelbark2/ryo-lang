@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a response may wait under a name until the route ends"
+rules = ["R-13.1-T1-1", "R-13.1-P1"]

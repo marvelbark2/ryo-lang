@@ -1,0 +1,3 @@
+get "/shop" (word: str, page: int = 1) with { public: true } {
+  redirect("https://kites.test/find?word={word}&page={page}")
+}

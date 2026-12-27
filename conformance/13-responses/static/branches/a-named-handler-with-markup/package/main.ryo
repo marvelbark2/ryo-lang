@@ -1,0 +1,3 @@
+fn page(colour: str) -> html { <p>one {colour} kite</p> }
+
+get "/kites/{colour}" with { public: true } => page

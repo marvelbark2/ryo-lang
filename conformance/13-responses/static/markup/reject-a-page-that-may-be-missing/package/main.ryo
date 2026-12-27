@@ -1,0 +1,3 @@
+get "/kites" (ready: bool) with { public: true } {
+  if ready { <p>three kites</p> }
+}

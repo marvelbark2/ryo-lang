@@ -1,0 +1,8 @@
+# The mistake is at 4:26: the address behind the two question marks.
+kind = "reject"
+title = "an address that stands in for a missing one is checked"
+rules = ["R-13.5-3", "R-13.5-2", "R-5.12-1"]
+issues = ["SFI-300"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

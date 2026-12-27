@@ -1,0 +1,3 @@
+fn shop() -> Url { absolute("/kites") }
+
+get "/kites" with { public: true } { { shop: shop() } }

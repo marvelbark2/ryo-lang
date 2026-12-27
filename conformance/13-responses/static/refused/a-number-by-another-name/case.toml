@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a type with a name of its own is certain again after a second value stands in"
+rules = ["R-13.1-1", "R-5.12-1"]

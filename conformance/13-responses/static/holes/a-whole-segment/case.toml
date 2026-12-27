@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a word and a number make one segment if they are one text in the hole"
+rules = ["R-13.5-2", "R-13.5-3", "R-7.11-2"]

@@ -1,0 +1,5 @@
+context visitor: str { cookies.get("name") ?? throw Unauthorized(login: "/hello") }
+
+get "/hello" with { public: true } { "who are you?" }
+
+get "/kites" { "kites for {visitor}" }

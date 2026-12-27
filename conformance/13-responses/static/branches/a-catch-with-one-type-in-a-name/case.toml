@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a catch in the middle of a route may put a value of the same type in place"
+rules = ["R-9.4-4", "R-13.1-T1-6"]

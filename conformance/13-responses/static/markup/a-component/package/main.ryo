@@ -1,0 +1,5 @@
+fn Sheet(title: str, children: html) -> html { <main><h1>{title}</h1>{children}</main> }
+
+get "/kites" (plain: bool) with { public: true } {
+  if plain { Sheet(title: "Kites", children: <p>three</p>) } else { <Sheet title="Kites"><p>three</p></Sheet> }
+}

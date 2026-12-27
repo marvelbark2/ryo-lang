@@ -1,0 +1,7 @@
+# The mistake is at 3:61: the address, whose only hole is one segment where the route has two.
+kind = "reject"
+title = "one hole cannot fill two parameters, whatever its text will be"
+rules = ["R-13.5-3", "R-13.5-2", "R-12.2-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

@@ -1,0 +1,7 @@
+# The mistake is at 5:43: the argument, given to a function that the program declares.
+kind = "reject"
+title = "a function that takes a path is not given an address that no route has"
+rules = ["R-13.5-3", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

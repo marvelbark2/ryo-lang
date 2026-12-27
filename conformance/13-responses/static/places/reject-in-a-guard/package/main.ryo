@@ -1,0 +1,7 @@
+get "/hello" with { public: true } { "who are you?" }
+
+group "/club" {
+  require cookies.get("name") != null else Unauthorized(login: "/hallo")
+
+  get "/kites" { "three kites" }
+}

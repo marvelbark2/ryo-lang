@@ -1,0 +1,7 @@
+# The mistake is at 3:38: the atom itself.
+kind = "reject"
+title = "an atom is no answer, though the value in it would be one"
+rules = ["R-13.1-2", "R-6.1-T1-3"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

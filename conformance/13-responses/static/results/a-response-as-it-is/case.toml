@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a response that the last line makes is the answer itself"
+rules = ["R-13.1-T1-1", "R-13.1-P1"]

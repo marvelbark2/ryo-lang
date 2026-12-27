@@ -1,0 +1,3 @@
+get "/days/{day}" (day: date) with { public: true } { day }
+
+get "/today" with { public: true } { redirect("/days/{today()}") }

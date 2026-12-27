@@ -1,0 +1,3 @@
+fn answer() -> bytes { from_hex("00ff") }
+
+get "/answer" with { public: true } => answer

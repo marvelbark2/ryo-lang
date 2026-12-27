@@ -1,0 +1,10 @@
+get "/wind" (force: int, plain: bool) with { public: true } {
+  if plain {
+    match force {
+      0 => text("calm"),
+      _ => force
+    }
+  } else {
+    [force]
+  }
+}

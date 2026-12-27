@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a route may end in a call of its own function that has no result"
+rules = ["R-13.1-T1-2", "R-8.1-3"]

@@ -1,0 +1,7 @@
+# The mistake is at 1:39: the value, not the key.
+kind = "reject"
+title = "an address among the values of a map is checked"
+rules = ["R-13.5-3", "R-13.5-2", "R-5.10-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

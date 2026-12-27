@@ -1,0 +1,7 @@
+# The mistake is at 3:63: the argument of absolute.
+kind = "reject"
+title = "an address is checked before the origin is put in front of it"
+rules = ["R-13.5-3", "R-26.9-T1-5", "R-13.5-6"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

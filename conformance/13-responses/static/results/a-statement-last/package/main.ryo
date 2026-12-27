@@ -1,0 +1,1 @@
+get "/kites" with { public: true } { log.info("a kite was seen") }

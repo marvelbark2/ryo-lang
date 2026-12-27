@@ -1,0 +1,7 @@
+# The mistake is at 3:48: the address of a front page that the program does not have.
+kind = "reject"
+title = "a slash alone is refused where no route is the front page"
+rules = ["R-13.5-3"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

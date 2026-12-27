@@ -1,0 +1,3 @@
+fn gone() { throw NotFound("kite") }
+
+get "/kite" with { public: true } => gone

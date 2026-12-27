@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a value that may be null is an answer after a second one stands in for null"
+rules = ["R-13.1-1", "R-5.12-1", "R-13.3-1"]

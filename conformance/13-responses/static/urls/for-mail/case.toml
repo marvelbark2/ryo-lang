@@ -1,0 +1,3 @@
+kind = "accept"
+title = "an address may be one for mail"
+rules = ["R-13.5-1", "R-13.5-4"]

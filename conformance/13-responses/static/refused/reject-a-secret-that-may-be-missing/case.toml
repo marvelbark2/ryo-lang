@@ -1,0 +1,7 @@
+# The mistake is at 5:37: the call; the field of the type that holds the secret is optional.
+kind = "reject"
+title = "a field for a secret that may be left out makes a record no answer"
+rules = ["R-6.1-3", "R-13.1-2", "R-5.4-3"]
+
+[expect]
+rejected_by = ["R-6.1-3"]

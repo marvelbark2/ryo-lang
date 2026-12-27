@@ -1,0 +1,8 @@
+# The mistake is at 7:41: the call, a stream of maps with a time for a key.
+kind = "reject"
+title = "a stream is no answer if its items have no form in JSON"
+rules = ["R-13.1-2", "R-16.3-P1", "R-24.3-T1-11"]
+issues = ["SFI-169"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

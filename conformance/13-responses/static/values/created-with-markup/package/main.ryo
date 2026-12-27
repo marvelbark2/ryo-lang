@@ -1,0 +1,1 @@
+post "/kites" (colour: str) with { public: true } { created(<p>one {colour} kite</p>) }

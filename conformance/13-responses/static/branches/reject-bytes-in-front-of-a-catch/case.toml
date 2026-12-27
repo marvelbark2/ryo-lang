@@ -1,0 +1,7 @@
+# The mistake is at 1:50: what the catch guards, bytes alone.
+kind = "reject"
+title = "bytes that a catch guards are refused where they are made"
+rules = ["R-13.1-2", "R-13.1-5", "R-9.4-4"]
+
+[expect]
+rejected_by = ["R-13.1-2"]

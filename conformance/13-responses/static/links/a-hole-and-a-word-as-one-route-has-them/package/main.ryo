@@ -1,0 +1,4 @@
+get "/kites/{n}/tail" (n: int) with { public: true } { n }
+get "/kites/new/{part}" (part: str) with { public: true } { part }
+
+post "/kites" (n: int, part: str) with { public: true } { redirect("/kites/{n}/tail?part={part}") }

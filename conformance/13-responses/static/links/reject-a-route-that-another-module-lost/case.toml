@@ -1,0 +1,7 @@
+# The mistake is at 1:48 of main.ryo: the address, which the other module had before.
+kind = "reject"
+title = "an address is refused after the route in another module got a new path"
+rules = ["R-13.5-3", "R-12.1-4", "R-4.1-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

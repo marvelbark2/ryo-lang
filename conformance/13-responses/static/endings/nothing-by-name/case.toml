@@ -1,0 +1,3 @@
+kind = "accept"
+title = "a call that yields nothing answers with nothing, by itself and in one branch"
+rules = ["R-13.1-T1-2", "R-13.1-5", "R-13.3-3"]

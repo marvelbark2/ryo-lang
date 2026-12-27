@@ -1,0 +1,6 @@
+group "/shop" with { public: true } {
+  group "/kites" {
+    get "/{n}" (n: int) { n }
+    post "/{n}" (n: int) { redirect("/shop/kites/{n}") }
+  }
+}

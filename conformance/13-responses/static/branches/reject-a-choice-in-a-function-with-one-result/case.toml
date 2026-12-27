@@ -1,0 +1,7 @@
+# The mistake is at 2:42: the second branch, a text where a response is wanted.
+kind = "reject"
+title = "a function that gives a response has to make it itself"
+rules = ["R-5.11-P1", "R-13.1-P1", "R-8.1-3"]
+
+[expect]
+rejected_by = ["R-5.11-P1"]

@@ -1,0 +1,7 @@
+# The mistake is at 4:64: the address in the error of the guard.
+kind = "reject"
+title = "an address that the guard around a route throws is checked"
+rules = ["R-13.5-3", "R-13.5-2", "R-9.2-T1-2", "R-12.6-1"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

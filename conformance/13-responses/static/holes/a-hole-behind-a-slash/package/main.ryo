@@ -1,0 +1,6 @@
+get "/kites/{name}" (name: str) with { public: true } { name }
+
+get "/enter" (from: str) with { public: true } {
+  let next: Path = "/kites/{from}"
+  redirect(next)
+}

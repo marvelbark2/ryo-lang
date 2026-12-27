@@ -1,0 +1,3 @@
+kind = "accept"
+title = "the path of a group is an address if a route stands for the group itself"
+rules = ["R-13.5-3", "R-12.2-1"]

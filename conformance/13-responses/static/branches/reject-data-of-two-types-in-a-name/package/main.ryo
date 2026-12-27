@@ -1,0 +1,4 @@
+get "/wind" (force: int) with { public: true } {
+  let answer = if force > 6 { "strong" } else { force }
+  answer
+}

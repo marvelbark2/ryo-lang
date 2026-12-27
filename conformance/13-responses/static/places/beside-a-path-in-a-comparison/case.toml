@@ -1,0 +1,4 @@
+kind = "accept"
+title = "a path is compared with an address that a route has"
+rules = ["R-13.5-2", "R-13.5-3"]
+issues = ["SFI-300"]

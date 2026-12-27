@@ -1,0 +1,1 @@
+get "/shop" (n: int) with { public: true } { redirect("https://kites.test/items/item-{n}.png") }

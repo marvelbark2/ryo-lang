@@ -1,0 +1,4 @@
+get "/go" (to: str) with { public: true } {
+  let there: Url = Url.parse(to)
+  redirect(there)
+}

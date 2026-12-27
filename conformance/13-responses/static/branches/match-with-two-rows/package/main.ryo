@@ -1,0 +1,9 @@
+enum Wind { calm, strong, storm }
+
+get "/wind" (wind: Wind) with { public: true } {
+  match wind {
+    .calm => no_content(),
+    .strong => "fly them",
+    .storm => { warning: true, until: today() }
+  }
+}

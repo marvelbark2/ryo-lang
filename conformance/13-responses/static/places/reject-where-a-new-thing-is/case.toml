@@ -1,0 +1,7 @@
+# The mistake is at 3:73: the address of the new thing.
+kind = "reject"
+title = "created does not take an address that no route has"
+rules = ["R-13.5-3", "R-13.2-T1-2", "R-13.5-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]

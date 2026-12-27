@@ -1,0 +1,7 @@
+# The mistake is at 4:36: the value of the attribute, inside of a loop in the page.
+kind = "reject"
+title = "a link that a loop writes in a page is checked"
+rules = ["R-13.5-3", "R-14.3-T2-1", "R-14.4-2"]
+
+[expect]
+rejected_by = ["R-13.5-3"]
